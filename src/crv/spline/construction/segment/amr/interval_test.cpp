@@ -250,8 +250,8 @@ struct spline_interval_factory_test_t : Test
     {
         virtual ~mock_residual_estimator_t() = default;
         MOCK_METHOD(residual_t, call,
-            (sample_target_function_t sample_target_function, approximant_t approximant, scalar_t left_x,
-                scalar_t midpoint_x, scalar_t right_x),
+            (sample_target_function_t sample_target_function, approximant_t approximant, x_t left_x, x_t midpoint_x,
+                x_t right_x),
             (const, noexcept));
     };
     StrictMock<mock_residual_estimator_t> mock_residual_estimator;
@@ -259,8 +259,8 @@ struct spline_interval_factory_test_t : Test
     struct residual_estimator_t
     {
         mock_residual_estimator_t* mock = nullptr;
-        auto operator()(sample_target_function_t sample_target_function, approximant_t approximant, scalar_t left_x,
-            scalar_t midpoint_x, scalar_t right_x) const noexcept -> residual_t
+        auto operator()(sample_target_function_t sample_target_function, approximant_t approximant, x_t left_x,
+            x_t midpoint_x, x_t right_x) const noexcept -> residual_t
         {
             return mock->call(sample_target_function, approximant, left_x, midpoint_x, right_x);
         }
@@ -375,7 +375,7 @@ TEST_F(spline_interval_factory_test_t, runtime_safe_interior_negative_slope_meas
         .WillOnce(Return(right_gain_slope));
     EXPECT_CALL(mock_segment_validator, call(segment, width_fixed, left_x)).WillOnce(Return(true));
     EXPECT_CALL(mock_residual_estimator,
-        call(sample_target_function, approximant_t{.segment = segment, .x0 = left_x}, left.x, midpoint.x, right.x))
+        call(sample_target_function, approximant_t{.segment = segment, .x0 = left_x}, left_x, midpoint_x, right_x))
         .WillOnce(Return(residual));
 
     auto const actual = sut(sample_target_function, subdomain);
@@ -446,8 +446,8 @@ TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measur
     EXPECT_CALL(mock_final_endpoint_acceptance, call(final_segment.anchor, accepted_slope, y_limit))
         .WillOnce(Return(true));
     EXPECT_CALL(mock_residual_estimator,
-        call(sample_target_function, approximant_t{.segment = final_segment, .x0 = left_x}, final_subdomain.left.x,
-            final_subdomain.midpoint.x, final_subdomain.right.x))
+        call(sample_target_function, approximant_t{.segment = final_segment, .x0 = left_x}, final_subdomain.left_x,
+            final_subdomain.midpoint_x, final_subdomain.right_x))
         .WillOnce(Return(residual));
 
     auto const actual = sut(sample_target_function, final_subdomain);

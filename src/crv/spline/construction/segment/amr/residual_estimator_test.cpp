@@ -4,18 +4,21 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "residual_estimator.hpp"
-#include <crv/math/jet/jet.hpp>
 #include <crv/test/test.hpp>
+#include <array>
+#include <gmock/gmock.h>
+#include <vector>
 
 namespace crv::spline {
 namespace {
 
 using scalar_t = float_t;
 
-constexpr auto left = 3.0;
-constexpr auto right = 10.0;
-constexpr auto midpoint = (left + right) * 0.5;
-constexpr auto interval_width = right - left;
+using x_t = fixed_t<int64_t, 52>;
+
+constexpr auto left = x_t{3};
+constexpr auto right = x_t{10};
+constexpr auto midpoint = left + ((right - left) >> 1);
 
 // This is technically not a metric because it is signed, but for the tests concerned, it is always positive when
 // needed, and negative only in the case testing against nonnegative metrics.
@@ -34,12 +37,12 @@ struct linear_weight_function_t
 };
 
 //
-// compile-time tests
+// residual maxima
 //
 
-namespace compile_time_tests {
+namespace maximum_error_tests {
 
-constexpr auto max_node = 0.9;
+constexpr auto max_node = 0.875;
 struct fake_node_generator_t
 {
     // to properly test the implementation uses max() correctly, the final node must not be the max node
@@ -48,7 +51,10 @@ struct fake_node_generator_t
     constexpr auto operator()() const noexcept -> nodes_t const& { return nodes; }
 };
 
-constexpr auto identifies_maximum_error() noexcept -> bool
+struct spline_residual_maximum_test_t : Test
+{};
+
+TEST_F(spline_residual_maximum_test_t, identifies_maximum_error)
 {
     constexpr auto target_scale = 1.1;
     constexpr auto approximant_scale = 0.9;
@@ -58,23 +64,101 @@ constexpr auto identifies_maximum_error() noexcept -> bool
         constexpr auto gain(scalar_t node) const noexcept -> scalar_t { return node * target_scale; }
     };
     constexpr auto target = target_t{};
-    auto approximant = [](scalar_t node) constexpr { return scalar_t{node * approximant_scale}; };
+    auto approximant = [](x_t node) constexpr { return from_fixed<scalar_t>(node) * approximant_scale; };
     using sut_t = residual_estimator_t<scalar_t, fake_node_generator_t, uniform_metric_t, linear_weight_function_t>;
     constexpr auto sut = sut_t{.generate_nodes = {}, .measure_error = {}, .apply_weight = {}};
 
-    constexpr auto domain_node = left + (max_node * interval_width);
+    constexpr auto domain_node = scalar_t{9.125};
     constexpr auto expected_max_scale = domain_node;
     constexpr auto expected_metric_error = domain_node * target_scale - domain_node * approximant_scale;
-    constexpr auto expected_weight = midpoint * weight;
+    constexpr auto expected_weight = from_fixed<scalar_t>(midpoint) * weight;
 
-    constexpr auto actual = sut(target, approximant, left, midpoint, right);
+    auto const actual = sut(target, approximant, left, midpoint, right);
+    auto const expected = residual_t<scalar_t>{.metric_error = expected_metric_error,
+        .weighted_error = expected_metric_error * expected_weight,
+        .scale = expected_max_scale * target_scale};
 
-    return actual.scale == expected_max_scale * target_scale && actual.metric_error == expected_metric_error
-        && actual.weighted_error == actual.metric_error * expected_weight;
+    EXPECT_EQ(actual, expected);
 }
-static_assert(identifies_maximum_error());
 
-} // namespace compile_time_tests
+} // namespace maximum_error_tests
+
+//
+// fixed coordinate sampling
+//
+
+struct spline_residual_estimator_test_t : Test
+{
+    struct node_generator_t
+    {
+        scalar_t node = 0.5;
+        constexpr auto operator()() const noexcept -> std::array<scalar_t, 1> { return {node}; }
+    };
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(scalar_t, gain, (scalar_t), (const, noexcept));
+    };
+    StrictMock<mock_target_t> mock_target;
+
+    struct mock_approximant_t
+    {
+        virtual ~mock_approximant_t() = default;
+        MOCK_METHOD(scalar_t, call, (x_t), (const, noexcept));
+    };
+    StrictMock<mock_approximant_t> mock_approximant;
+
+    using sut_t = residual_estimator_t<scalar_t, node_generator_t, uniform_metric_t, linear_weight_function_t>;
+    sut_t sut{.generate_nodes = {}, .measure_error = {}, .apply_weight = {}};
+    auto approximant() const noexcept
+    {
+        return [this](x_t node) noexcept { return mock_approximant.call(node); };
+    }
+
+    static constexpr auto quantum = x_t::literal(1);
+};
+
+TEST_F(spline_residual_estimator_test_t, rounds_node_before_both_evaluations)
+{
+    sut.generate_nodes.node = 0.6;
+    EXPECT_CALL(mock_approximant, call(quantum)).WillOnce(Return(1.125));
+    EXPECT_CALL(mock_target, gain(from_fixed<scalar_t>(quantum))).WillOnce(Return(1.125));
+
+    EXPECT_EQ(sut(mock_target, approximant(), x_t{0}, x_t{0}, quantum).metric_error, 0.0);
+}
+
+TEST_F(spline_residual_estimator_test_t, samples_left_endpoint_when_node_rounds_down)
+{
+    sut.generate_nodes.node = 0.4;
+    EXPECT_CALL(mock_approximant, call(x_t{0})).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_target, gain(0.0)).WillOnce(Return(1.0));
+
+    EXPECT_EQ(sut(mock_target, approximant(), x_t{0}, x_t{0}, quantum).metric_error, 0.0);
+}
+
+TEST_F(spline_residual_estimator_test_t, preserves_fixed_node_when_hosted_coordinates_coalesce)
+{
+    auto const start = x_t{128} + quantum;
+    auto const node = start + quantum;
+    auto const end = node + quantum;
+    EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_target, gain(128.0)).WillOnce(Return(1.0));
+
+    EXPECT_EQ(sut(mock_target, approximant(), start, node, end).metric_error, 0.0);
+}
+
+TEST_F(spline_residual_estimator_test_t, rounds_local_offset_without_rounding_absolute_coordinate)
+{
+    auto const start = x_t{128};
+    auto const node = start + quantum;
+    auto const end = start + x_t::literal(3);
+    sut.generate_nodes.node = 0.4;
+    EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_target, gain(128.0)).WillOnce(Return(1.25));
+
+    EXPECT_EQ(sut(mock_target, approximant(), start, node, end).metric_error, 0.25);
+}
 
 //
 // death tests
@@ -93,7 +177,7 @@ struct spline_residual_estimator_death_test_t : Test
         constexpr auto operator()() const noexcept -> nodes_t { return {node}; }
     };
 
-    static constexpr auto approximant = [](scalar_t) constexpr { return scalar_t{0.0}; };
+    static constexpr auto approximant = [](x_t) constexpr { return scalar_t{0.0}; };
 
     using sut_t
         = residual_estimator_t<scalar_t, single_point_node_generator_t, uniform_metric_t, linear_weight_function_t>;

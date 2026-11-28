@@ -152,6 +152,31 @@ auto expect_gain_matches_target(spline_t const& spline, target_t const& target, 
     }
 }
 
+struct spline_fixed_residual_integration_test_t : Test
+{
+    static constexpr auto quantum = x_t::literal(1);
+
+    struct target_t
+    {
+        auto gain(scalar_t x) const noexcept -> scalar_t { return 1.0 + x / from_fixed<scalar_t>(quantum) * 0.125; }
+    };
+};
+
+TEST_F(spline_fixed_residual_integration_test_t, exact_one_quantum_linear_gain_has_zero_residual)
+{
+    auto const unpacked = policy_t::unpacked_segment_t{
+        .d = {.significand = 0, .shift = 0},
+        .c = {.significand = to_fixed<y_t>(0.125).value, .shift = 0},
+        .b = {.significand = to_fixed<y_t>(1.0).value, .shift = 0},
+        .g0 = y_t{0},
+    };
+    auto const segment = policy_t::segment_t{policy_t::segment_packer_t{}(unpacked)};
+    ASSERT_TRUE(policy_t::segment_validator_t{}(segment, quantum, x_t{0}));
+    auto const approximant = policy_t::approximant_t{segment, x_t{0}};
+
+    EXPECT_EQ(policy_t::residual_estimator_t{}(target_t{}, approximant, x_t{0}, x_t{0}, quantum).metric_error, 0.0);
+}
+
 TEST(spline_factory_integration_test, gain_authored_fractional_power_returns_gain_without_near_zero_transfer_division)
 {
     auto const target = gain_curve_target_t{fractional_power_t{.alpha = 0.5}};

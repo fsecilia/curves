@@ -14,7 +14,7 @@
 
 namespace crv::spline {
 
-/// adapts a final fixed induced-gain segment to floating AMR coordinates
+/// evaluates a final fixed induced-gain segment at an exact runtime coordinate
 template <std::floating_point t_scalar_t, typename t_segment_t> struct approximant_t
 {
     using scalar_t = t_scalar_t;
@@ -26,10 +26,7 @@ template <std::floating_point t_scalar_t, typename t_segment_t> struct approxima
     x_t x0;
 
     /// \returns spline-global gain in float, routing through the final fixed induced-gain segment
-    constexpr auto operator()(scalar_t x) const noexcept -> scalar_t
-    {
-        return from_fixed<scalar_t>(segment(to_fixed<x_t>(x), x0));
-    }
+    constexpr auto operator()(x_t x) const noexcept -> scalar_t { return from_fixed<scalar_t>(segment(x, x0)); }
 
     constexpr auto operator==(approximant_t const&) const noexcept -> bool = default;
 };
