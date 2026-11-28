@@ -151,12 +151,8 @@ struct interval_factory_t
             }
         }
 
-        auto const left = from_fixed<scalar_t>(subdomain.left_x);
-        auto const midpoint = from_fixed<scalar_t>(subdomain.midpoint_x);
-        auto const right = from_fixed<scalar_t>(subdomain.right_x);
-
-        auto const residual
-            = estimate_residual(target, approximant_factory(*segment, subdomain.left_x), left, midpoint, right);
+        auto const residual = estimate_residual(target, approximant_factory(*segment, subdomain.left_x),
+            subdomain.left_x, subdomain.midpoint_x, subdomain.right_x);
 
         return interval_t{
             .segment = *segment,

@@ -17,8 +17,8 @@ namespace {
 struct spline_approximant_test_t : Test
 {
     using scalar_t = float_t;
-    using x_t = fixed_t<int16_t, 2>;
-    using y_t = fixed_t<int32_t, 4>;
+    using x_t = fixed_t<int64_t, 52>;
+    using y_t = fixed_t<int64_t, 53>;
 
     struct segment_t
     {
@@ -28,26 +28,31 @@ struct spline_approximant_test_t : Test
 
     using sut_t = approximant_t<scalar_t, segment_t>;
 
-    auto test(scalar_t x0_float, scalar_t x_float, scalar_t y_expected) const noexcept -> void
+    auto test(x_t x0, x_t x, scalar_t y_expected) const noexcept -> void
     {
-        auto const x0_fixed = to_fixed<x_t>(x0_float);
-        sut_t const sut{segment_t{}, x0_fixed};
+        sut_t const sut{segment_t{}, x0};
 
-        auto const y_actual = sut(x_float);
+        auto const y_actual = sut(x);
 
         EXPECT_DOUBLE_EQ(y_expected, y_actual);
     }
 };
 
-TEST_F(spline_approximant_test_t, evaluates_exact_cubic_with_scale_and_offset)
+TEST_F(spline_approximant_test_t, evaluates_with_scale_and_offset)
 {
-    test(2.0, 5.0, (5.0 - 2.0) * 7.0);
+    test(x_t{2}, x_t{5}, 21.0);
 }
 
-TEST_F(spline_approximant_test_t, quantizes_floating_point_input_to_fixed_grid)
+TEST_F(spline_approximant_test_t, preserves_fractional_fixed_coordinate)
 {
-    // 2.1 should quantize to 2.0
-    test(2.1, 5.0, (5.0 - 2.0) * 7.0);
+    test(x_t{2}, to_fixed<x_t>(5.25), 22.75);
+}
+
+TEST_F(spline_approximant_test_t, preserves_input_below_hosted_coordinate_resolution)
+{
+    auto const x0 = x_t{128};
+    auto const quantum = x_t::literal(1);
+    test(x0, x0 + quantum, 7.0 * from_fixed<scalar_t>(quantum));
 }
 
 //
