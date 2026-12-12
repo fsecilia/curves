@@ -117,12 +117,12 @@ template <typename policy_t> struct spline_generator_factory_t
     }
 
 private:
-    static constexpr auto create_interval_factory() -> typename policy_t::interval_factory_t
+    constexpr auto create_interval_factory() const -> typename policy_t::interval_factory_t
     {
         return typename policy_t::interval_factory_t{
             .segment_factory = {},
             .calc_right_gain_slope = {},
-            .validate_segment = typename policy_t::segment_validator_t{},
+            .validate_segment = {.propagate = {.shifter = typename policy_t::bounds_shifter_t{}}},
             .accept_final_endpoint = {},
             .approximant_factory = {},
             .convert_hermite = {},

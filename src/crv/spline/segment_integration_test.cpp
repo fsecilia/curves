@@ -18,6 +18,118 @@
 namespace crv::spline {
 namespace {
 
+namespace segment_safety_tests {
+
+using x_t = fixed_t<int64_t, 0>;
+using y_t = fixed_t<int64_t, 0>;
+using traits_t = spline::traits_t<spline::unpacked_field_t<int64_t>, y_t>;
+using unpacked_segment_t = traits_t::unpacked_segment_t;
+using bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
+using bounds_propagator_t = horner_bounds_propagator_t<int64_t, bounds_shifter_t>;
+using validator_t = segment_validator_t<traits_t, x_t, y_t, bounds_propagator_t>;
+constexpr auto sut = validator_t{.propagate = {.shifter = bounds_shifter_t{}}};
+constexpr auto narrow_min = min<int64_t>();
+constexpr auto narrow_max = max<int64_t>();
+
+constexpr auto make_segment(int64_t d, int_t d_shift, int64_t c, int_t c_shift, int64_t b, int_t b_shift,
+    int64_t g0 = 0) noexcept -> unpacked_segment_t
+{
+    return {
+        .d = {.significand = d, .shift = d_shift},
+        .c = {.significand = c, .shift = c_shift},
+        .b = {.significand = b, .shift = b_shift},
+        .g0 = y_t::literal(g0),
+    };
+}
+
+// zero local coordinate still validates coefficient additions and final alignment
+static_assert(sut(make_segment(narrow_max, 0, narrow_min, 0, 0, 0), x_t::literal(0), x_t{0}));
+
+// signed minimum is handled as a value, not by taking an unrepresentable signed absolute value
+static_assert(sut(make_segment(narrow_min, 0, 0, 0, 0, 0), x_t::literal(1), x_t{0}));
+
+// largest positive product and widest right-shift bias fit the wide intermediate
+static_assert(sut(make_segment(narrow_max, 127, 0, 127, 0, 0), x_t::literal(narrow_max), x_t{0}));
+
+// stage narrowing boundary and one-past coefficient addition
+static_assert(sut(make_segment(narrow_max, 0, 0, 0, 0, 0), x_t::literal(1), x_t{0}));
+static_assert(!sut(make_segment(narrow_max, 0, 1, 0, 0, 0), x_t::literal(1), x_t{0}));
+
+// first Horner stage can fit while the second overflows its mathematical accumulator
+static_assert(!sut(make_segment(1, 0, narrow_max - 1, 0, 1, 0), x_t::literal(1), x_t{0}));
+
+// mandatory subdivision can turn an unsafe quadratic envelope into a safe one
+constexpr auto quadratic = make_segment(1, 0, 0, 0, 0, 0);
+static_assert(!sut(quadratic, x_t::literal(3'037'000'500), x_t{0}));
+static_assert(sut(quadratic, x_t::literal(1'518'500'250), x_t{0}));
+
+// deliberate final saturation and in-range signed left shifts are safe
+static_assert(sut(make_segment(0, 0, 0, 0, 1, -63), x_t::literal(1), x_t{0}));
+static_assert(sut(make_segment(0, 0, 0, 0, -1, -1), x_t::literal(1), x_t{0}));
+static_assert(!sut(make_segment(0, 0, 0, 0, narrow_max, -127), x_t::literal(1), x_t{0}));
+static_assert(sut(make_segment(0, 0, 0, 0, -1, -127), x_t::literal(1), x_t{0}));
+
+// dynamic shift extrema are accepted when arithmetic permits them and rejected when the count is invalid
+static_assert(sut(make_segment(0, 127, 0, 127, 0, -127), x_t::literal(1), x_t{0}));
+static_assert(!sut(make_segment(0, 128, 0, 0, 0, 0), x_t::literal(1), x_t{0}));
+static_assert(!sut(make_segment(0, 0, 0, 0, 0, 128), x_t::literal(1), x_t{0}));
+
+// correction subtraction must fit y_t before the bounded x0/x correction can execute
+static_assert(sut(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max), x_t::literal(1), x_t{0}));
+static_assert(!sut(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max), x_t::literal(1), x_t{1}));
+
+// interval endpoint itself must be representable
+static_assert(!sut(make_segment(0, 0, 0, 0, 0, 0), x_t::literal(1), x_t::literal(narrow_max)));
+
+} // namespace segment_safety_tests
+
+namespace segment_tests {
+
+using x_t = fixed_t<int64_t, 14>;
+using y_t = fixed_t<int64_t, 18>;
+using traits_t = traits_t<spline::unpacked_field_t<int64_t>, y_t>;
+using packed_segment_t = traits_t::packed_segment_t;
+using unpacked_segment_t = traits_t::unpacked_segment_t;
+using packed_field_t = traits_t::packed_field_t;
+using unpacked_field_t = traits_t::unpacked_field_t;
+using field_layout_t = spline::field_layout_t<packed_field_t>;
+using segment_layout_t = spline::segment_layout_t<field_layout_t>;
+constexpr auto segment_layout = segment_layout_t{
+    .intermediate = {.shift_width = 4, .is_signed = false},
+    .final = {.shift_width = 4, .is_signed = true},
+};
+using field_unpacker_t = spline::field_unpacker_t<traits_t::unpacked_field_t>;
+using segment_unpacker_t = segment_unpacker_t<packed_segment_t, unpacked_segment_t, field_unpacker_t, segment_layout>;
+using segment_evaluator_t = segment_evaluator_t<traits_t, x_t, y_t>;
+using sut_t = segment_t<traits_t, x_t, segment_unpacker_t, segment_evaluator_t>;
+
+constexpr auto pack_field = spline::field_packer_t<packed_field_t>{};
+constexpr auto packed_segment = packed_segment_t{
+    .d = pack_field(unpacked_field_t{.significand = 0, .shift = 0}, segment_layout.intermediate),
+    .c = pack_field(unpacked_field_t{.significand = 0, .shift = 0}, segment_layout.intermediate),
+    .b = pack_field(unpacked_field_t{.significand = 7, .shift = 0}, segment_layout.final),
+    .g0 = y_t::literal(11),
+};
+constexpr auto sut = sut_t{packed_segment};
+constexpr auto unpacked_segment = unpacked_segment_t{
+    .d = {.significand = 0, .shift = 0},
+    .c = {.significand = 0, .shift = 0},
+    .b = {.significand = 7, .shift = 0},
+    .g0 = y_t::literal(11),
+};
+
+static_assert(sizeof(sut_t) == 32);
+static_assert(std::is_trivially_copyable_v<sut_t>);
+static_assert(std::is_standard_layout_v<sut_t>);
+static_assert(sut.unpacked_segment() == unpacked_segment);
+static_assert(sut(x_t::literal(2), x_t::literal(2)) == y_t::literal(11));
+using bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
+using bounds_propagator_t = horner_bounds_propagator_t<int64_t, bounds_shifter_t>;
+using validator_t = segment_validator_t<traits_t, x_t, y_t, bounds_propagator_t>;
+static_assert(validator_t{.propagate = {.shifter = bounds_shifter_t{}}}(sut, x_t::literal(4), x_t::literal(2)));
+
+} // namespace segment_tests
+
 struct spline_induced_gain_segment_test_t : Test
 {
     using scalar_t = float_t;

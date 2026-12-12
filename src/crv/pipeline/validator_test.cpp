@@ -6,7 +6,9 @@
 #include "validator.hpp"
 #include <crv/math/limits.hpp>
 #include <crv/pipeline.hpp>
+#include <crv/test/test.hpp>
 #include <array>
+#include <gmock/gmock.h>
 
 namespace crv::pipeline {
 namespace {
@@ -185,6 +187,95 @@ constexpr auto mismatched_tangent_gain = [] {
 }();
 static_assert(crv::pipeline_t::validate(valid_config, mismatched_tangent_gain)
     == runtime_config_validation_result_t{.error = error_t::spline_tangent_anchor, .segment_index = 0});
+
+struct runtime_config_validator_delegation_test_t : Test
+{
+    // Scalar and transform validation are already covered above. These stubs admit the test configuration.
+    struct output_transform_t
+    {
+        constexpr auto output_scale_is_valid() const noexcept -> bool { return true; }
+        constexpr auto rotation_components_are_valid() const noexcept -> bool { return true; }
+        constexpr auto anisotropy_components_are_valid() const noexcept -> bool { return true; }
+        constexpr auto rotation_norm_is_valid() const noexcept -> bool { return true; }
+        constexpr auto anisotropy_norm_is_valid() const noexcept -> bool { return true; }
+        constexpr auto rows_are_orthogonal() const noexcept -> bool { return true; }
+        constexpr auto determinant_is_positive() const noexcept -> bool { return true; }
+    };
+
+    struct config_t
+    {
+        int_t velocity_scale = 1;
+        int_t half_life = 0;
+        output_transform_t output_transform;
+    };
+
+    struct speed_filter_t
+    {
+        static constexpr auto max_safe_half_life() noexcept -> int_t { return 10; }
+    };
+
+    struct gain_t
+    {
+        int_t marker;
+        constexpr auto operator==(gain_t const&) const noexcept -> bool = default;
+    };
+
+    struct mock_spline_validator_t
+    {
+        virtual ~mock_spline_validator_t() = default;
+        MOCK_METHOD(spline::spline_validation_result_t, call, (gain_t const&), (const, noexcept));
+    };
+    StrictMock<mock_spline_validator_t> mock_spline_validator;
+
+    struct spline_validator_t
+    {
+        mock_spline_validator_t* mock;
+        auto operator()(gain_t const& gain) const noexcept -> spline::spline_validation_result_t
+        {
+            return mock->call(gain);
+        }
+    };
+
+    using sut_t = runtime_config_validator_t<config_t, gain_t, speed_filter_t, spline_validator_t>;
+    sut_t sut{.validate_spline = {&mock_spline_validator}};
+    config_t config{};
+    gain_t gain{17};
+};
+
+TEST_F(runtime_config_validator_delegation_test_t, rejects_invalid_scalar_before_spline_validation)
+{
+    config.velocity_scale = 0;
+    EXPECT_EQ(sut(config, gain), (runtime_config_validation_result_t{.error = error_t::velocity_scale}));
+}
+
+struct spline_validation_case_t
+{
+    spline::spline_validation_result_t spline_result;
+    runtime_config_validation_result_t expected;
+};
+
+struct runtime_config_validator_result_test_t : runtime_config_validator_delegation_test_t,
+                                                WithParamInterface<spline_validation_case_t>
+{};
+
+spline_validation_case_t const spline_validation_cases[] = {
+    {{}, {}},
+    {{.error = spline::spline_validation_error_t::locator}, {.error = error_t::spline_locator}},
+    {{.error = spline::spline_validation_error_t::segment, .segment_index = 7},
+        {.error = error_t::spline_segment, .segment_index = 7}},
+    {{.error = spline::spline_validation_error_t::tangent}, {.error = error_t::spline_tangent}},
+    {{.error = spline::spline_validation_error_t::tangent_anchor, .segment_index = 9},
+        {.error = error_t::spline_tangent_anchor, .segment_index = 9}},
+};
+
+TEST_P(runtime_config_validator_result_test_t, translates_injected_spline_validation_result)
+{
+    auto const& test_case = GetParam();
+    EXPECT_CALL(mock_spline_validator, call(gain)).WillOnce(Return(test_case.spline_result));
+    EXPECT_EQ(sut(config, gain), test_case.expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(cases, runtime_config_validator_result_test_t, ValuesIn(spline_validation_cases));
 
 } // namespace
 } // namespace crv::pipeline

@@ -61,9 +61,11 @@ constexpr auto tangent_sum_overflow_spline = [] {
     };
     return spline;
 }();
+constexpr auto segment_validator
+    = policy_t::segment_validator_t{.propagate = {.shifter = policy_t::bounds_shifter_t{}}};
 constexpr auto validate_encoded_spline
     = spline_validator_t<spline_t, policy_t::segment_locator_validator_t, policy_t::segment_validator_t>{
-        .validate_segment_locator = {}, .validate_segment = {}};
+        .validate_segment_locator = {}, .validate_segment = segment_validator};
 static_assert(validate_encoded_spline(tangent_sum_overflow_spline).error == spline_validation_error_t::tangent);
 
 // runtime validation enforces representation safety, not the hosted gain limit
@@ -96,7 +98,7 @@ struct fractional_power_t
 
 auto expect_all_segments_safe(spline_t const& spline) -> void
 {
-    auto const validate_segment = policy_t::segment_validator_t{};
+    auto const validate_segment = segment_validator;
     auto const& locator = spline.segment_locator;
     auto const segment_count = locator.segment_count();
     ASSERT_GT(segment_count, 0);
@@ -120,7 +122,7 @@ template <typename target_t> auto build_spline(target_t const& target) -> spline
     {
         expect_all_segments_safe(spline);
         auto const validate_spline = spline_validator_t<spline_t, typename spline_t::segment_locator_t::validator_t,
-            typename spline_t::segment_t::validator_t>{.validate_segment_locator = {}, .validate_segment = {}};
+            policy_t::segment_validator_t>{.validate_segment_locator = {}, .validate_segment = segment_validator};
         EXPECT_TRUE(validate_spline(spline));
     }
     return spline;
@@ -171,7 +173,7 @@ TEST_F(spline_fixed_residual_integration_test_t, exact_one_quantum_linear_gain_h
         .g0 = y_t{0},
     };
     auto const segment = policy_t::segment_t{policy_t::segment_packer_t{}(unpacked)};
-    ASSERT_TRUE(policy_t::segment_validator_t{}(segment, quantum, x_t{0}));
+    ASSERT_TRUE(segment_validator(segment, quantum, x_t{0}));
     auto const approximant = policy_t::approximant_t{segment, x_t{0}};
 
     EXPECT_EQ(policy_t::residual_estimator_t{}(target_t{}, approximant, x_t{0}, x_t{0}, quantum).metric_error, 0.0);
@@ -190,7 +192,7 @@ TEST_F(spline_fixed_residual_integration_test_t, measures_closed_endpoint_error_
         .g0 = y_t{0},
     };
     auto const segment = policy_t::segment_t{policy_t::segment_packer_t{}(unpacked)};
-    ASSERT_TRUE(policy_t::segment_validator_t{}(segment, x_t{1}, x_t{0}));
+    ASSERT_TRUE(segment_validator(segment, x_t{1}, x_t{0}));
     auto const approximant = policy_t::approximant_t{segment, x_t{0}};
 
     EXPECT_EQ(policy_t::residual_estimator_t{}(linear_target_t{}, approximant, x_t{0}, to_fixed<x_t>(0.5), x_t{1})

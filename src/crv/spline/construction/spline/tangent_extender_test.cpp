@@ -221,6 +221,7 @@ struct production_tangent_extender_test_t : Test
     using unpacked_field_t = policy_t::unpacked_field_t;
     using unpacked_segment_t = policy_t::unpacked_segment_t;
     using tangent_validator_t = policy_t::tangent_validator_t;
+    policy_t::segment_validator_t validate_segment{.propagate = {.shifter = policy_t::bounds_shifter_t{}}};
 
     struct subdomain_t
     {
@@ -262,7 +263,7 @@ struct production_tangent_extender_test_t : Test
 TEST_F(production_tangent_extender_test_t, canonicalizes_represented_tiny_slope_to_exact_runtime_zero)
 {
     auto const segment = represented_segment();
-    ASSERT_TRUE(segment_t::validator_t{}(segment, x_t{1}, x_t{0}));
+    ASSERT_TRUE(validate_segment(segment, x_t{1}, x_t{0}));
 
     auto const gain_slope = policy_t::right_gain_slope_calculator_t{}(segment.unpacked_segment(), x_t{1}, x_t{0});
     ASSERT_EQ(gain_slope, std::ldexp(scalar_t{1}, -191));

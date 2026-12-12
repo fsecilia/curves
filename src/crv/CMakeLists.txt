@@ -199,6 +199,7 @@ set(shared_lib_kernel_files
     pipeline/velocity.hpp
     prefetcher.hpp
     ranges.hpp
+    spline/horner_bounds.hpp
     spline/pipeline_config.hpp
     spline/segment_locator.hpp
     spline/segment.hpp
@@ -368,10 +369,13 @@ set(regression_test_files
     spline/construction/weight_functions/hyperbolic_decay_test.cpp
     spline/construction/weight_functions/uniform_test.cpp
     spline/default_spline_policy_test.cpp
+    spline/horner_bounds_integration_test.cpp
+    spline/horner_bounds_test.cpp
     spline/pipeline_config_test.cpp
     spline/segment_integration_test.cpp
     spline/segment_locator_test.cpp
     spline/segment_test.cpp
+    spline/segment_validator_test.cpp
     spline/spline_factory_test.cpp
     spline/spline_integration_test.cpp
     spline/spline_test.cpp

@@ -320,16 +320,26 @@ struct spline_generator_factory_test_t : Test
         tangent_validator_t validate;
     };
 
-    struct segment_validator_t
+    struct bounds_shifter_t
     {
         int_t marker = 17;
+    };
+
+    struct bounds_propagator_t
+    {
+        bounds_shifter_t shifter{.marker = -1};
+    };
+
+    struct segment_validator_t
+    {
+        bounds_propagator_t propagate;
     };
 
     struct interval_factory_t
     {
         int_t segment_factory;
         int_t calc_right_gain_slope;
-        segment_validator_t validate_segment{.marker = -1};
+        segment_validator_t validate_segment{.propagate = {.shifter = {.marker = -1}}};
         int_t accept_final_endpoint;
         int_t approximant_factory;
         int_t convert_hermite;
@@ -377,6 +387,7 @@ struct spline_generator_factory_test_t : Test
         using refinement_pool_seeder_t = spline_generator_factory_test_t::refinement_pool_seeder_t;
         using interval_factory_t = spline_generator_factory_test_t::interval_factory_t;
         using segment_validator_t = spline_generator_factory_test_t::segment_validator_t;
+        using bounds_shifter_t = spline_generator_factory_test_t::bounds_shifter_t;
         using subdivision_predicate_t = spline_generator_factory_test_t::subdivision_predicate_t;
         using refiner_t = spline_generator_factory_test_t::refiner_t;
         using tangent_validator_t = spline_generator_factory_test_t::tangent_validator_t;
@@ -402,14 +413,14 @@ TEST_F(spline_generator_factory_test_t, wires_segment_validator_into_seed_interv
 {
     auto const generator = spline_generator_factory_t<policy_t>{}(1.5);
 
-    EXPECT_EQ(generator.seeder.create_interval.validate_segment.marker, 17);
+    EXPECT_EQ(generator.seeder.create_interval.validate_segment.propagate.shifter.marker, 17);
 }
 
 TEST_F(spline_generator_factory_test_t, wires_segment_validator_into_subdivided_intervals)
 {
     auto const generator = spline_generator_factory_t<policy_t>{}(1.5);
 
-    EXPECT_EQ(generator.refiner.subdivide.create_interval.validate_segment.marker, 17);
+    EXPECT_EQ(generator.refiner.subdivide.create_interval.validate_segment.propagate.shifter.marker, 17);
 }
 
 } // namespace

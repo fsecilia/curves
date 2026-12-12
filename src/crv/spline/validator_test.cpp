@@ -44,7 +44,9 @@ struct spline_validator_test_t
     using tangent_t = spline::extended_tangent_t<x_t, y_t, unpacked_field_t>;
     using spline_t = spline::spline_t<segment_t, tangent_t, locator_t>;
     using locator_validator_t = locator_t::validator_t;
-    using segment_validator_t = segment_t::validator_t;
+    using bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
+    using bounds_propagator_t = horner_bounds_propagator_t<int64_t, bounds_shifter_t>;
+    using segment_validator_t = spline::segment_validator_t<traits_t, x_t, y_t, bounds_propagator_t>;
     using validator_t = spline::spline_validator_t<spline_t, locator_validator_t, segment_validator_t>;
 
     static constexpr auto pack_field = spline::field_packer_t<packed_field_t>{};
@@ -82,7 +84,8 @@ struct spline_validator_test_t
 using fixture_t = spline_validator_test_t;
 using spline_validation_error_t = spline::spline_validation_error_t;
 
-constexpr auto validator = fixture_t::validator_t{.validate_segment_locator = {}, .validate_segment = {}};
+constexpr auto validator
+    = fixture_t::validator_t{.validate_segment_locator = {}, .validate_segment = {.propagate = {.shifter = {}}}};
 constexpr auto valid_spline = fixture_t::make_valid_spline();
 
 static_assert(validator(valid_spline) == spline_validation_result_t{});
@@ -106,7 +109,7 @@ struct injected_locator_validator_t
 constexpr auto rejecting_locator_validator
     = spline_validator_t<fixture_t::spline_t, injected_locator_validator_t, fixture_t::segment_validator_t>{
         .validate_segment_locator = {.accepted = false},
-        .validate_segment = {},
+        .validate_segment = {.propagate = {.shifter = {}}},
     };
 static_assert(rejecting_locator_validator(valid_spline).error == spline_validation_error_t::locator);
 
@@ -152,7 +155,8 @@ constexpr auto component_rejected_tangent_spline = [] {
 }();
 static_assert(
     spline_validator_t<component_validated_spline_t, fixture_t::locator_validator_t, fixture_t::segment_validator_t>{
-        .validate_segment_locator = {}, .validate_segment = {}}(component_rejected_tangent_spline)
+        .validate_segment_locator = {}, .validate_segment = {.propagate = {.shifter = {}}}}(
+        component_rejected_tangent_spline)
         .error
     == spline_validation_error_t::tangent);
 

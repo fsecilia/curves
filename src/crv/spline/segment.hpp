@@ -15,6 +15,8 @@
 #include <crv/math/integer.hpp>
 #include <crv/math/rounding_mode.hpp>
 #include <crv/math/saturate_cast.hpp>
+#include <crv/math/shifter.hpp>
+#include <crv/spline/horner_bounds.hpp>
 #include <climits>
 #include <type_traits>
 
@@ -211,6 +213,7 @@ struct segment_unpacker_t
 ///
 ///     T(u) = a + u*S(u),  S(u) = b + c*u + d*u^2,  u = x - x0.
 ///
+/// S(u) is the gain relative to the segment origin, with S(0) = b.
 /// For x0 > 0, G(x) = S(u) + (x0/x) * (g0 - S(u)), where g0 = a/x0. At x0 == 0, a == 0 and G(x) = S(u), so no
 /// division is needed. This is the same transfer cubic in gain form.
 template <typename traits_t, is_fixed t_x_t, is_fixed t_y_t, auto rounding_mode = rounding_modes::shr::fast::nearest_up,
@@ -263,33 +266,74 @@ struct segment_evaluator_t
         return y_t::literal(add_wrap(s.value, correction_value));
     }
 
+private:
+    constexpr auto evaluate_s(unpacked_segment_t const& unpacked_segment, x_t u) const noexcept -> y_t
+    {
+        auto accumulator = unpacked_segment.d.significand;
+        accumulator = apply_coefficient(unpacked_segment.c.significand, unpacked_segment.d.shift, u, accumulator);
+        accumulator = apply_coefficient(unpacked_segment.b.significand, unpacked_segment.c.shift, u, accumulator);
+        return align_to_y(accumulator, unpacked_segment.b.shift);
+    }
+
+    constexpr auto apply_coefficient(
+        significand_t coeff, int_t relative_shift, x_t x, significand_t accumulator) const noexcept -> significand_t
+    {
+        auto const wide_product = widen(accumulator) * x.value;
+        auto const aligned_product = shifter_t<rounding_mode>{}.template shr<narrow_t>(wide_product, relative_shift);
+        return add_wrap(aligned_product, coeff);
+    }
+
+    constexpr auto align_to_y(significand_t accumulator, int_t shift) const noexcept -> y_t
+    {
+        return y_t::literal(
+            saturate_cast<typename y_t::value_t>(shifter_t<rounding_mode>{}.shift(widen(accumulator), -shift)));
+    }
+};
+
+/// proves arithmetic safety for the runtime segment over a closed coordinate interval
+template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propagator_t> struct segment_validator_t
+{
+    using unpacked_segment_t = traits_t::unpacked_segment_t;
+    using narrow_t = make_signed_t<typename traits_t::significand_t>;
+    using wide_t = widened_t<narrow_t>;
+    using x_value_t = x_t::value_t;
+    using y_value_t = y_t::value_t;
+    using correction_product_t = fixed::product_t<y_t, x_t>;
+    using correction_product_value_t = correction_product_t::value_t;
+    using bounds_t = integer_interval_t<narrow_t>;
+    using aligned_bounds_t = integer_interval_t<wide_t>;
+
+    static_assert(signed_integral<x_value_t>);
+    static_assert(signed_integral<y_value_t>);
+    static_assert(sizeof(x_value_t) <= sizeof(narrow_t));
+    static_assert(sizeof(y_value_t) <= sizeof(wide_t));
+
+    [[no_unique_address]] bounds_propagator_t propagate;
+
+    /// validates a packed segment through its unpacking interface
+    template <typename segment_t>
+    CRV_ALWAYS_INLINE constexpr auto operator()(segment_t const& segment, x_t width, x_t origin) const noexcept -> bool
+    {
+        return (*this)(segment.unpacked_segment(), width, origin);
+    }
+
     /// proves evaluator arithmetic safe for every local coordinate in [0, u_max]
-    constexpr auto is_safe_through(unpacked_segment_t const& unpacked_segment, x_t u_max, x_t x0) const noexcept -> bool
+    constexpr auto operator()(unpacked_segment_t const& unpacked_segment, x_t u_max, x_t x0) const noexcept -> bool
     {
         if (u_max < x_t{0} || x0 < x_t{0}) return false;
-        if (u_max.value > max<typename x_t::value_t>() - x0.value) return false;
-        if (!valid_shift(unpacked_segment.d.shift) || !valid_shift(unpacked_segment.c.shift)) return false;
-        if (!valid_final_shift(unpacked_segment.b.shift)) return false;
-
+        if (u_max.value > max<x_value_t>() - x0.value) return false;
         auto bounds = bounds_t{
-            .lower = widen(unpacked_segment.d.significand),
-            .upper = widen(unpacked_segment.d.significand),
+            .lower = unpacked_segment.d.significand,
+            .upper = unpacked_segment.d.significand,
         };
+        auto const width = int_cast<narrow_t>(u_max.value);
+        if (!propagate.try_apply(bounds, unpacked_segment.c.significand, unpacked_segment.d.shift, width)) return false;
+        if (!propagate.try_apply(bounds, unpacked_segment.b.significand, unpacked_segment.c.shift, width)) return false;
 
-        if (!apply_coefficient_bounds(
-                bounds, unpacked_segment.c.significand, unpacked_segment.d.shift, widen_coordinate(u_max), bounds))
-        {
-            return false;
-        }
-
-        if (!apply_coefficient_bounds(
-                bounds, unpacked_segment.b.significand, unpacked_segment.c.shift, widen_coordinate(u_max), bounds))
-        {
-            return false;
-        }
-
-        auto s_bounds = bounds_t{};
-        if (!align_to_y_bounds(bounds, unpacked_segment.b.shift, s_bounds)) return false;
+        auto s_bounds = aligned_bounds_t{};
+        if (!propagate.try_align(bounds, unpacked_segment.b.shift, s_bounds)) return false;
+        s_bounds.lower = max(s_bounds.lower, int_cast<wide_t>(min<y_value_t>()));
+        s_bounds.upper = min(s_bounds.upper, int_cast<wide_t>(max<y_value_t>()));
         if (x0 == x_t{0}) return true;
 
         // correction delta must be representable before multiplication/division
@@ -321,126 +365,12 @@ struct segment_evaluator_t
     }
 
 private:
-    struct bounds_t
-    {
-        wide_t lower;
-        wide_t upper;
-    };
-
-    static constexpr auto wide_bits = int_t{sizeof(wide_t) * CHAR_BIT};
-
     template <signed_integral value_t>
-    static constexpr auto unsigned_magnitude(value_t value) noexcept -> make_unsigned_t<value_t>
+    constexpr auto unsigned_magnitude(value_t value) const noexcept -> make_unsigned_t<value_t>
     {
         using unsigned_t = make_unsigned_t<value_t>;
         auto const bits = static_cast<unsigned_t>(value);
         return value < 0 ? static_cast<unsigned_t>(unsigned_t{} - bits) : bits;
-    }
-
-    static constexpr auto valid_shift(int_t shift) noexcept -> bool { return 0 <= shift && shift < wide_bits; }
-
-    static constexpr auto valid_final_shift(int_t shift) noexcept -> bool
-    {
-        return -max_shift <= shift && shift <= max_shift;
-    }
-
-    static constexpr auto rounded_shift(wide_t value, int_t shift, wide_t& result) noexcept -> bool
-    {
-        if (!valid_shift(shift)) return false;
-        if (shift == 0)
-        {
-            result = value;
-            return true;
-        }
-
-        using unsigned_wide_t = make_unsigned_t<wide_t>;
-        auto const half = static_cast<wide_t>((unsigned_wide_t{1} << shift) >> 1);
-        if (value > max<wide_t>() - half) return false;
-
-        result = shifter_t<rounding_mode>{}.shr(value, shift);
-        return true;
-    }
-
-    static constexpr auto widen_coordinate(x_t x) noexcept -> wide_t { return int_cast<wide_t>(x.value); }
-
-    static constexpr auto apply_coefficient_bounds(
-        bounds_t accumulator, significand_t coefficient, int_t shift, wide_t u_max, bounds_t& result) noexcept -> bool
-    {
-        if (!valid_shift(shift) || u_max < 0) return false;
-
-        auto const product_lower = accumulator.lower < 0 ? accumulator.lower * u_max : wide_t{0};
-        auto const product_upper = accumulator.upper > 0 ? accumulator.upper * u_max : wide_t{0};
-
-        auto aligned_lower = wide_t{};
-        auto aligned_upper = wide_t{};
-        if (!rounded_shift(product_lower, shift, aligned_lower)) return false;
-        if (!rounded_shift(product_upper, shift, aligned_upper)) return false;
-
-        auto const narrow_min = widen(min<narrow_t>());
-        auto const narrow_max = widen(max<narrow_t>());
-        if (aligned_lower < narrow_min || aligned_upper > narrow_max) return false;
-
-        auto const coefficient_wide = widen(coefficient);
-        auto const next_lower = aligned_lower + coefficient_wide;
-        auto const next_upper = aligned_upper + coefficient_wide;
-        if (next_lower < narrow_min || next_upper > narrow_max) return false;
-
-        result = {.lower = next_lower, .upper = next_upper};
-        return true;
-    }
-
-    static constexpr auto align_to_y_bounds(bounds_t accumulator, int_t shift, bounds_t& result) noexcept -> bool
-    {
-        if (!valid_final_shift(shift)) return false;
-
-        auto aligned_lower = wide_t{};
-        auto aligned_upper = wide_t{};
-        if (shift >= 0)
-        {
-            if (!rounded_shift(accumulator.lower, shift, aligned_lower)) return false;
-            if (!rounded_shift(accumulator.upper, shift, aligned_upper)) return false;
-        }
-        else
-        {
-            auto const left_shift = -shift;
-            if (left_shift >= wide_bits) return false;
-
-            if (accumulator.lower < (min<wide_t>() >> left_shift)) return false;
-            if (accumulator.upper > (max<wide_t>() >> left_shift)) return false;
-
-            aligned_lower = accumulator.lower << left_shift;
-            aligned_upper = accumulator.upper << left_shift;
-        }
-
-        auto const y_min = int_cast<wide_t>(min<y_value_t>());
-        auto const y_max = int_cast<wide_t>(max<y_value_t>());
-        result = {
-            .lower = max(aligned_lower, y_min),
-            .upper = min(aligned_upper, y_max),
-        };
-        return true;
-    }
-
-    constexpr auto evaluate_s(unpacked_segment_t const& unpacked_segment, x_t u) const noexcept -> y_t
-    {
-        auto accumulator = unpacked_segment.d.significand;
-        accumulator = apply_coefficient(unpacked_segment.c.significand, unpacked_segment.d.shift, u, accumulator);
-        accumulator = apply_coefficient(unpacked_segment.b.significand, unpacked_segment.c.shift, u, accumulator);
-        return align_to_y(accumulator, unpacked_segment.b.shift);
-    }
-
-    constexpr auto apply_coefficient(
-        significand_t coeff, int_t relative_shift, x_t x, significand_t accumulator) const noexcept -> significand_t
-    {
-        auto const wide_product = widen(accumulator) * x.value;
-        auto const aligned_product = shifter_t<rounding_mode>{}.template shr<narrow_t>(wide_product, relative_shift);
-        return add_wrap(aligned_product, coeff);
-    }
-
-    constexpr auto align_to_y(significand_t accumulator, int_t shift) const noexcept -> y_t
-    {
-        return y_t::literal(
-            saturate_cast<typename y_t::value_t>(shifter_t<rounding_mode>{}.shift(widen(accumulator), -shift)));
     }
 };
 
@@ -479,15 +409,6 @@ public:
     {
         return evaluate_segment_(unpacked_segment(), x, x0);
     }
-
-    /// proves evaluator arithmetic safe for every local coordinate in [0, u_max] at origin x0
-    struct validator_t
-    {
-        constexpr auto operator()(segment_t const& segment, x_t u_max, x_t x0) const noexcept -> bool
-        {
-            return segment.evaluate_segment_.is_safe_through(segment.unpacked_segment(), u_max, x0);
-        }
-    };
 
 private:
     [[no_unique_address]] segment_unpacker_t unpack_segment_;

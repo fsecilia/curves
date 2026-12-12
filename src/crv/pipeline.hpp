@@ -46,6 +46,14 @@ class pipeline_t
     using spline_extended_tangent_t = spline::extended_tangent_t<speed_t, gain_value_t, unpacked_field_t>;
     using gain_impl_t = spline::spline_t<spline_segment_t, spline_extended_tangent_t, spline_segment_locator_t>;
 
+    using spline_bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
+    using spline_bounds_propagator_t
+        = spline::horner_bounds_propagator_t<spline_traits_t::significand_t, spline_bounds_shifter_t>;
+    using spline_segment_validator_t
+        = spline::segment_validator_t<spline_traits_t, speed_t, gain_value_t, spline_bounds_propagator_t>;
+    using spline_validator_t
+        = spline::spline_validator_t<gain_impl_t, spline_segment_locator_t::validator_t, spline_segment_validator_t>;
+
     using magnitude_rsqrt_t = rsqrt_t<fixed_t<uint64_t, 62>, fixed_t<uint64_t, 0>>;
     using magnitude_t = pipeline::displacement_magnitude_t<magnitude_rsqrt_t>;
     using velocity_impl_t = pipeline::velocity_t<speed_t, magnitude_t>;
@@ -72,8 +80,14 @@ public:
     using output_scale_t = output_transform_impl_t::scale_t;
     static constexpr auto max_output_scale = output_transform_impl_t::max_scale_integer;
     using gain_t = gain_impl_t;
-    struct validator_t : pipeline::runtime_config_validator_t<config_t, gain_t, speed_filter_t>
-    {};
+    struct validator_t : pipeline::runtime_config_validator_t<config_t, gain_t, speed_filter_t, spline_validator_t>
+    {
+        constexpr validator_t() noexcept
+            : pipeline::runtime_config_validator_t<config_t, gain_t, speed_filter_t, spline_validator_t>{
+                  .validate_spline = {.validate_segment_locator = {},
+                      .validate_segment = {.propagate = {.shifter = spline_bounds_shifter_t{}}}}}
+        {}
+    };
     using validation_result_t = validator_t::result_t;
 
     static constexpr auto validate(config_t const& config, gain_t const& gain) noexcept -> validation_result_t

@@ -104,7 +104,10 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using segment_unpacker_t
         = crv::spline::segment_unpacker_t<packed_segment_t, unpacked_segment_t, field_unpacker_t, segment_layout>;
     using segment_t = crv::spline::segment_t<traits_t, x_t, segment_unpacker_t, segment_evaluator_t>;
-    using segment_validator_t = segment_t::validator_t;
+    using bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
+    using bounds_propagator_t = horner_bounds_propagator_t<significand_t, bounds_shifter_t>;
+    using segment_validator_t = crv::spline::segment_validator_t<traits_t, x_t, y_t, bounds_propagator_t>;
+
     static_assert(sizeof(packed_segment_t) == 32);
     static_assert(sizeof(segment_t) == 32);
     static_assert(64 % sizeof(segment_t) == 0);

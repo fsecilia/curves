@@ -40,12 +40,15 @@ struct runtime_config_validation_result_t
 };
 
 /// validates scalar configuration, output transform, and encoded gain spline
-template <typename t_config_t, typename t_gain_t, typename t_speed_filter_t> struct runtime_config_validator_t
+template <typename t_config_t, typename t_gain_t, typename t_speed_filter_t, typename spline_validator_t>
+struct runtime_config_validator_t
 {
     using config_t = t_config_t;
     using gain_t = t_gain_t;
     using speed_filter_t = t_speed_filter_t;
     using result_t = runtime_config_validation_result_t;
+
+    [[no_unique_address]] spline_validator_t validate_spline;
 
     CRV_ALWAYS_INLINE
     constexpr auto operator()(config_t const& config, gain_t const& gain) const noexcept
@@ -90,8 +93,6 @@ template <typename t_config_t, typename t_gain_t, typename t_speed_filter_t> str
             return {.error = runtime_config_validation_error_t::output_transform_determinant};
         }
 
-        auto const validate_spline = spline::spline_validator_t<gain_t, typename gain_t::segment_locator_t::validator_t,
-            typename gain_t::segment_t::validator_t>{.validate_segment_locator = {}, .validate_segment = {}};
         auto const spline_result = validate_spline(gain);
         switch (spline_result.error)
         {
