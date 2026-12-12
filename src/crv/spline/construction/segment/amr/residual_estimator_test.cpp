@@ -61,7 +61,11 @@ TEST_F(spline_residual_maximum_test_t, identifies_maximum_error)
 
     struct target_t
     {
-        constexpr auto gain(scalar_t node) const noexcept -> scalar_t { return node * target_scale; }
+        constexpr auto gain(scalar_t node) const noexcept -> scalar_t
+        {
+            // keep the maximum at an interior node, not at the newly sampled right endpoint
+            return node * (node == from_fixed<scalar_t>(right) ? approximant_scale : target_scale);
+        }
     };
     constexpr auto target = target_t{};
     auto approximant = [](x_t node) constexpr { return from_fixed<scalar_t>(node) * approximant_scale; };
@@ -117,22 +121,39 @@ struct spline_residual_estimator_test_t : Test
     }
 
     static constexpr auto quantum = x_t::literal(1);
+
+    auto expect_sample(x_t node, scalar_t target_gain, scalar_t approximation) -> void
+    {
+        EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(approximation));
+        EXPECT_CALL(mock_target, gain(from_fixed<scalar_t>(node))).WillOnce(Return(target_gain));
+    }
 };
 
 TEST_F(spline_residual_estimator_test_t, rounds_node_before_both_evaluations)
 {
+    auto const end = x_t::literal(3);
     sut.generate_nodes.node = 0.6;
-    EXPECT_CALL(mock_approximant, call(quantum)).WillOnce(Return(1.125));
-    EXPECT_CALL(mock_target, gain(from_fixed<scalar_t>(quantum))).WillOnce(Return(1.125));
+    expect_sample(x_t{0}, 1.0, 1.0);
+    expect_sample(quantum + quantum, 1.125, 1.125);
+    expect_sample(end, 1.25, 1.25);
+
+    EXPECT_EQ(sut(mock_target, approximant(), x_t{0}, quantum, end).metric_error, 0.0);
+}
+
+TEST_F(spline_residual_estimator_test_t, skips_interior_node_rounding_to_left_endpoint)
+{
+    sut.generate_nodes.node = 0.4;
+    expect_sample(x_t{0}, 1.0, 1.0);
+    expect_sample(quantum, 1.125, 1.125);
 
     EXPECT_EQ(sut(mock_target, approximant(), x_t{0}, x_t{0}, quantum).metric_error, 0.0);
 }
 
-TEST_F(spline_residual_estimator_test_t, samples_left_endpoint_when_node_rounds_down)
+TEST_F(spline_residual_estimator_test_t, skips_interior_node_rounding_to_right_endpoint)
 {
-    sut.generate_nodes.node = 0.4;
-    EXPECT_CALL(mock_approximant, call(x_t{0})).WillOnce(Return(1.0));
-    EXPECT_CALL(mock_target, gain(0.0)).WillOnce(Return(1.0));
+    sut.generate_nodes.node = 0.6;
+    expect_sample(x_t{0}, 1.0, 1.0);
+    expect_sample(quantum, 1.125, 1.125);
 
     EXPECT_EQ(sut(mock_target, approximant(), x_t{0}, x_t{0}, quantum).metric_error, 0.0);
 }
@@ -142,8 +163,12 @@ TEST_F(spline_residual_estimator_test_t, preserves_fixed_node_when_hosted_coordi
     auto const start = x_t{128} + quantum;
     auto const node = start + quantum;
     auto const end = node + quantum;
-    EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(1.0));
-    EXPECT_CALL(mock_target, gain(128.0)).WillOnce(Return(1.0));
+    {
+        InSequence sequence;
+        expect_sample(start, 1.0, 1.0);
+        expect_sample(node, 1.0, 1.0);
+        expect_sample(end, 1.0, 1.0);
+    }
 
     EXPECT_EQ(sut(mock_target, approximant(), start, node, end).metric_error, 0.0);
 }
@@ -154,10 +179,36 @@ TEST_F(spline_residual_estimator_test_t, rounds_local_offset_without_rounding_ab
     auto const node = start + quantum;
     auto const end = start + x_t::literal(3);
     sut.generate_nodes.node = 0.4;
-    EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(1.0));
-    EXPECT_CALL(mock_target, gain(128.0)).WillOnce(Return(1.25));
+    {
+        InSequence sequence;
+        expect_sample(start, 1.0, 1.0);
+        expect_sample(node, 1.25, 1.0);
+        expect_sample(end, 1.0, 1.0);
+    }
 
     EXPECT_EQ(sut(mock_target, approximant(), start, node, end).metric_error, 0.25);
+}
+
+TEST_F(spline_residual_estimator_test_t, includes_left_endpoint_in_maximum_error_and_scale)
+{
+    expect_sample(left, 4.0, 3.5);
+    expect_sample(midpoint, 2.0, 1.875);
+    expect_sample(right, 3.0, 2.75);
+
+    auto const expected = residual_t<scalar_t>{
+        .metric_error = 0.5, .weighted_error = 0.5 * from_fixed<scalar_t>(midpoint) * weight, .scale = 4.0};
+    EXPECT_EQ(sut(mock_target, approximant(), left, midpoint, right), expected);
+}
+
+TEST_F(spline_residual_estimator_test_t, includes_right_endpoint_in_maximum_error_and_scale)
+{
+    expect_sample(left, 3.0, 2.75);
+    expect_sample(midpoint, 2.0, 1.875);
+    expect_sample(right, 4.0, 3.5);
+
+    auto const expected = residual_t<scalar_t>{
+        .metric_error = 0.5, .weighted_error = 0.5 * from_fixed<scalar_t>(midpoint) * weight, .scale = 4.0};
+    EXPECT_EQ(sut(mock_target, approximant(), left, midpoint, right), expected);
 }
 
 //
