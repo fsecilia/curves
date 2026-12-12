@@ -29,6 +29,10 @@ The build is standard cmake. Presets for debug and release using Clang and g++ a
 
 The install will place the config binary in `bin`, prep a dkms build of the kernel module in `usr/src`, place supporting udev rules in `lib/udev/rules.d`, systemd integration in `lib/systemd/system`, and the initial module load in `lib/modules-load.d`, all relative to `CMAKE_INSTALL_PREFIX`. Packages can be staged using DESTDIR.
 
+## Contributing
+
+See [Contributing to Curves](CONTRIBUTING.md) for development standards, architecture, and testing conventions.
+
 ## Packages
 
 Prebuilt packages are available from [OBS](https://download.opensuse.org/repositories/home:/fsecilia/).
