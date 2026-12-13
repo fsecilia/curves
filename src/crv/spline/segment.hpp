@@ -83,16 +83,25 @@ template <typename t_packed_field_t> struct field_layout_t
         return static_cast<packed_field_t>((packed_field_t{1} << shift_width) - 1);
     }
 
+    /// returns the inclusive lower significand limit
+    constexpr auto min_significand() const noexcept -> packed_significand_t
+    {
+        return static_cast<packed_significand_t>(min<packed_significand_t>() >> shift_width);
+    }
+
+    /// returns the inclusive upper significand limit
+    constexpr auto max_significand() const noexcept -> packed_significand_t
+    {
+        return static_cast<packed_significand_t>(max<packed_significand_t>() >> shift_width);
+    }
+
     /// checks whether an unpacked field can be encoded exactly in this layout
     template <typename unpacked_field_t>
     constexpr auto is_encodable(unpacked_field_t const& unpacked_field) const noexcept -> bool
     {
-        auto const min_significand = min<packed_significand_t>() >> shift_width;
-        auto const max_significand = max<packed_significand_t>() >> shift_width;
-
         return min_shift() <= unpacked_field.shift && unpacked_field.shift <= max_shift()
-            && !cmp_less(unpacked_field.significand, min_significand)
-            && !cmp_greater(unpacked_field.significand, max_significand);
+            && !cmp_less(unpacked_field.significand, min_significand())
+            && !cmp_greater(unpacked_field.significand, max_significand());
     }
 
     constexpr auto min_shift() const noexcept -> int_t

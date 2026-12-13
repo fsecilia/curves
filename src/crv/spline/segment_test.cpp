@@ -52,6 +52,8 @@ using small_unpacked_field_t = spline::unpacked_field_t<int8_t>;
 using small_field_layout_t = spline::field_layout_t<small_packed_field_t>;
 
 constexpr auto small_signed_four_bit = small_field_layout_t{4, true};
+static_assert(small_signed_four_bit.min_significand() == -8);
+static_assert(small_signed_four_bit.max_significand() == 7);
 static_assert(small_signed_four_bit.is_encodable(small_unpacked_field_t{.significand = -8, .shift = 0}));
 static_assert(small_signed_four_bit.is_encodable(small_unpacked_field_t{.significand = 7, .shift = 0}));
 static_assert(!small_signed_four_bit.is_encodable(small_unpacked_field_t{.significand = -9, .shift = 0}));

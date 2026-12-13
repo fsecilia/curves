@@ -121,6 +121,7 @@ set(lib_files
     spline/construction/segment/segment_factory.hpp
     spline/construction/segment/segment_packer.hpp
     spline/construction/segment/coefficient_quantizer.hpp
+    spline/construction/segment/horner_candidate.hpp
     spline/construction/segment/segment_quantizer.hpp
     spline/construction/segment/shift_planner.hpp
     spline/construction/spline/amr/assembler.hpp
@@ -359,6 +360,8 @@ set(regression_test_files
     spline/construction/segment/segment_packer_test.cpp
     spline/construction/segment/coefficient_quantizer_test.cpp
     spline/construction/segment/coefficient_quantizer_integration_test.cpp
+    spline/construction/segment/horner_candidate_test.cpp
+    spline/construction/segment/horner_candidate_integration_test.cpp
     spline/construction/segment/segment_quantizer_test.cpp
     spline/construction/segment/shift_planner_test.cpp
     spline/construction/spline/amr/assembler_test.cpp
