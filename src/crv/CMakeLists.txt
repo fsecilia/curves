@@ -362,6 +362,8 @@ set(regression_test_files
     spline/construction/segment/coefficient_quantizer_integration_test.cpp
     spline/construction/segment/horner_candidate_test.cpp
     spline/construction/segment/horner_candidate_integration_test.cpp
+    spline/construction/segment/horner_exponent_search_test.cpp
+    spline/construction/segment/horner_exponent_search_integration_test.cpp
     spline/construction/segment/segment_quantizer_test.cpp
     spline/construction/segment/shift_planner_test.cpp
     spline/construction/spline/amr/assembler_test.cpp
