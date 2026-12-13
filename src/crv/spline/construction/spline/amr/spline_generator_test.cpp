@@ -337,29 +337,35 @@ struct spline_generator_factory_test_t : Test
 
     struct segment_factory_t
     {
-        struct
+        struct quantizer_t
+        {
+            int_t shifter;
+        };
+
+        struct segment_quantizer_t
         {
             int_t extract_float;
-            struct
+
+            struct searcher_t
             {
-                struct
+                quantizer_t quantize;
+
+                struct builder_t
                 {
-                    int_t shifter;
-                } quantize;
-                struct
-                {
-                    struct
-                    {
-                        int_t shifter;
-                    } quantize;
+                    quantizer_t quantize;
                     segment_validator_t validate;
-                } build;
-            } search;
-        } quantize_segment;
-        struct
+                };
+                builder_t build;
+            };
+            searcher_t search;
+        };
+        segment_quantizer_t quantize_segment;
+
+        struct segment_packer_t
         {
             int_t pack_field;
-        } pack_segment;
+        };
+        segment_packer_t pack_segment;
     };
 
     struct interval_factory_t
