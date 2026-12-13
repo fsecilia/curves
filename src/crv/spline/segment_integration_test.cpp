@@ -170,6 +170,67 @@ struct spline_induced_gain_segment_test_t : Test
 static_assert(sizeof(typename spline_induced_gain_segment_test_t::segment_t) == 32);
 static_assert(std::is_trivially_copyable_v<typename spline_induced_gain_segment_test_t::segment_t>);
 
+struct spline_saturated_segment_test_t : Test
+{
+    using policy_t = default_spline_policy_t<float_t, prod_pipeline_config_t>;
+    using x_t = policy_t::x_t;
+    using y_t = policy_t::y_t;
+    using unpacked_segment_t = policy_t::unpacked_segment_t;
+    using segment_t = policy_t::segment_t;
+    using validator_t = policy_t::segment_validator_t;
+    using packer_t = policy_t::segment_packer_t;
+
+    static constexpr auto validate = validator_t{.propagate = {.shifter = policy_t::bounds_shifter_t{}}};
+    static constexpr auto pack = packer_t{.pack_field = policy_t::field_packer_t{}};
+    static constexpr auto width = x_t::literal(256);
+    static constexpr auto origin = width;
+    static constexpr auto endpoint = x_t::literal(512);
+};
+
+TEST_F(spline_saturated_segment_test_t, accepts_entirely_positive_saturated_gain_with_representable_correction)
+{
+    constexpr auto fields = unpacked_segment_t{
+        .d = {.significand = 0, .shift = 0},
+        .c = {.significand = 0, .shift = 0},
+        .b = {.significand = 1, .shift = -63},
+        .g0 = y_t::literal(-1),
+    };
+    constexpr auto segment = segment_t{pack(fields)};
+    static_assert(segment.unpacked_segment() == fields);
+    static_assert(validate(segment, width, origin));
+    EXPECT_EQ(segment(origin, origin), fields.g0);
+    EXPECT_EQ(segment(endpoint, origin), y_t::literal((int64_t{1} << 62) - 1));
+}
+
+TEST_F(spline_saturated_segment_test_t, accepts_entirely_negative_saturated_gain_with_representable_correction)
+{
+    // The right endpoint reaches the signed accumulator minimum before final alignment.
+    constexpr auto fields = unpacked_segment_t{
+        .d = {.significand = 0, .shift = 0},
+        .c = {.significand = -(int64_t{1} << 55) + 1, .shift = 0},
+        .b = {.significand = -256, .shift = -64},
+        .g0 = y_t::literal(-1),
+    };
+    constexpr auto segment = segment_t{pack(fields)};
+    static_assert(segment.unpacked_segment() == fields);
+    static_assert(validate(segment, width, origin));
+    EXPECT_EQ(segment(origin, origin), fields.g0);
+    EXPECT_EQ(segment(endpoint, origin), y_t::literal(-(int64_t{1} << 62)));
+}
+
+TEST_F(spline_saturated_segment_test_t, rejects_unrepresentable_correction_at_widened_minimum)
+{
+    // The unpacked validator admits a wider shift range than the production packed layout. Before saturation,
+    // S is the widened signed minimum, so subtracting it from g0 would overflow.
+    constexpr auto fields = unpacked_segment_t{
+        .d = {.significand = 0, .shift = 0},
+        .c = {.significand = 0, .shift = 0},
+        .b = {.significand = -1, .shift = -127},
+        .g0 = y_t::literal(0),
+    };
+    static_assert(!validate(fields, width, origin));
+}
+
 TEST_F(spline_induced_gain_segment_test_t, first_segment_is_continuous_at_zero_without_division)
 {
     // T(u)=0.75u + 0.5u^2 - 0.125u^3, so G(0)=T'(0)=0.75.

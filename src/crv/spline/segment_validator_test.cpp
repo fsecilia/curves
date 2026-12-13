@@ -164,6 +164,43 @@ TEST_F(segment_validator_test_t, accepts_representable_correction_after_saturati
     EXPECT_TRUE(sut(unpacked, width, x_t::literal(17)));
 }
 
+struct saturation_case_t
+{
+    segment_validator_test_t::aligned_bounds_t aligned;
+    int64_t g0;
+    bool safe;
+};
+
+struct segment_saturation_test_t : segment_validator_test_t, WithParamInterface<saturation_case_t>
+{};
+
+saturation_case_t const saturation_cases[] = {
+    // partially below, or spanning, the output range
+    {{int128_t{min<int64_t>()} - 1, 0}, -1, true},
+    {{int128_t{min<int64_t>()} - 1, int128_t{max<int64_t>()} + 1}, 0, false},
+    // entirely above the output range
+    {{int128_t{max<int64_t>()} + 1, max<int128_t>()}, -1, true},
+    {{max<int128_t>(), max<int128_t>()}, -2, false},
+    // entirely below the output range
+    {{min<int128_t>(), int128_t{min<int64_t>()} - 1}, -1, true},
+    {{min<int128_t>(), min<int128_t>()}, 0, false},
+    {{min<int128_t>(), min<int128_t>()}, 1, false},
+};
+
+TEST_P(segment_saturation_test_t, validates_correction_from_saturated_interval)
+{
+    auto const& test_case = GetParam();
+    InSequence sequence;
+    expect_first_step(true);
+    expect_second_step(true);
+    expect_alignment(test_case.aligned);
+    auto segment = unpacked;
+    segment.g0 = y_t::literal(test_case.g0);
+    EXPECT_EQ(sut(segment, width, x_t::literal(17)), test_case.safe);
+}
+
+INSTANTIATE_TEST_SUITE_P(cases, segment_saturation_test_t, ValuesIn(saturation_cases));
+
 TEST_F(segment_validator_test_t, validates_the_unpacked_segment)
 {
     InSequence sequence;

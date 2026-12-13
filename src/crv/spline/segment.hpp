@@ -332,8 +332,9 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
 
         auto s_bounds = aligned_bounds_t{};
         if (!propagate.try_align(bounds, unpacked_segment.b.shift, s_bounds)) return false;
-        s_bounds.lower = max(s_bounds.lower, int_cast<wide_t>(min<y_value_t>()));
-        s_bounds.upper = min(s_bounds.upper, int_cast<wide_t>(max<y_value_t>()));
+        // Saturate both endpoints as the evaluator does, even when the entire interval lies outside y_t.
+        s_bounds.lower = int_cast<wide_t>(saturate_cast<y_value_t>(s_bounds.lower));
+        s_bounds.upper = int_cast<wide_t>(saturate_cast<y_value_t>(s_bounds.upper));
         if (x0 == x_t{0}) return true;
 
         // correction delta must be representable before multiplication/division
