@@ -37,13 +37,19 @@ struct spline_refiner_test_t : Test
         constexpr auto operator==(residual_t const&) const noexcept -> bool = default;
     };
 
+    struct approximation_t
+    {
+        residual_t residual;
+        constexpr auto operator==(approximation_t const&) const noexcept -> bool = default;
+    };
+
     struct interval_t
     {
         using subdomain_t = spline_refiner_test_t::subdomain_t;
 
         int_t id;
         subdomain_t subdomain;
-        std::optional<residual_t> residual;
+        std::optional<approximation_t> approximation;
 
         constexpr auto operator==(interval_t const&) const noexcept -> bool = default;
     };
@@ -51,12 +57,14 @@ struct spline_refiner_test_t : Test
     static constexpr auto acceptable(int_t id, x_t left = x_t{0}, x_t midpoint = x_t{1}, x_t right = x_t{2})
         -> interval_t
     {
-        return {.id = id, .subdomain = {left, midpoint, right}, .residual = residual_t{static_cast<float_t>(id)}};
+        return {.id = id,
+            .subdomain = {left, midpoint, right},
+            .approximation = approximation_t{.residual = {static_cast<float_t>(id)}}};
     }
 
     static constexpr auto required(int_t id, x_t left = x_t{0}, x_t midpoint = x_t{1}, x_t right = x_t{2}) -> interval_t
     {
-        return {.id = id, .subdomain = {left, midpoint, right}, .residual = std::nullopt};
+        return {.id = id, .subdomain = {left, midpoint, right}, .approximation = std::nullopt};
     }
 
     struct subdivision_t

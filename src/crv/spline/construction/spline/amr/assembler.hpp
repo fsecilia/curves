@@ -12,6 +12,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <concepts>
 #include <expected>
 #include <iterator>
@@ -34,7 +35,11 @@ struct segment_projector_t
     constexpr auto operator()(auto const& intervals, auto& segments) const noexcept -> void
     {
         auto segment = std::begin(segments);
-        for (auto const& interval : intervals) *segment++ = interval.segment;
+        for (auto const& interval : intervals)
+        {
+            assert(interval.approximation);
+            *segment++ = interval.approximation->segment;
+        }
     }
 };
 

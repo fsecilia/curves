@@ -13,6 +13,7 @@
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>
+#include <optional>
 
 namespace crv::spline {
 namespace {
@@ -53,9 +54,13 @@ struct spline_tangent_extender_test_t : Test
     struct interval_t
     {
         using segment_t = spline_tangent_extender_test_t::segment_t;
-        segment_t segment;
-        scalar_t right_gain_slope;
+        struct approximation_t
+        {
+            segment_t segment;
+            scalar_t right_gain_slope;
+        };
         subdomain_t subdomain;
+        std::optional<approximation_t> approximation;
     };
 
     using sut_t = tangent_extender_t<interval_t, extended_tangent_t, float_extractor_t<scalar_t>, tangent_validator_t>;
@@ -66,7 +71,9 @@ struct spline_tangent_extender_test_t : Test
     {
         auto const subdomain = subdomain_t{.left_x = left, .right_x = right};
         EXPECT_CALL(mock_segment, call(subdomain.right_x, subdomain.left_x)).WillOnce(Return(endpoint));
-        return {.segment = {&mock_segment}, .right_gain_slope = right_gain_slope, .subdomain = subdomain};
+        return {.subdomain = subdomain,
+            .approximation
+            = interval_t::approximation_t{.segment = {&mock_segment}, .right_gain_slope = right_gain_slope}};
     }
 
     struct contradictory_subdomain_t
@@ -82,9 +89,13 @@ struct spline_tangent_extender_test_t : Test
     struct contradictory_interval_t
     {
         using segment_t = spline_tangent_extender_test_t::segment_t;
-        segment_t segment;
-        scalar_t right_gain_slope;
+        struct approximation_t
+        {
+            segment_t segment;
+            scalar_t right_gain_slope;
+        };
         contradictory_subdomain_t subdomain;
+        std::optional<approximation_t> approximation;
     };
 
     using contradictory_sut_t = tangent_extender_t<contradictory_interval_t, extended_tangent_t,
@@ -97,7 +108,9 @@ struct spline_tangent_extender_test_t : Test
         auto const subdomain
             = contradictory_subdomain_t{.left_x = left, .right_x = right, .right = {.y = transfer_endpoint}};
         EXPECT_CALL(mock_segment, call(subdomain.right_x, subdomain.left_x)).WillOnce(Return(endpoint));
-        return {.segment = {&mock_segment}, .right_gain_slope = right_gain_slope, .subdomain = subdomain};
+        return {.subdomain = subdomain,
+            .approximation = contradictory_interval_t::approximation_t{
+                .segment = {&mock_segment}, .right_gain_slope = right_gain_slope}};
     }
 };
 
@@ -232,9 +245,13 @@ struct production_tangent_extender_test_t : Test
     struct interval_t
     {
         using segment_t = production_tangent_extender_test_t::segment_t;
-        segment_t segment;
-        scalar_t right_gain_slope;
+        struct approximation_t
+        {
+            segment_t segment;
+            scalar_t right_gain_slope;
+        };
         subdomain_t subdomain;
+        std::optional<approximation_t> approximation;
     };
 
     using sut_t = tangent_extender_t<interval_t, policy_t::extended_tangent_t, policy_t::float_extractor_t,
@@ -254,9 +271,8 @@ struct production_tangent_extender_test_t : Test
 
     static constexpr auto interval_with_slope(scalar_t slope) noexcept -> interval_t
     {
-        return {.segment = represented_segment(),
-            .right_gain_slope = slope,
-            .subdomain = {.left_x = x_t{0}, .right_x = x_t{1}}};
+        return {.subdomain = {.left_x = x_t{0}, .right_x = x_t{1}},
+            .approximation = interval_t::approximation_t{.segment = represented_segment(), .right_gain_slope = slope}};
     }
 };
 
@@ -350,14 +366,16 @@ TEST_F(tangent_extender_rounding_boundary_test_t, keeps_slope_when_a_runtime_inp
 
 TEST_F(spline_tangent_extender_test_t, rejects_nonfinite_gain_slope)
 {
-    auto const interval = interval_t{
-        .segment = {&mock_segment}, .right_gain_slope = std::numeric_limits<scalar_t>::infinity(), .subdomain = {}};
+    auto const interval = interval_t{.subdomain = {},
+        .approximation = interval_t::approximation_t{
+            .segment = {&mock_segment}, .right_gain_slope = std::numeric_limits<scalar_t>::infinity()}};
     EXPECT_DEATH(static_cast<void>(sut(interval)), "gain_slope.*finite");
 }
 
 TEST_F(spline_tangent_extender_test_t, rejects_negative_gain_slope)
 {
-    auto const interval = interval_t{.segment = {&mock_segment}, .right_gain_slope = -1.0, .subdomain = {}};
+    auto const interval = interval_t{.subdomain = {},
+        .approximation = interval_t::approximation_t{.segment = {&mock_segment}, .right_gain_slope = -1.0}};
     EXPECT_DEATH(static_cast<void>(sut(interval)), "gain_slope.*nonnegative");
 }
 
@@ -365,8 +383,8 @@ TEST_F(spline_tangent_extender_test_t, rejects_anchor_above_limit)
 {
     EXPECT_DEATH(([&] {
         EXPECT_CALL(mock_segment, call(right_x, left_x)).WillOnce(Return(y_t{101}));
-        auto const interval
-            = interval_t{.segment = {&mock_segment}, .right_gain_slope = 1.0, .subdomain = {left_x, right_x}};
+        auto const interval = interval_t{.subdomain = {left_x, right_x},
+            .approximation = interval_t::approximation_t{.segment = {&mock_segment}, .right_gain_slope = 1.0}};
         static_cast<void>(sut(interval));
     }()),
         "anchor");

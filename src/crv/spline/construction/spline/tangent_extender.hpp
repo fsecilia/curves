@@ -42,7 +42,9 @@ struct tangent_extender_t
 
     constexpr auto operator()(interval_t const& interval) const noexcept -> result_t
     {
-        auto const gain_slope = interval.right_gain_slope;
+        assert(interval.approximation);
+        auto const& approximation = *interval.approximation;
+        auto const gain_slope = approximation.right_gain_slope;
         assert(std::isfinite(gain_slope) && "tangent_extender_t: final gain slope must be finite");
         assert(gain_slope >= scalar_t{0} && "tangent_extender_t: final gain slope must be nonnegative");
 
@@ -52,7 +54,7 @@ struct tangent_extender_t
             = unpacked_field_t{.significand = extracted_slope.significand, .shift = int_cast<int_t>(required_shift)};
 
         // anchor extension to shipped fixed segment, not floating endpoint
-        auto const y0 = interval.segment(interval.subdomain.right_x, interval.subdomain.left_x);
+        auto const y0 = approximation.segment(interval.subdomain.right_x, interval.subdomain.left_x);
         auto const y_limit_fixed = to_fixed<y_t>(y_limit);
         assert(y0 >= y_t{0} && y0 <= y_limit_fixed && "tangent_extender_t: final anchor must stay within y limit");
 

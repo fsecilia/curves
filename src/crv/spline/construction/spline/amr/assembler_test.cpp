@@ -37,7 +37,12 @@ struct interval_t
     };
     subdomain_t subdomain;
 
-    segment_t segment{};
+    struct approximation_t
+    {
+        segment_t segment;
+        constexpr auto operator==(approximation_t const&) const noexcept -> bool = default;
+    };
+    std::optional<approximation_t> approximation;
 
     constexpr auto operator==(interval_t const&) const noexcept -> bool = default;
 };
@@ -51,17 +56,17 @@ namespace dependency_tests {
 constexpr auto test_interval_sorter() noexcept -> bool
 {
     auto actual = std::array<interval_t, 3>{{
-        {.subdomain = {.left_x = x_t{3}}, .segment = {.payload_id = 99}},
-        {.subdomain = {.left_x = x_t{1}}, .segment = {.payload_id = 37}},
-        {.subdomain = {.left_x = x_t{2}}, .segment = {.payload_id = 73}},
+        {.subdomain = {.left_x = x_t{3}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 99}}},
+        {.subdomain = {.left_x = x_t{1}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}},
+        {.subdomain = {.left_x = x_t{2}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
     }};
 
     interval_sorter_t{}(actual);
 
     auto const expected = std::array<interval_t, 3>{{
-        {.subdomain = {.left_x = x_t{1}}, .segment = {.payload_id = 37}},
-        {.subdomain = {.left_x = x_t{2}}, .segment = {.payload_id = 73}},
-        {.subdomain = {.left_x = x_t{3}}, .segment = {.payload_id = 99}},
+        {.subdomain = {.left_x = x_t{1}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}},
+        {.subdomain = {.left_x = x_t{2}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+        {.subdomain = {.left_x = x_t{3}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 99}}},
     }};
 
     return expected == actual;
@@ -70,22 +75,22 @@ static_assert(test_interval_sorter());
 
 constexpr auto test_segment_projector_single_interval() noexcept -> bool
 {
-    auto const intervals
-        = std::array<interval_t, 1>{{{.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 37}}}};
+    auto const intervals = std::array<interval_t, 1>{{{.subdomain = {.left_x = x_t{10}},
+        .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}}}};
     auto actual = std::array<segment_t, 1>{};
 
     segment_projector_t{}(intervals, actual);
 
-    return actual[0] == intervals[0].segment;
+    return actual[0] == intervals[0].approximation->segment;
 }
 static_assert(test_segment_projector_single_interval());
 
 constexpr auto test_segment_projector_multiple_intervals() noexcept -> bool
 {
     auto const intervals = std::array<interval_t, 3>{{
-        {.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 37}},
-        {.subdomain = {.left_x = x_t{20}}, .segment = {.payload_id = 73}},
-        {.subdomain = {.left_x = x_t{30}}, .segment = {.payload_id = 99}},
+        {.subdomain = {.left_x = x_t{10}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}},
+        {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+        {.subdomain = {.left_x = x_t{30}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 99}}},
     }};
     auto actual = std::array<segment_t, 4>{{
         {.payload_id = 1},
@@ -96,8 +101,8 @@ constexpr auto test_segment_projector_multiple_intervals() noexcept -> bool
 
     segment_projector_t{}(intervals, actual);
 
-    auto const expected
-        = std::array{intervals[0].segment, intervals[1].segment, intervals[2].segment, segment_t{.payload_id = 101}};
+    auto const expected = std::array{intervals[0].approximation->segment, intervals[1].approximation->segment,
+        intervals[2].approximation->segment, segment_t{.payload_id = 101}};
     return actual == expected;
 }
 static_assert(test_segment_projector_multiple_intervals());
@@ -105,9 +110,9 @@ static_assert(test_segment_projector_multiple_intervals());
 constexpr auto test_locator_key_preparer() noexcept -> bool
 {
     auto const intervals = std::array<interval_t, 3>{{
-        {.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 37}},
-        {.subdomain = {.left_x = x_t{20}}, .segment = {.payload_id = 73}},
-        {.subdomain = {.left_x = x_t{30}}, .segment = {.payload_id = 99}},
+        {.subdomain = {.left_x = x_t{10}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}},
+        {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+        {.subdomain = {.left_x = x_t{30}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 99}}},
     }};
     auto actual = std::array<x_t, 5>{};
     auto const x_max = x_t{100};
@@ -121,8 +126,8 @@ static_assert(test_locator_key_preparer());
 
 constexpr auto test_locator_key_preparer_single_interval() noexcept -> bool
 {
-    auto const intervals
-        = std::array<interval_t, 1>{{{.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 37}}}};
+    auto const intervals = std::array<interval_t, 1>{{{.subdomain = {.left_x = x_t{10}},
+        .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}}}};
     auto actual = std::array<x_t, 3>{};
     auto const x_max = x_t{100};
 
@@ -188,7 +193,7 @@ struct tangent_extender_t
     constexpr auto operator()(interval_t const& interval) const noexcept -> result_t
     {
         if (failure) return std::unexpected{*failure};
-        return interval.segment.payload_id;
+        return interval.approximation->segment.payload_id;
     }
 };
 
@@ -229,8 +234,8 @@ struct assembler_preparation_order_test_t : Test
 
     workspace_t workspace{
         .completed_intervals = {
-            {.subdomain = {.left_x = x_t{20}}, .segment = {.payload_id = 73}},
-            {.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 37}},
+            {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+            {.subdomain = {.left_x = x_t{10}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 37}}},
         },
     };
     typestate_t state{workspace};
@@ -257,7 +262,7 @@ struct assembler_preparation_order_test_t : Test
         auto operator()(interval_t const& interval) const noexcept -> result_t
         {
             events->push_back(event_t::extend_tangent);
-            return interval.segment.payload_id;
+            return interval.approximation->segment.payload_id;
         }
     };
 
@@ -359,8 +364,8 @@ TEST(spline_assembler_test, vs_real_dependencies)
 
     // initialized out-of-order to prove the sorter runs in the pipeline
     state.workspace.completed_intervals = {
-        {.subdomain = {.left_x = x_t{20}}, .segment = {.payload_id = 73}},
-        {.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 42}},
+        {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+        {.subdomain = {.left_x = x_t{10}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 47}}},
     };
 
     auto spline = spline_t{};
@@ -376,7 +381,7 @@ TEST(spline_assembler_test, vs_real_dependencies)
     EXPECT_TRUE(state.workspace.completed_intervals.empty());
 
     // payload must be sorted
-    EXPECT_EQ(spline.segments[0].payload_id, 42);
+    EXPECT_EQ(spline.segments[0].payload_id, 47);
     EXPECT_EQ(spline.segments[1].payload_id, 73);
 
     // locator must be populated
@@ -400,8 +405,8 @@ struct assembler_tangent_failure_test_t : Test
 
     workspace_t workspace{
         .completed_intervals = {
-            {.subdomain = {.left_x = x_t{20}}, .segment = {.payload_id = 73}},
-            {.subdomain = {.left_x = x_t{10}}, .segment = {.payload_id = 42}},
+            {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+            {.subdomain = {.left_x = x_t{10}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 47}}},
         },
     };
     typestate_t state{workspace};
@@ -460,7 +465,7 @@ TEST_P(spline_assembler_boundary_test_t, handles_variable_segment_counts)
         auto const descending_value = count - i;
         state.workspace.completed_intervals.push_back({
             .subdomain = {.left_x = x_t{descending_value * 10}},
-            .segment = {.payload_id = descending_value},
+            .approximation = interval_t::approximation_t{.segment = {.payload_id = descending_value}},
         });
     }
 

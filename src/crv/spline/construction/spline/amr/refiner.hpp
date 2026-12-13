@@ -91,7 +91,7 @@ private:
 
     constexpr auto refinement_requirement(interval_t const& interval) const noexcept -> refinement_requirement_t
     {
-        if (!interval.residual) return refinement_requirement_t::required;
+        if (!interval.approximation) return refinement_requirement_t::required;
         if (requires_subdivision(interval)) return refinement_requirement_t::optional;
         return refinement_requirement_t::none;
     }
@@ -122,7 +122,7 @@ private:
 
     static constexpr auto complete_top(auto& refinement_pool, auto& completed_intervals) -> void
     {
-        assert(refinement_pool.top().residual.has_value());
+        assert(refinement_pool.top().approximation.has_value());
         completed_intervals.push_back(refinement_pool.top());
         refinement_pool.pop();
     }
@@ -132,7 +132,7 @@ private:
         while (!refinement_pool.empty())
         {
             // optional budget exhaustion may drain only acceptable intervals
-            if (!refinement_pool.top().residual)
+            if (!refinement_pool.top().approximation)
             {
                 return failure(spline_construction_error_reason_t::segment_budget_exhausted, refinement_pool.top());
             }

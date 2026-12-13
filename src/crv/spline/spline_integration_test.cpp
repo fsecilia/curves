@@ -325,5 +325,117 @@ TEST(spline_factory_integration_test, knot_ownership_and_tail_are_continuous_in_
     EXPECT_EQ(evaluate_spline(spline, first_beyond), spline.extend_final_tangent(x_t::literal(1)));
 }
 
+struct required_quantization_refinement_test_t : Test
+{
+    using policy_t = base_policy_t;
+    using x_t = policy_t::x_t;
+    using y_t = policy_t::y_t;
+    using scalar_t = policy_t::scalar_t;
+    using jet_t = jet_t<scalar_t>;
+    using interval_t = policy_t::interval_t;
+    using error_t = spline_construction_error_t<x_t>;
+    using reason_t = spline_construction_error_reason_t;
+    using subdomain_t = policy_t::subdomain_t;
+
+    static constexpr auto quantum = x_t::literal(1);
+    static constexpr auto origin = x_t::literal(int64_t{1} << 40);
+    static constexpr auto split = origin + quantum;
+    static constexpr auto end = split + quantum;
+    static constexpr auto delta = from_fixed<scalar_t>(quantum);
+    static constexpr auto baseline = scalar_t{500};
+    static constexpr auto increment = scalar_t{4096};
+
+    // T(x) = baseline*x on the left, plus a cubic increment on the right.
+    // The single parent Hermite fit has opposing terms too large to erase at the coarsest legal radices.
+    // The left and right child fits are respectively linear and cubic with nonnegative gain coefficients.
+    struct target_t
+    {
+        constexpr auto transfer(jet_t x) const noexcept -> jet_t
+        {
+            if (x.f <= from_fixed<scalar_t>(split)) return baseline * x;
+            auto const z = (x - from_fixed<scalar_t>(split)) / delta;
+            return baseline * x + increment * delta * z * z * z;
+        }
+
+        constexpr auto gain(scalar_t x) const noexcept -> scalar_t
+        {
+            if (x == scalar_t{0}) return baseline;
+            return transfer(jet_t{x, scalar_t{1}}).f / x;
+        }
+    };
+
+    static constexpr auto factory = spline_generator_factory_t<policy_t>{}.create_segment_factory();
+    static constexpr auto create_interval = policy_t::interval_factory_t{
+        .segment_factory = factory,
+        .calc_right_gain_slope = {},
+        .validate_segment = {.propagate = {.shifter = {}}},
+        .accept_final_endpoint = {},
+        .approximant_factory = {},
+        .convert_hermite = {},
+        .convert_local_coordinate = {},
+        .estimate_residual = {},
+    };
+    static constexpr auto create_subdomain = policy_t::subdomain_factory_t{};
+    static constexpr auto refine = policy_t::refiner_t{
+        .requires_subdivision = {.global_tolerance = policy_t::spline_gain_tolerance},
+        .subdivide = {.bisect = {}, .create_interval = create_interval},
+    };
+
+    policy_t::workspace_t workspace;
+};
+
+TEST_F(required_quantization_refinement_test_t, genuine_search_exhaustion_subdivides_into_two_safe_children)
+{
+    auto const target = target_t{};
+    auto const left_sample = sample_transfer(target, jet_t{from_fixed<scalar_t>(origin), scalar_t{1}});
+    auto const subdomain = create_subdomain(target, left_sample, origin, end);
+
+    // Independently establish that the expected parent polynomial has no admissible encoding.
+    auto const cubic = policy_t::cubic_t{std::ldexp(scalar_t{2048}, 2 * x_t::frac_bits),
+        std::ldexp(scalar_t{-3072}, x_t::frac_bits), baseline, baseline * from_fixed<scalar_t>(origin)};
+    auto const parent_segment = factory(cubic, baseline, end - origin, origin);
+    ASSERT_FALSE(parent_segment);
+    ASSERT_EQ(parent_segment.error().reason, reason_t::segment_not_representable);
+
+    auto const parent = create_interval(target, subdomain);
+    ASSERT_TRUE(parent);
+    ASSERT_FALSE(parent->approximation);
+    workspace.refinement_pool.push(*parent);
+
+    auto const result = refine(policy_t::typestates_t::unrefined_t{workspace}, target);
+    ASSERT_TRUE(result);
+    ASSERT_EQ(workspace.completed_intervals.size(), 2u);
+    EXPECT_TRUE(workspace.refinement_pool.empty());
+    for (auto const& child : workspace.completed_intervals)
+    {
+        ASSERT_TRUE(child.approximation);
+        EXPECT_EQ(child.subdomain.width(), quantum);
+        EXPECT_TRUE(segment_validator(child.approximation->segment, quantum, child.subdomain.left_x));
+        EXPECT_LE(child.approximation->residual.metric_error, policy_t::spline_gain_tolerance);
+    }
+}
+
+TEST_F(required_quantization_refinement_test_t, genuine_search_exhaustion_at_one_quantum_is_a_refinement_failure)
+{
+    // A constant gain beyond the final coefficient field's range cannot be encoded even on one quantum.
+    struct target_t
+    {
+        constexpr auto gain(scalar_t) const noexcept -> scalar_t { return std::ldexp(scalar_t{1}, 67); }
+        constexpr auto transfer(jet_t x) const noexcept -> jet_t { return gain(x.f) * x; }
+    };
+    auto const target = target_t{};
+    auto const zero = x_t{0};
+    auto const left_sample = sample_transfer(target, jet_t{scalar_t{0}, scalar_t{1}});
+    auto const parent = create_interval(target, create_subdomain(target, left_sample, zero, quantum));
+    ASSERT_TRUE(parent);
+    ASSERT_FALSE(parent->approximation);
+    workspace.refinement_pool.push(*parent);
+
+    auto const result = refine(policy_t::typestates_t::unrefined_t{workspace}, target);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), (error_t{.reason = reason_t::minimum_interval_width, .left = zero, .right = quantum}));
+    EXPECT_TRUE(workspace.completed_intervals.empty());
+}
+
 } // namespace
 } // namespace crv::spline

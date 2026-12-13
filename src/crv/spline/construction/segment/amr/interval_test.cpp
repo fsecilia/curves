@@ -34,8 +34,8 @@ constexpr auto construct_sut(scalar_t weighted_error, x_t left_x) noexcept -> su
 {
     auto result = sut_t{};
     result.subdomain.left_x = left_x;
-    result.residual.emplace();
-    result.residual->weighted_error = weighted_error;
+    result.approximation.emplace();
+    result.approximation->residual.weighted_error = weighted_error;
     return result;
 }
 
@@ -272,13 +272,14 @@ struct spline_interval_factory_test_t : Test
         using segment_t = spline_interval_factory_test_t::segment_t;
         using subdomain_t = spline_interval_factory_test_t::subdomain_t;
 
-        segment_t segment;
-        scalar_t right_gain_slope;
+        using approximation_t = interval_approximation_t<segment_t, scalar_t, residual_t>;
         subdomain_t subdomain;
-        std::optional<residual_t> residual;
+        std::optional<approximation_t> approximation;
 
         constexpr auto operator==(interval_t const&) const noexcept -> bool = default;
     };
+
+    using approximation_t = interval_t::approximation_t;
 
     static constexpr auto domain_end = x_t{4};
     static constexpr auto y_limit = y_t{1000};
@@ -371,9 +372,9 @@ TEST_F(spline_interval_factory_test_t, runtime_safe_interior_negative_slope_meas
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(local_cubic));
+    EXPECT_CALL(mock_segment_validator, call(segment, width_fixed, left_x)).WillOnce(Return(true));
     EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, width_fixed, left_x))
         .WillOnce(Return(right_gain_slope));
-    EXPECT_CALL(mock_segment_validator, call(segment, width_fixed, left_x)).WillOnce(Return(true));
     EXPECT_CALL(mock_residual_estimator,
         call(sample_target_function, approximant_t{.segment = segment, .x0 = left_x}, left_x, midpoint_x, right_x))
         .WillOnce(Return(residual));
@@ -381,10 +382,9 @@ TEST_F(spline_interval_factory_test_t, runtime_safe_interior_negative_slope_meas
     auto const actual = sut(sample_target_function, subdomain);
 
     auto const expected = interval_t{
-        .segment = segment,
-        .right_gain_slope = right_gain_slope,
         .subdomain = subdomain,
-        .residual = residual,
+        .approximation
+        = approximation_t{.segment = segment, .right_gain_slope = right_gain_slope, .residual = residual},
     };
     ASSERT_TRUE(actual);
     EXPECT_EQ(expected, *actual);
@@ -404,8 +404,6 @@ TEST_F(spline_interval_factory_test_t, runtime_unsafe_final_segment_skips_endpoi
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, final_width)).WillOnce(Return(local_cubic));
-    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(right_gain_slope));
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(false));
 
@@ -414,10 +412,8 @@ TEST_F(spline_interval_factory_test_t, runtime_unsafe_final_segment_skips_endpoi
     ASSERT_TRUE(actual);
     EXPECT_EQ(*actual,
         (interval_t{
-            .segment = make_segment(final_width_fixed),
-            .right_gain_slope = right_gain_slope,
             .subdomain = final_subdomain,
-            .residual = std::nullopt,
+            .approximation = std::nullopt,
         }));
 }
 
@@ -437,10 +433,10 @@ TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measur
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, final_width)).WillOnce(Return(local_cubic));
-    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(accepted_slope));
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
+        .WillOnce(Return(accepted_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x))
         .WillOnce(Return(final_segment.anchor));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(final_segment.anchor, accepted_slope, y_limit))
@@ -453,7 +449,8 @@ TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measur
     auto const actual = sut(sample_target_function, final_subdomain);
 
     ASSERT_TRUE(actual);
-    EXPECT_EQ(actual->residual, residual);
+    ASSERT_TRUE(actual->approximation);
+    EXPECT_EQ(actual->approximation->residual, residual);
 }
 
 TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_requiredness)
@@ -472,18 +469,17 @@ TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_req
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, final_width)).WillOnce(Return(local_cubic));
-    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
+        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, y_limit)).WillOnce(Return(false));
 
     auto const actual = sut(sample_target_function, final_subdomain);
 
     ASSERT_TRUE(actual);
-    EXPECT_FALSE(actual->residual.has_value());
-    EXPECT_EQ(actual->segment.anchor, y_t{-1});
+    EXPECT_FALSE(actual->approximation.has_value());
     EXPECT_EQ(final_subdomain.right.y.f, scalar_t{9});
 }
 
@@ -502,10 +498,10 @@ TEST_F(spline_interval_factory_test_t, represented_right_gain_slope_controls_fin
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, final_width)).WillOnce(Return(local_cubic));
-    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
+        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{5}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{5}, represented_slope, y_limit)).WillOnce(Return(false));
 
@@ -515,8 +511,7 @@ TEST_F(spline_interval_factory_test_t, represented_right_gain_slope_controls_fin
     auto const target_gain_slope = (final_subdomain.right.y.df - target_gain) / final_subdomain.right.x;
     ASSERT_GT(target_gain_slope, scalar_t{0});
     ASSERT_TRUE(actual);
-    EXPECT_FALSE(actual->residual.has_value());
-    EXPECT_EQ(actual->right_gain_slope, represented_slope);
+    EXPECT_FALSE(actual->approximation.has_value());
 }
 
 TEST_F(spline_interval_factory_test_t, endpoint_required_final_interval_outranks_large_optional_interior_residual)
@@ -535,29 +530,51 @@ TEST_F(spline_interval_factory_test_t, endpoint_required_final_interval_outranks
     InSequence sequence;
     EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
     EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, final_width)).WillOnce(Return(local_cubic));
-    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
+        .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, y_limit)).WillOnce(Return(false));
 
     auto const mandatory_final = sut(sample_target_function, final_subdomain);
     ASSERT_TRUE(mandatory_final);
-    ASSERT_FALSE(mandatory_final->residual.has_value());
+    ASSERT_FALSE(mandatory_final->approximation.has_value());
 
     auto const optional_interior = interval_t{
-        .segment = segment,
-        .right_gain_slope = right_gain_slope,
         .subdomain = subdomain,
-        .residual = residual_t{.id = 99, .weighted_error = 1e9},
+        .approximation = approximation_t{.segment = segment,
+            .right_gain_slope = right_gain_slope,
+            .residual = residual_t{.id = 99, .weighted_error = 1e9}},
     };
     auto pool = std::priority_queue<interval_t, std::vector<interval_t>, interval_priority_less_t>{};
     pool.push(optional_interior);
     pool.push(*mandatory_final);
 
-    EXPECT_FALSE(pool.top().residual.has_value());
+    EXPECT_FALSE(pool.top().approximation.has_value());
     EXPECT_EQ(pool.top().subdomain.right_x, domain_end);
+}
+
+TEST_F(spline_interval_factory_test_t, exhausted_segment_search_returns_geometry_without_approximation)
+{
+    sut.segment_factory.error = segment_factory_t::error_t{
+        .reason = spline_construction_error_reason_t::segment_not_representable,
+        .left = left_x,
+        .right = right_x,
+    };
+    auto local_left_y = left.y;
+    auto local_right_y = right.y;
+    local_left_y.df *= width;
+    local_right_y.df *= width;
+
+    InSequence sequence;
+    EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
+    EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(local_cubic));
+
+    auto const actual = sut(sample_target_function, subdomain);
+
+    ASSERT_TRUE(actual);
+    EXPECT_EQ(*actual, (interval_t{.subdomain = subdomain, .approximation = std::nullopt}));
 }
 
 TEST_F(spline_interval_factory_test_t, segment_construction_error_skips_runtime_safety_and_residual)
