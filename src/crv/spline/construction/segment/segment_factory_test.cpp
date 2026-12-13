@@ -8,6 +8,7 @@
 #include <crv/spline/segment.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <optional>
 
 namespace crv::spline {
 namespace {
@@ -65,7 +66,8 @@ struct spline_segment_factory_test_t : Test
     {
         virtual ~mock_segment_quantizer_t() = default;
         MOCK_METHOD(bool, is_g0_representable, (cubic_t const&, x_t), (const, noexcept));
-        MOCK_METHOD(unpacked_segment_t, quantize, (cubic_t const&, float_t, x_t, x_t), (const, noexcept));
+        MOCK_METHOD(
+            std::optional<unpacked_segment_t>, quantize, (cubic_t const&, float_t, x_t, x_t), (const, noexcept));
     };
     StrictMock<mock_segment_quantizer_t> mock_quantizer;
 
@@ -75,7 +77,7 @@ struct spline_segment_factory_test_t : Test
         using cubic_t = spline_segment_factory_test_t::cubic_t;
         using x_t = spline_segment_factory_test_t::x_t;
 
-        static constexpr auto max_intermediate_shift = test_segment_layout.intermediate.max_shift();
+        static constexpr auto segment_layout = test_segment_layout;
 
         mock_segment_quantizer_t* mock = nullptr;
 
@@ -85,7 +87,7 @@ struct spline_segment_factory_test_t : Test
         }
 
         auto operator()(cubic_t const& cubic, scalar_t left_endpoint_derivative, x_t width, x_t x0) const noexcept
-            -> unpacked_segment_t
+            -> std::optional<unpacked_segment_t>
         {
             return mock->quantize(cubic, left_endpoint_derivative, width, x0);
         }
@@ -114,7 +116,7 @@ struct spline_segment_factory_test_t : Test
     using sut_t = spline::segment_factory_t<segment_t, segment_quantizer_t, segment_packer_t>;
     sut_t sut{{&mock_quantizer}, {&mock_packer}};
 
-    cubic_t const cubic{42};
+    cubic_t const cubic{19};
     float_t const left_endpoint_derivative = 1.25;
     x_t const width{8};
     x_t const x0{3};
@@ -156,21 +158,18 @@ TEST_F(spline_segment_factory_test_t, rejects_unrepresentable_gain_anchor_before
         }));
 }
 
-TEST_F(spline_segment_factory_test_t, rejects_unencodable_final_b_before_packing)
+TEST_F(spline_segment_factory_test_t, rejects_exhausted_search_before_packing)
 {
-    auto unencodable = unpacked;
-    unencodable.b.shift = test_segment_layout.final.max_shift() + 1;
-
     InSequence sequence;
     EXPECT_CALL(mock_quantizer, is_g0_representable(cubic, x0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_quantizer, quantize(cubic, left_endpoint_derivative, width, x0)).WillOnce(Return(unencodable));
+    EXPECT_CALL(mock_quantizer, quantize(cubic, left_endpoint_derivative, width, x0)).WillOnce(Return(std::nullopt));
 
     auto const result = sut(cubic, left_endpoint_derivative, width, x0);
 
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(),
         (sut_t::error_t{
-            .reason = spline_construction_error_reason_t::left_endpoint_derivative_not_representable,
+            .reason = spline_construction_error_reason_t::segment_not_representable,
             .left = x0,
             .right = x0 + width,
         }));

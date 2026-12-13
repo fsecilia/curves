@@ -16,7 +16,7 @@ enum class spline_construction_error_reason_t
     segment_budget_exhausted,
     minimum_interval_width,
     gain_anchor_not_representable,
-    left_endpoint_derivative_not_representable,
+    segment_not_representable,
     locator_not_representable,
     tangent_not_representable,
 };

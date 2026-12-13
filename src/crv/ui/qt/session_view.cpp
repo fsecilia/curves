@@ -133,10 +133,9 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                     case reason_t::gain_anchor_not_representable:
                         return QString::fromStdString(
                             CRV_TR("Could not build the acceleration curve: a gain anchor is not representable."));
-                    case reason_t::left_endpoint_derivative_not_representable:
+                    case reason_t::segment_not_representable:
                         return QString::fromStdString(
-                            CRV_TR("Could not build the acceleration curve: a left endpoint derivative is not "
-                                   "representable."));
+                            CRV_TR("Could not build the acceleration curve: no safe segment encoding was found."));
                     case reason_t::locator_not_representable:
                         return QString::fromStdString(CRV_TR(
                             "Could not build the acceleration curve: the segment locator is not representable."));

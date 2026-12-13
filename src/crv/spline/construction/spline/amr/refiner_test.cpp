@@ -180,7 +180,7 @@ TEST_F(spline_refiner_test_t, construction_failure_is_propagated_without_replaci
 {
     auto const parent = required(10, x_t{4}, x_t{5}, x_t{6});
     auto const failure = error_t{
-        .reason = spline_construction_error_reason_t::left_endpoint_derivative_not_representable,
+        .reason = spline_construction_error_reason_t::gain_anchor_not_representable,
         .left = x_t{4},
         .right = x_t{5},
     };

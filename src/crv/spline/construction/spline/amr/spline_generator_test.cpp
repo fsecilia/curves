@@ -335,9 +335,36 @@ struct spline_generator_factory_test_t : Test
         bounds_propagator_t propagate;
     };
 
+    struct segment_factory_t
+    {
+        struct
+        {
+            int_t extract_float;
+            struct
+            {
+                struct
+                {
+                    int_t shifter;
+                } quantize;
+                struct
+                {
+                    struct
+                    {
+                        int_t shifter;
+                    } quantize;
+                    segment_validator_t validate;
+                } build;
+            } search;
+        } quantize_segment;
+        struct
+        {
+            int_t pack_field;
+        } pack_segment;
+    };
+
     struct interval_factory_t
     {
-        int_t segment_factory;
+        segment_factory_t segment_factory;
         int_t calc_right_gain_slope;
         segment_validator_t validate_segment{.propagate = {.shifter = {.marker = -1}}};
         int_t accept_final_endpoint;
@@ -386,6 +413,7 @@ struct spline_generator_factory_test_t : Test
         using scalar_t = float_t;
         using refinement_pool_seeder_t = spline_generator_factory_test_t::refinement_pool_seeder_t;
         using interval_factory_t = spline_generator_factory_test_t::interval_factory_t;
+        using segment_factory_t = spline_generator_factory_test_t::segment_factory_t;
         using segment_validator_t = spline_generator_factory_test_t::segment_validator_t;
         using bounds_shifter_t = spline_generator_factory_test_t::bounds_shifter_t;
         using subdivision_predicate_t = spline_generator_factory_test_t::subdivision_predicate_t;
@@ -414,6 +442,9 @@ TEST_F(spline_generator_factory_test_t, wires_segment_validator_into_seed_interv
     auto const generator = spline_generator_factory_t<policy_t>{}(1.5);
 
     EXPECT_EQ(generator.seeder.create_interval.validate_segment.propagate.shifter.marker, 17);
+    EXPECT_EQ(generator.seeder.create_interval.segment_factory.quantize_segment.search.build.validate.propagate.shifter
+                  .marker,
+        17);
 }
 
 TEST_F(spline_generator_factory_test_t, wires_segment_validator_into_subdivided_intervals)
@@ -421,6 +452,9 @@ TEST_F(spline_generator_factory_test_t, wires_segment_validator_into_subdivided_
     auto const generator = spline_generator_factory_t<policy_t>{}(1.5);
 
     EXPECT_EQ(generator.refiner.subdivide.create_interval.validate_segment.propagate.shifter.marker, 17);
+    EXPECT_EQ(generator.refiner.subdivide.create_interval.segment_factory.quantize_segment.search.build.validate
+                  .propagate.shifter.marker,
+        17);
 }
 
 } // namespace

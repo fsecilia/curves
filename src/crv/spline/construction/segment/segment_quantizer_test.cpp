@@ -4,274 +4,141 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "segment_quantizer.hpp"
-#include <crv/math/jet/jet.hpp>
-#include <crv/math/limits.hpp>
-#include <crv/spline/construction/segment/local_coordinate.hpp>
-#include <crv/spline/construction/segment/shift_planner.hpp>
 #include <crv/test/test.hpp>
-#include <cmath>
+#include <gmock/gmock.h>
 #include <limits>
+#include <optional>
 
 namespace crv::spline {
 namespace {
 
-//
-// significand_quantizer_t
-//
-
-namespace significand_quantizer_tests {
-
-using significand_t = int32_t;
-constexpr auto quantize = significand_quantizer_t<significand_t>{};
-constexpr auto truncating_quantize = significand_quantizer_t<significand_t, rounding_modes::shr::truncate>{};
-
-// passthrough with no shift
-static_assert(quantize(100, 0) == 100);
-static_assert(quantize(3, 0) == 3);
-static_assert(quantize(-3, 0) == -3);
-
-// basic shifting
-static_assert(quantize(100, 2) == 25);
-static_assert(quantize(-100, 2) == -25);
-static_assert(truncating_quantize(3, 1) == 1);
-
-// rne boundary conditions
-static_assert(quantize(3, 1) == 2); // 1.5 rounds up to 2
-static_assert(quantize(5, 1) == 2); // 2.5 rounds down to 2
-static_assert(quantize(7, 1) == 4); // 3.5 rounds up to 4
-static_assert(quantize(-3, 1) == -2); // -1.5 rounds to -2
-static_assert(quantize(-5, 1) == -2); // -2.5 rounds to -2
-
-// container shift saturation; max_container_shift for int32_t is 31
-static_assert(quantize(max<significand_t>(), 30) == (max<significand_t>() >> 30) + 1); // no flush before max
-static_assert(quantize(max<significand_t>(), 31) == 0); // flush exactly at max
-static_assert(quantize(max<significand_t>(), 32) == 0); // flush exceeding max
-static_assert(quantize(max<significand_t>(), 100) == 0); // flush large values
-
-} // namespace significand_quantizer_tests
-
-//
-// radix_aligner_t
-//
-
-namespace radix_aligner_tests {
-
-using significand_t = int32_t;
-using scaled_int_t = scaled_int_t<significand_t>;
-
-struct unpacked_field_t
-{
-    significand_t significand;
-    int_t shift;
-    constexpr auto operator==(unpacked_field_t const&) const noexcept -> bool = default;
-};
-
-// instantiate the aligner with arbitrary safe bounds for the 32-bit test container
-constexpr auto aligner = exponent_aligner_t<-20, 20>{};
-constexpr auto truncating_aligner = exponent_aligner_t<-20, 20, rounding_modes::shr::truncate>{};
-constexpr auto align_radix = radix_aligner_t<unpacked_field_t, scaled_int_t, aligner>{};
-
-// passthrough; exponent is well within the aligner's bounds
-// exponent = 5 + 2 = 7, shift output becomes -7, significand is untouched
-static_assert(align_radix({.significand = 100, .exponent = 5}, 2) == unpacked_field_t{.significand = 100, .shift = -7});
-
-// rounding mode controls right shifts
-static_assert(truncating_aligner(scaled_int_t{.significand = 3, .exponent = -21})
-    == scaled_int_t{.significand = 1, .exponent = -20});
-
-// positive saturation; exponent exceeds max
-// exponent = 15 + 10 = 25, clamps to 20
-// deficit of 5 means significand is left-shifted by 5 (10 << 5 = 320); shift output is -20
-static_assert(
-    align_radix({.significand = 10, .exponent = 15}, 10) == unpacked_field_t{.significand = 320, .shift = -20});
-
-// negative saturation; exponent falls below min
-// exponent = -15 + (-10) = -25, clamps to -20
-// surplus of 5 means significand is right-shifted by 5 (1000 >> 5 = 31 RNE); shift output is 20
-static_assert(
-    align_radix({.significand = 1000, .exponent = -15}, -10) == unpacked_field_t{.significand = 31, .shift = 20});
-
-} // namespace radix_aligner_tests
-
-//
-// segment_quantizer_t
-//
-
-namespace segment_quantizer_tests {
-
-using scalar_t = float_t;
-using significand_t = int_t;
-using unpacked_field_t = spline::unpacked_field_t<significand_t>;
-using scaled_int_t = crv::scaled_int_t<significand_t>;
-
-auto const max_intermediate_shift = 0x7f;
-
-namespace isolation_tests {
-
-using x_t = fixed_t<int64_t, 10>;
-using y_t = fixed_t<int64_t, 20>;
-using unpacked_segment_t = spline::unpacked_segment_t<unpacked_field_t, y_t>;
-
-struct float_extractor_t
+struct segment_quantizer_test_t : Test
 {
     using scalar_t = float_t;
+    using x_t = fixed_t<int64_t, 10>;
+    using y_t = fixed_t<int64_t, 20>;
+    using cubic_t = cubic_t<scalar_t>;
+    using scaled_int_t = scaled_int_t<int64_t>;
+    using source_t = horner_terms_t<scaled_int_t>;
+    using unpacked_segment_t = unpacked_segment_t<unpacked_field_t<int64_t>, y_t>;
+    using result_t = std::optional<unpacked_segment_t>;
 
-    // significand is 10x, exponent is 1x
-    constexpr auto operator()(scalar_t scalar) const noexcept -> scaled_int_t
+    struct mock_float_extractor_t
     {
-        return {.significand = static_cast<significand_t>(scalar * 10), .exponent = static_cast<int_t>(scalar)};
-    }
-};
-
-struct shift_planner_t
-{
-    using plan_t = spline::shift_planner_t<significand_t>::plan_t;
-
-    constexpr auto operator()(int_t accumulator_bit_count, int_t accumulator_exponent, int_t next_exponent,
-        int_t coordinate_radix_shift, int_t coordinate_magnitude_bits) const noexcept -> plan_t
-    {
-        return {
-            .packed_runtime_shift = coordinate_radix_shift + coordinate_magnitude_bits + accumulator_exponent
-                + next_exponent + accumulator_bit_count,
-            .destructive_preshift = 0,
-            .next_accumulator_exponent = next_exponent,
-        };
-    }
-};
-
-struct significand_quantizer_t
-{
-    constexpr auto operator()(significand_t significand, int_t preshift) const noexcept -> significand_t
-    {
-        return static_cast<significand_t>(significand + preshift);
-    }
-};
-
-struct radix_aligner_t
-{
-    using scaled_int_t = crv::scaled_int_t<significand_t>;
-
-    constexpr auto operator()(scaled_int_t const& accum, int_t radix) const noexcept -> unpacked_field_t
-    {
-        return {.significand = static_cast<significand_t>(accum.significand + radix), .shift = accum.exponent};
-    }
-};
-
-constexpr auto sut = segment_quantizer_t<unpacked_segment_t, float_extractor_t, shift_planner_t,
-    significand_quantizer_t, radix_aligner_t, max_intermediate_shift, x_t>{};
-
-// Project cubic order is {d, c, b, a}. Width raw=5 contributes three magnitude bits.
-//
-// d=1 -> accum(10, 1), bit_count=4
-// c=2 -> shift=10+3+1+2+4=20 -> d={10,20}, accum=(20,2), bit_count=5
-// b=3 -> shift=10+3+2+3+5=23 -> c={20,23}, accum=(30,3)
-// final y-radix alignment -> b={30+20,3}
-// a=4 never enters that recurrence; with x0=1 it becomes plain y_t g0=4.
-TEST(segment_quantizer_isolation_tests, transfer_constant_does_not_participate_in_dynamic_shift_planning)
-{
-    auto const expected = unpacked_segment_t{
-        .d = {.significand = 10, .shift = 20},
-        .c = {.significand = 20, .shift = 23},
-        .b = {.significand = 50, .shift = 3},
-        .g0 = y_t{4},
+        virtual ~mock_float_extractor_t() = default;
+        MOCK_METHOD(scaled_int_t, call, (scalar_t), (const, noexcept));
     };
-    EXPECT_EQ(sut({1.0, 2.0, 3.0, 4.0}, 3.0, x_t::literal(5), x_t{1}), expected);
+    StrictMock<mock_float_extractor_t> mock_extract;
 
-    auto const small_a = sut({1.0, 2.0, 3.0, 0.25}, 3.0, x_t::literal(5), x_t{1});
-    auto const large_a = sut({1.0, 2.0, 3.0, 64.0}, 3.0, x_t::literal(5), x_t{1});
-    EXPECT_EQ(small_a.d, large_a.d);
-    EXPECT_EQ(small_a.c, large_a.c);
-    EXPECT_EQ(small_a.b, large_a.b);
-    EXPECT_EQ(small_a.g0, to_fixed<y_t>(0.25));
-    EXPECT_EQ(large_a.g0, y_t{64});
-}
+    struct float_extractor_t
+    {
+        using scalar_t = segment_quantizer_test_t::scalar_t;
+        using scaled_int_t = segment_quantizer_test_t::scaled_int_t;
+        mock_float_extractor_t* mock;
 
-TEST(segment_quantizer_isolation_tests, authoritative_derivative_drives_c_to_b_planning_and_final_b)
-{
-    auto const expected = unpacked_segment_t{
-        .d = {.significand = 10, .shift = 20},
-        .c = {.significand = 20, .shift = 27},
-        .b = {.significand = 90, .shift = 7},
-        .g0 = y_t{4},
+        auto operator()(scalar_t value) const noexcept -> scaled_int_t { return mock->call(value); }
     };
 
-    EXPECT_EQ(sut({1.0, 2.0, 3.0, 4.0}, 7.0, x_t::literal(5), x_t{1}), expected);
-}
+    struct mock_exponent_search_t
+    {
+        virtual ~mock_exponent_search_t() = default;
+        MOCK_METHOD(result_t, call, (source_t const&, y_t, x_t, x_t), (const, noexcept));
+    };
+    StrictMock<mock_exponent_search_t> mock_search;
 
-// at the global origin g0 is unused and stored as zero; the transfer cubic must itself satisfy T(0)=0
-constexpr auto const first = sut({1.0, 2.0, 3.0, 0.0}, 3.0, x_t::literal(5), x_t{0});
-static_assert(first.g0 == y_t{0});
+    struct exponent_search_t
+    {
+        using result_t = segment_quantizer_test_t::result_t;
+        static constexpr auto layout
+            = segment_layout_t<field_layout_t<uint64_t>>{.intermediate = {7, false}, .final = {7, true}};
+        mock_exponent_search_t* mock;
 
-} // namespace isolation_tests
+        auto operator()(source_t const& source, y_t g0, x_t width, x_t origin) const noexcept -> result_t
+        {
+            return mock->call(source, g0, width, origin);
+        }
+    };
 
-namespace end_to_end_tests {
+    using sut_t = segment_quantizer_t<unpacked_segment_t, float_extractor_t, exponent_search_t, x_t>;
+    sut_t sut{.extract_float = {&mock_extract}, .search = {&mock_search}};
 
-using x_t = fixed_t<int64_t, 14>;
-using y_t = fixed_t<int64_t, 25>;
-using unpacked_segment_t = spline::unpacked_segment_t<unpacked_field_t, y_t>;
+    cubic_t const cubic{1.0, -2.0, 3.0, 4.0};
+    scalar_t const derivative = 7.0;
+    x_t const width = x_t::literal(5);
+    source_t const source{{11, -3}, {-12, 4}, {13, -5}};
+    unpacked_segment_t const candidate{.d = {11, 2}, .c = {-12, 3}, .b = {13, -1}, .g0 = y_t{2}};
 
-constexpr auto aligner = exponent_aligner_t<-30, 30>{};
-constexpr auto sut = segment_quantizer_t<unpacked_segment_t, float_extractor_t<scalar_t>,
-    shift_planner_t<significand_t>, significand_quantizer_t<significand_t>,
-    radix_aligner_t<unpacked_field_t, scaled_int_t, aligner>, max_intermediate_shift, x_t>{};
+    void expect_extraction()
+    {
+        EXPECT_CALL(mock_extract, call(cubic[0])).WillOnce(Return(source.d));
+        EXPECT_CALL(mock_extract, call(cubic[1])).WillOnce(Return(source.c));
+        EXPECT_CALL(mock_extract, call(derivative)).WillOnce(Return(source.b));
+    }
+};
 
-TEST(segment_quantizer_end_to_end_tests, gain_anchor_precondition_uses_actual_fixed_conversion_source)
+TEST_F(segment_quantizer_test_t, searches_original_coefficients_and_authoritative_left_derivative_with_separate_anchor)
 {
-    auto const x0 = x_t{2};
-    auto const scalar_x0 = from_fixed<scalar_t>(x0);
-    auto const first_unrepresentable
-        = std::ldexp(scalar_t{1}, std::numeric_limits<typename y_t::value_t>::digits - y_t::frac_bits);
-    auto const last_representable = std::nextafter(first_unrepresentable, scalar_t{0});
-    auto const representable = cubic_t<scalar_t>{0.0, 0.0, 0.0, last_representable * scalar_x0};
-    auto const unrepresentable = cubic_t<scalar_t>{0.0, 0.0, 0.0, first_unrepresentable * scalar_x0};
+    InSequence sequence;
+    expect_extraction();
+    EXPECT_CALL(mock_search, call(source, y_t{2}, width, x_t{2})).WillOnce(Return(candidate));
 
-    EXPECT_TRUE(sut.is_g0_representable(representable, x0));
-    EXPECT_EQ(sut(representable, 0.0, x_t{1}, x0).g0, to_fixed<y_t>(last_representable));
-    EXPECT_FALSE(sut.is_g0_representable(unrepresentable, x0));
+    EXPECT_EQ(sut(cubic, derivative, width, x_t{2}), candidate);
 }
 
-TEST(segment_quantizer_end_to_end_tests, global_origin_does_not_require_gain_anchor_representability)
+TEST_F(segment_quantizer_test_t, uses_zero_anchor_at_global_origin)
+{
+    auto first = cubic;
+    first[3] = 0.0;
+    auto expected = candidate;
+    expected.g0 = y_t{0};
+    InSequence sequence;
+    expect_extraction();
+    EXPECT_CALL(mock_search, call(source, y_t{0}, width, x_t{0})).WillOnce(Return(expected));
+
+    EXPECT_EQ(sut(first, derivative, width, x_t{0}), expected);
+}
+
+TEST_F(segment_quantizer_test_t, propagates_search_exhaustion)
+{
+    InSequence sequence;
+    expect_extraction();
+    EXPECT_CALL(mock_search, call(source, y_t{2}, width, x_t{2})).WillOnce(Return(std::nullopt));
+
+    EXPECT_FALSE(sut(cubic, derivative, width, x_t{2}));
+}
+
+TEST_F(segment_quantizer_test_t, checks_anchor_after_division_by_fixed_origin)
+{
+    auto const limit = std::ldexp(scalar_t{1}, std::numeric_limits<y_t::value_t>::digits - y_t::frac_bits);
+    auto const origin = x_t{2};
+    EXPECT_FALSE(sut.is_g0_representable({0.0, 0.0, 0.0, limit * 2.0}, origin));
+    EXPECT_TRUE(sut.is_g0_representable({0.0, 0.0, 0.0, std::nextafter(limit, scalar_t{0}) * 2.0}, origin));
+}
+
+TEST_F(segment_quantizer_test_t, global_origin_does_not_require_anchor_conversion)
 {
     EXPECT_TRUE(sut.is_g0_representable({0.0, 0.0, 0.0, 1e300}, x_t{0}));
 }
 
-// The three S coefficients maintain a high-precision dynamic representation. g0 is directly quantized from the
-// floating Hermite endpoint a and the actual fixed runtime origin converted back to scalar.
-TEST(segment_quantizer_end_to_end_tests, quantizes_s_and_g0_in_their_distinct_representations)
+struct nonfinite_case_t
 {
-    auto const segment = sut({0.125, 0.25, 0.5, 3.0}, 0.5, x_t{1}, x_t{2});
-    EXPECT_EQ(segment.d, (unpacked_field_t{.significand = 4503599627370496, .shift = 15}));
-    EXPECT_EQ(segment.c, (unpacked_field_t{.significand = 4503599627370496, .shift = 15}));
-    EXPECT_EQ(segment.b, (unpacked_field_t{.significand = 4503599627370496, .shift = 28}));
-    EXPECT_EQ(segment.g0, to_fixed<y_t>(1.5));
+    segment_quantizer_test_t::cubic_t cubic;
+    segment_quantizer_test_t::scalar_t derivative;
+};
+struct nonfinite_test_t : segment_quantizer_test_t, WithParamInterface<nonfinite_case_t>
+{};
+
+TEST_P(nonfinite_test_t, rejects_before_extracting)
+{
+    EXPECT_FALSE(sut(GetParam().cubic, GetParam().derivative, width, x_t{2}));
 }
 
-TEST(segment_quantizer_end_to_end_tests, transfer_constant_cannot_cause_destructive_dynamic_flushing)
-{
-    auto const flushed = sut({1.0, 1.2e-35, 0.25, 7.0}, 0.25, x_t{1}, x_t{2});
-    auto const flushed_other_a = sut({1.0, 1.2e-35, 0.25, 0.125}, 0.25, x_t{1}, x_t{2});
-    EXPECT_EQ(flushed.d, flushed_other_a.d);
-    EXPECT_EQ(flushed.c, flushed_other_a.c);
-    EXPECT_EQ(flushed.b, flushed_other_a.b);
-    EXPECT_NE(flushed.g0, flushed_other_a.g0);
-}
-
-TEST(segment_quantizer_end_to_end_tests, preserves_left_derivative_across_normalized_hermite_round_trip)
-{
-    constexpr auto left_endpoint_derivative = scalar_t{0.3};
-    constexpr auto width = scalar_t{3.0};
-    constexpr auto normalized = hermite_converter_t<scalar_t>{}(
-        jet_t<scalar_t>{0.0, left_endpoint_derivative * width}, jet_t<scalar_t>{1.0, 0.0});
-    constexpr auto local = local_coordinate_converter_t<scalar_t>{}(normalized, width);
-    static_assert(local[2] != left_endpoint_derivative);
-
-    auto const authoritative = sut(local, left_endpoint_derivative, x_t{3}, x_t{0});
-    auto const round_tripped = sut(local, local[2], x_t{3}, x_t{0});
-    EXPECT_NE(authoritative.b, round_tripped.b);
-}
-
-} // namespace end_to_end_tests
-} // namespace segment_quantizer_tests
+nonfinite_case_t const nonfinite_cases[] = {
+    {{std::numeric_limits<segment_quantizer_test_t::scalar_t>::infinity(), 0.0, 0.0, 4.0}, 1.0},
+    {{0.0, std::numeric_limits<segment_quantizer_test_t::scalar_t>::quiet_NaN(), 0.0, 4.0}, 1.0},
+    {{0.0, 0.0, 0.0, 4.0}, -std::numeric_limits<segment_quantizer_test_t::scalar_t>::infinity()},
+};
+INSTANTIATE_TEST_SUITE_P(cases, nonfinite_test_t, ValuesIn(nonfinite_cases));
 
 } // namespace
 } // namespace crv::spline

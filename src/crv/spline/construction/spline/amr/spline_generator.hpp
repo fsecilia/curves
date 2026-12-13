@@ -116,11 +116,29 @@ template <typename policy_t> struct spline_generator_factory_t
             }};
     }
 
+    /// assembles the hosted quantization dependencies
+    constexpr auto create_segment_factory() const -> typename policy_t::segment_factory_t
+    {
+        return {
+            .quantize_segment = {
+                .extract_float = {},
+                .search = {
+                    .quantize = {.shifter = {}},
+                    .build = {
+                        .quantize = {.shifter = {}},
+                        .validate = {.propagate = {.shifter = typename policy_t::bounds_shifter_t{}}},
+                    },
+                },
+            },
+            .pack_segment = {.pack_field = {}},
+        };
+    }
+
 private:
     constexpr auto create_interval_factory() const -> typename policy_t::interval_factory_t
     {
         return typename policy_t::interval_factory_t{
-            .segment_factory = {},
+            .segment_factory = create_segment_factory(),
             .calc_right_gain_slope = {},
             .validate_segment = {.propagate = {.shifter = typename policy_t::bounds_shifter_t{}}},
             .accept_final_endpoint = {},

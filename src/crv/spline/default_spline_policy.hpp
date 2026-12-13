@@ -26,13 +26,15 @@
 #include <crv/spline/construction/segment/amr/residual_estimator.hpp>
 #include <crv/spline/construction/segment/amr/subdivision.hpp>
 #include <crv/spline/construction/segment/amr/subdivision_predicate.hpp>
+#include <crv/spline/construction/segment/coefficient_quantizer.hpp>
 #include <crv/spline/construction/segment/field_packer.hpp>
+#include <crv/spline/construction/segment/horner_candidate.hpp>
+#include <crv/spline/construction/segment/horner_exponent_search.hpp>
 #include <crv/spline/construction/segment/local_coordinate.hpp>
 #include <crv/spline/construction/segment/right_gain_slope_calculator.hpp>
 #include <crv/spline/construction/segment/segment_factory.hpp>
 #include <crv/spline/construction/segment/segment_packer.hpp>
 #include <crv/spline/construction/segment/segment_quantizer.hpp>
-#include <crv/spline/construction/segment/shift_planner.hpp>
 #include <crv/spline/construction/spline/amr/assembler.hpp>
 #include <crv/spline/construction/spline/amr/refinement_pool_seeder.hpp>
 #include <crv/spline/construction/spline/amr/refiner.hpp>
@@ -81,9 +83,6 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
 
     // layout configuration
     static constexpr auto segment_layout = pipeline_config_t::segment_layout;
-    static constexpr auto intermediate_layout_max_shift = segment_layout.intermediate.max_shift();
-    static constexpr auto final_aligned_exponent_min = segment_layout.final.min_exponent();
-    static constexpr auto final_aligned_exponent_max = segment_layout.final.max_exponent();
 
     // fundamental traits
     using unpacked_field_t = unpacked_field_t<int_t>;
@@ -119,14 +118,15 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
 
     // quantization and packing
     using float_extractor_t = float_extractor_t<scalar_t>;
-    using exponent_aligner_t = exponent_aligner_t<final_aligned_exponent_min, final_aligned_exponent_max>;
-    using scaled_int_t = float_extractor_t::scaled_int_t;
-    using radix_aligner_t = crv::spline::radix_aligner_t<unpacked_field_t, scaled_int_t, exponent_aligner_t{}>;
     using field_packer_t = crv::spline::field_packer_t<packed_field_t>;
-    using significand_quantizer_t = crv::spline::significand_quantizer_t<significand_t>;
-    using shift_planner_t = crv::spline::shift_planner_t<significand_t>;
-    using segment_quantizer_t = crv::spline::segment_quantizer_t<unpacked_segment_t, float_extractor_t, shift_planner_t,
-        significand_quantizer_t, radix_aligner_t, intermediate_layout_max_shift, x_t>;
+    using coefficient_shifter_t = shifter_t<rounding_modes::shr::nearest_even>;
+    using coefficient_quantizer_t = crv::spline::coefficient_quantizer_t<significand_t, coefficient_shifter_t>;
+    using candidate_builder_t
+        = horner_candidate_builder_t<traits_t, x_t, segment_layout, coefficient_quantizer_t, segment_validator_t>;
+    using exponent_search_t
+        = horner_exponent_search_t<traits_t, x_t, segment_layout, coefficient_quantizer_t, candidate_builder_t>;
+    using segment_quantizer_t
+        = crv::spline::segment_quantizer_t<unpacked_segment_t, float_extractor_t, exponent_search_t, x_t>;
     using segment_packer_t
         = crv::spline::segment_packer_t<packed_segment_t, unpacked_segment_t, field_packer_t, segment_layout>;
     using segment_factory_t = crv::spline::segment_factory_t<segment_t, segment_quantizer_t, segment_packer_t>;

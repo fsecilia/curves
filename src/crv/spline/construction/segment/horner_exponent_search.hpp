@@ -40,6 +40,8 @@ struct horner_exponent_search_t
     using field_layout_t = spline::field_layout_t<typename traits_t::packed_field_t>;
     using x_value_t = x_t::value_t;
 
+    static constexpr auto layout = segment_layout;
+
     [[no_unique_address]] coefficient_quantizer_t quantize;
     [[no_unique_address]] candidate_builder_t build;
 

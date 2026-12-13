@@ -8,10 +8,8 @@
 
 #include <crv/lib.hpp>
 #include <crv/spline/construction/error.hpp>
-#include <climits>
 #include <concepts>
 #include <expected>
-#include <limits>
 
 namespace crv::spline {
 
@@ -26,16 +24,8 @@ template <typename t_segment_t, typename segment_quantizer_t, typename segment_p
     using error_t = spline_construction_error_t<x_t>;
     using result_t = std::expected<segment_t, error_t>;
 
-    static constexpr auto scalar_significand_bits = std::numeric_limits<scalar_t>::digits;
-    static constexpr auto intermediate_significand_bits = static_cast<int_t>(sizeof(packed_field_t) * CHAR_BIT)
-        - segment_packer_t::segment_layout.intermediate.shift_width;
-    static constexpr auto intermediate_significand_magnitude_bits = intermediate_significand_bits - 1;
-
     static_assert(segment_packer_t::segment_layout == segment_t::segment_unpacker_t::segment_layout);
-    static_assert(
-        segment_packer_t::segment_layout.intermediate.max_shift() == segment_quantizer_t::max_intermediate_shift);
-    static_assert(scalar_significand_bits <= intermediate_significand_magnitude_bits,
-        "scalar significand does not fit intermediate packed significand");
+    static_assert(segment_packer_t::segment_layout == segment_quantizer_t::segment_layout);
 
     [[no_unique_address]] segment_quantizer_t quantize_segment;
     [[no_unique_address]] segment_packer_t pack_segment;
@@ -56,16 +46,16 @@ template <typename t_segment_t, typename segment_quantizer_t, typename segment_p
         }
 
         auto const unpacked_segment = quantize_segment(cubic, left_endpoint_derivative, width, x0);
-        if (!segment_packer_t::segment_layout.final.is_encodable(unpacked_segment.b))
+        if (!unpacked_segment)
         {
             return std::unexpected{error_t{
-                .reason = spline_construction_error_reason_t::left_endpoint_derivative_not_representable,
+                .reason = spline_construction_error_reason_t::segment_not_representable,
                 .left = x0,
                 .right = right,
             }};
         }
 
-        return segment_t{pack_segment(unpacked_segment)};
+        return segment_t{pack_segment(*unpacked_segment)};
     }
 };
 

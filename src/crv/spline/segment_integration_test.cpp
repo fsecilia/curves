@@ -140,7 +140,7 @@ struct spline_induced_gain_segment_test_t : Test
     using segment_t = policy_t::segment_t;
     using segment_factory_t = policy_t::segment_factory_t;
 
-    segment_factory_t make_segment;
+    segment_factory_t make_segment = spline_generator_factory_t<policy_t>{}.create_segment_factory();
 
     auto test(cubic_t const& transfer, x_t x0, x_t width, std::vector<x_t> const& offsets, scalar_t tolerance = 3e-10)
         -> void
