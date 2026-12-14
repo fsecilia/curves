@@ -8,7 +8,6 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
-#include <crv/pipeline/configuration/apply_mode.hpp>
 #include <crv/pipeline/control/client.hpp>
 #include <crv/pipeline/control/session.hpp>
 #include <algorithm>
@@ -80,12 +79,11 @@ public:
         return attachments_[*selected_index_].id;
     }
 
-    auto apply(model::device_t const& device, model::profile_t const& profile,
-        pipeline::configuration::apply_mode_t mode) const -> apply_result_t
+    auto apply(model::device_t const& device, model::profile_t const& profile) const -> apply_result_t
     {
         auto const attachment = selected_attachment_id();
         assert(attachment.has_value());
-        return session_.apply(device, profile, *attachment, mode);
+        return session_.apply(device, profile, *attachment);
     }
 
     // bypasses the selected live attachment; requires a selection

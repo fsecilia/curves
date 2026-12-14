@@ -40,11 +40,7 @@ struct session_open_test_t : Test
 
         [[nodiscard]] static auto open() -> open_result_t { return successful_open_client_t{}; }
         auto devices() const -> devices_result_t { return std::vector<attachment_t>{}; }
-        auto apply(attachment_id_t, configuration::runtime_t const&, configuration::apply_mode_t) const
-            -> apply_result_t
-        {
-            return {};
-        }
+        auto apply(attachment_id_t, configuration::runtime_t const&) const -> apply_result_t { return {}; }
     };
 
     struct failing_open_client_t
@@ -58,11 +54,7 @@ struct session_open_test_t : Test
 
         [[nodiscard]] static auto open() -> open_result_t { return std::unexpected{open_error}; }
         auto devices() const -> devices_result_t { return std::vector<attachment_t>{}; }
-        auto apply(attachment_id_t, configuration::runtime_t const&, configuration::apply_mode_t) const
-            -> apply_result_t
-        {
-            return {};
-        }
+        auto apply(attachment_id_t, configuration::runtime_t const&) const -> apply_result_t { return {}; }
     };
 };
 
@@ -101,8 +93,7 @@ struct session_test_t : Test
     {
         virtual ~mock_client_t() = default;
         MOCK_METHOD(devices_result_t, devices, (), (const));
-        MOCK_METHOD(apply_result_t, apply,
-            (attachment_id_t, configuration::runtime_t const&, configuration::apply_mode_t), (const));
+        MOCK_METHOD(apply_result_t, apply, (attachment_id_t, configuration::runtime_t const&), (const));
         MOCK_METHOD(bypass_result_t, bypass, (attachment_id_t), (const));
     };
     StrictMock<mock_client_t> mock_client;
@@ -116,10 +107,9 @@ struct session_test_t : Test
         mock_client_t* mock;
 
         auto devices() const -> devices_result_t { return mock->devices(); }
-        auto apply(attachment_id_t attachment, configuration::runtime_t const& runtime,
-            configuration::apply_mode_t mode) const -> apply_result_t
+        auto apply(attachment_id_t attachment, configuration::runtime_t const& runtime) const -> apply_result_t
         {
-            return mock->apply(attachment, runtime, mode);
+            return mock->apply(attachment, runtime);
         }
         auto bypass(attachment_id_t attachment) const -> bypass_result_t { return mock->bypass(attachment); }
     };
@@ -161,39 +151,28 @@ TEST_F(session_test_t, devices_preserves_client_error)
     EXPECT_EQ(result.error(), expected);
 }
 
-TEST_F(session_test_t, active_apply_compiles_supplied_authored_state_and_forwards_runtime_attachment_and_mode)
+TEST_F(session_test_t, apply_compiles_supplied_authored_state_and_forwards_runtime_and_attachment)
 {
-    auto const attachment = attachment_id_t{41};
+    auto const attachment = attachment_id_t{37};
     auto runtime_matches = false;
     EXPECT_CALL(mock_compiler, call(Ref(device), Ref(profile))).WillOnce(Return(runtime));
-    EXPECT_CALL(mock_client, apply(attachment, _, configuration::apply_mode_t::active))
-        .WillOnce([&](attachment_id_t, configuration::runtime_t const& actual, configuration::apply_mode_t) {
+    EXPECT_CALL(mock_client, apply(attachment, _))
+        .WillOnce([&](attachment_id_t, configuration::runtime_t const& actual) {
             runtime_matches = actual.config.velocity_scale == runtime.config.velocity_scale
                 && actual.config.half_life == runtime.config.half_life;
             return apply_result_t{};
         });
 
-    auto const result = sut.apply(device, profile, attachment, configuration::apply_mode_t::active);
+    auto const result = sut.apply(device, profile, attachment);
 
     EXPECT_TRUE(result && runtime_matches);
-}
-
-TEST_F(session_test_t, bypassed_apply_preserves_bypassed_mode)
-{
-    EXPECT_CALL(mock_compiler, call).WillOnce(Return(runtime));
-    EXPECT_CALL(mock_client, apply(attachment_id_t{11}, _, configuration::apply_mode_t::bypassed))
-        .WillOnce(Return(apply_result_t{}));
-
-    auto const result = sut.apply(device, profile, attachment_id_t{11}, configuration::apply_mode_t::bypassed);
-
-    EXPECT_TRUE(result.has_value());
 }
 
 TEST_F(session_test_t, compiler_failure_is_preserved_without_control_apply)
 {
     EXPECT_CALL(mock_compiler, call).WillOnce(Return(std::unexpected{compiler_error_t::invalid_authored}));
 
-    auto const result = sut.apply(device, profile, attachment_id_t{1}, configuration::apply_mode_t::active);
+    auto const result = sut.apply(device, profile, attachment_id_t{1});
 
     EXPECT_EQ(result.error(), (sut_t::apply_error_t{compiler_error_t::invalid_authored}));
 }
@@ -204,7 +183,7 @@ TEST_F(session_test_t, control_apply_failure_is_preserved)
     EXPECT_CALL(mock_compiler, call).WillOnce(Return(runtime));
     EXPECT_CALL(mock_client, apply).WillOnce(Return(std::unexpected{expected}));
 
-    auto const result = sut.apply(device, profile, attachment_id_t{19}, configuration::apply_mode_t::active);
+    auto const result = sut.apply(device, profile, attachment_id_t{19});
 
     EXPECT_EQ(result.error(), (sut_t::apply_error_t{expected}));
 }

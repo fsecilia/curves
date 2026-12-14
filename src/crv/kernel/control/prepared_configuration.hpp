@@ -6,8 +6,6 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/kernel/control/abi.h>
-#include <crv/pipeline/configuration/apply_mode.hpp>
 #include <cassert>
 #include <cstddef>
 #include <optional>
@@ -16,21 +14,6 @@
 #include <utility>
 
 namespace crv::kernel::control {
-
-struct apply_mode_decoder_t
-{
-    constexpr auto operator()(uint32_t raw) const noexcept -> std::optional<pipeline::configuration::apply_mode_t>
-    {
-        using mode_t = pipeline::configuration::apply_mode_t;
-
-        switch (raw)
-        {
-            case CRV_CONTROL_APPLY_MODE_BYPASSED: return mode_t::bypassed;
-            case CRV_CONTROL_APPLY_MODE_ACTIVE: return mode_t::active;
-            default: return std::nullopt;
-        }
-    }
-};
 
 /// owns one transient configuration candidate through validation and commit
 template <typename t_candidate_t, typename t_transaction_t> class prepared_configuration_t
@@ -41,9 +24,8 @@ public:
     using validation_result_t = typename transaction_t::validation_result_t;
     using validated_candidate_t = typename transaction_t::template validated_candidate_t<candidate_t>;
 
-    constexpr explicit prepared_configuration_t(
-        pipeline::configuration::apply_mode_t mode, transaction_t transaction = {}) noexcept
-        : candidate_{.mode = mode}, transaction_{std::move(transaction)}
+    constexpr explicit prepared_configuration_t(transaction_t transaction) noexcept
+        : transaction_{std::move(transaction)}
     {
         static_assert(std::is_trivially_copyable_v<decltype(candidate_.config)>);
         static_assert(std::is_trivially_copyable_v<decltype(candidate_.gain)>);

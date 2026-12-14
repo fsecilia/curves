@@ -23,8 +23,7 @@ struct crv_control_validation_result_t
 
 crv_u32_t crv_control_prepared_configuration_storage_size(void);
 
-struct crv_control_prepared_configuration_t* crv_control_prepared_configuration_construct(
-    void* storage, crv_u32_t mode);
+struct crv_control_prepared_configuration_t* crv_control_prepared_configuration_construct(void* storage);
 void crv_control_prepared_configuration_destroy(struct crv_control_prepared_configuration_t* configuration);
 
 void* crv_control_prepared_configuration_config(struct crv_control_prepared_configuration_t* configuration);

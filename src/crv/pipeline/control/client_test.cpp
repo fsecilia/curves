@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "client.hpp"
+#include <crv/kernel/control/ioctl.h>
 #include <crv/pipeline.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
@@ -16,6 +17,14 @@ using namespace testing;
 struct client_test_t : Test
 {
     using io_result_t = std::expected<void, int_t>;
+
+    static_assert(sizeof(crv_control_apply_v1_t) == 24);
+    static_assert(offsetof(crv_control_apply_v1_t, attachment_id) == 0);
+    static_assert(offsetof(crv_control_apply_v1_t, configuration) == 8);
+    static_assert(offsetof(crv_control_apply_v1_t, configuration_size) == 16);
+    static_assert(sizeof(crv_control_apply_v1_t::configuration_size) == 8);
+    static_assert(CRV_CONTROL_IOCTL_APPLY_V1 != _IOC(_IOC_WRITE, CRV_CONTROL_IOCTL_TYPE, 0x01, 32));
+    static_assert(CRV_CONTROL_IOCTL_BYPASS_V1 == _IOC(_IOC_WRITE, CRV_CONTROL_IOCTL_TYPE, 0x02, 8));
 
     struct mock_io_t
     {
@@ -223,7 +232,7 @@ TEST_F(client_test_t, apply_returns_success_after_successful_ioctl)
 {
     capture_apply();
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
 
     EXPECT_TRUE(result.has_value());
 }
@@ -232,30 +241,10 @@ TEST_F(client_test_t, apply_encodes_selected_attachment_id)
 {
     capture_apply();
 
-    auto const result = sut.apply(attachment_id_t{73}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{73}, runtime);
     static_cast<void>(result);
 
     EXPECT_EQ(captured_apply.request.attachment_id, 73u);
-}
-
-TEST_F(client_test_t, apply_encodes_active_mode)
-{
-    capture_apply();
-
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
-    static_cast<void>(result);
-
-    EXPECT_EQ(captured_apply.request.mode, CRV_CONTROL_APPLY_MODE_ACTIVE);
-}
-
-TEST_F(client_test_t, apply_encodes_bypassed_mode)
-{
-    capture_apply();
-
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::bypassed);
-    static_cast<void>(result);
-
-    EXPECT_EQ(captured_apply.request.mode, CRV_CONTROL_APPLY_MODE_BYPASSED);
 }
 
 TEST_F(client_test_t, apply_passes_runtime_config_representation)
@@ -264,7 +253,7 @@ TEST_F(client_test_t, apply_passes_runtime_config_representation)
     runtime.config.half_life = pipeline_t::duration_t::literal(0x23456789);
     capture_apply();
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
     static_cast<void>(result);
 
     EXPECT_EQ(std::memcmp(&captured_apply.configuration.config, &runtime.config, sizeof(runtime.config)), 0);
@@ -280,7 +269,7 @@ TEST_F(client_test_t, apply_passes_runtime_gain_representation)
     };
     capture_apply();
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
     static_cast<void>(result);
 
     EXPECT_EQ(
@@ -291,7 +280,7 @@ TEST_F(client_test_t, apply_encodes_configuration_size)
 {
     capture_apply();
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
     static_cast<void>(result);
 
     EXPECT_EQ(captured_apply.request.configuration_size, sizeof(crv_control_configuration_v1_t));
@@ -301,7 +290,7 @@ TEST_F(client_test_t, apply_surfaces_missing_attachment)
 {
     capture_apply(std::unexpected{int_t{ENODEV}});
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
 
     EXPECT_EQ(result.error(), (error_t{.code = error_code_t::attachment_unavailable, .native_error = ENODEV}));
 }
@@ -310,7 +299,7 @@ TEST_F(client_test_t, apply_surfaces_kernel_rejection)
 {
     capture_apply(std::unexpected{int_t{EINVAL}});
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
 
     EXPECT_EQ(result.error(), (error_t{.code = error_code_t::apply_rejected, .native_error = EINVAL}));
 }
@@ -319,9 +308,18 @@ TEST_F(client_test_t, apply_preserves_other_ioctl_failure)
 {
     capture_apply(std::unexpected{int_t{EIO}});
 
-    auto const result = sut.apply(attachment_id_t{1}, runtime, configuration::apply_mode_t::active);
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
 
     EXPECT_EQ(result.error(), (error_t{.code = error_code_t::apply_failed, .native_error = EIO}));
+}
+
+TEST_F(client_test_t, apply_preserves_incompatible_ioctl_failure)
+{
+    capture_apply(std::unexpected{int_t{ENOTTY}});
+
+    auto const result = sut.apply(attachment_id_t{1}, runtime);
+
+    EXPECT_EQ(result.error(), (error_t{.code = error_code_t::apply_failed, .native_error = ENOTTY}));
 }
 
 TEST_F(client_test_t, bypass_sends_exact_attachment_id_and_preserves_success)

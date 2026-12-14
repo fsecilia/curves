@@ -8,7 +8,6 @@
 
 #include <crv/lib.hpp>
 #include <crv/kernel/control/abi.h>
-#include <crv/pipeline/configuration/apply_mode.hpp>
 #include <crv/pipeline/configuration/runtime.hpp>
 #include <crv/pipeline/control/linux_io.hpp>
 #include <cerrno>
@@ -22,9 +21,6 @@
 #include <vector>
 
 namespace crv::pipeline::control {
-
-static_assert(static_cast<crv_u32_t>(configuration::apply_mode_t::bypassed) == CRV_CONTROL_APPLY_MODE_BYPASSED);
-static_assert(static_cast<crv_u32_t>(configuration::apply_mode_t::active) == CRV_CONTROL_APPLY_MODE_ACTIVE);
 
 struct attachment_id_t
 {
@@ -117,16 +113,13 @@ public:
         }
     }
 
-    auto apply(attachment_id_t attachment, configuration::runtime_t const& runtime,
-        configuration::apply_mode_t mode) const -> apply_result_t
+    auto apply(attachment_id_t attachment, configuration::runtime_t const& runtime) const -> apply_result_t
     {
         auto const configuration = encode_configuration(runtime);
         auto const request = crv_control_apply_v1_t{
             .attachment_id = attachment.value,
             .configuration = static_cast<crv_u64_t>(reinterpret_cast<uint_t>(&configuration)),
-            .configuration_size = static_cast<crv_u32_t>(sizeof(configuration)),
-            .mode = static_cast<crv_u32_t>(mode),
-            .reserved = 0,
+            .configuration_size = static_cast<crv_u64_t>(sizeof(configuration)),
         };
 
         auto const result = io_.apply(request);

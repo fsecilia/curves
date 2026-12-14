@@ -214,7 +214,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
 
 auto app_t::apply() -> void
 {
-    if (!session_view_->apply_active(model_root_.device, model_root_.profile)) return;
+    if (!session_view_->apply(model_root_.device, model_root_.profile)) return;
 
     try
     {

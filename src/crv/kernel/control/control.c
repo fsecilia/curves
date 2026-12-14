@@ -16,6 +16,7 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 
+_Static_assert(sizeof(struct crv_control_apply_v1_t) == 24, "apply request size mismatch");
 _Static_assert(sizeof(struct crv_control_bypass_v1_t) == 8, "bypass request size mismatch");
 
 static struct crv_control_attachment_t* crv_control_find_attachment(struct crv_control_t* control, u64 id)
@@ -175,20 +176,12 @@ static int crv_control_apply(struct crv_control_t* control, void __user* argumen
     int error;
 
     if (copy_from_user(&request, argument, sizeof(request))) return -EFAULT;
-    if (request.reserved) return -EINVAL;
     if (request.configuration_size != sizeof(struct crv_control_configuration_v1_t)) return -EINVAL;
-    if (request.mode != CRV_CONTROL_APPLY_MODE_BYPASSED && request.mode != CRV_CONTROL_APPLY_MODE_ACTIVE)
-        return -EINVAL;
 
     storage = kvzalloc(crv_control_prepared_configuration_storage_size(), GFP_KERNEL);
     if (!storage) return -ENOMEM;
 
-    configuration = crv_control_prepared_configuration_construct(storage, request.mode);
-    if (WARN_ON_ONCE(!configuration))
-    {
-        error = -EINVAL;
-        goto out_free;
-    }
+    configuration = crv_control_prepared_configuration_construct(storage);
 
     error = crv_control_copy_configuration(configuration, &request);
     if (error) goto out_destroy;
@@ -207,7 +200,6 @@ static int crv_control_apply(struct crv_control_t* control, void __user* argumen
 
 out_destroy:
     crv_control_prepared_configuration_destroy(configuration);
-out_free:
     kvfree(storage);
     return error;
 }

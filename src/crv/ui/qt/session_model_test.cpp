@@ -26,9 +26,7 @@ struct session_model_test_t : Test
         virtual ~mock_session_t() = default;
         MOCK_METHOD(devices_result_t, devices, (), (const));
         MOCK_METHOD(apply_result_t, apply,
-            (model::device_t const&, model::profile_t const&, pipeline::control::attachment_id_t,
-                pipeline::configuration::apply_mode_t),
-            (const));
+            (model::device_t const&, model::profile_t const&, pipeline::control::attachment_id_t), (const));
         MOCK_METHOD(bypass_result_t, bypass, (pipeline::control::attachment_id_t), (const));
     };
     StrictMock<mock_session_t> mock_session;
@@ -42,10 +40,9 @@ struct session_model_test_t : Test
 
         auto devices() const -> devices_result_t { return mock->devices(); }
         auto apply(model::device_t const& device, model::profile_t const& profile,
-            pipeline::control::attachment_id_t attachment, pipeline::configuration::apply_mode_t mode) const
-            -> apply_result_t
+            pipeline::control::attachment_id_t attachment) const -> apply_result_t
         {
-            return mock->apply(device, profile, attachment, mode);
+            return mock->apply(device, profile, attachment);
         }
         auto bypass(pipeline::control::attachment_id_t attachment) const -> bypass_result_t
         {
@@ -145,32 +142,16 @@ TEST_F(session_model_test_t, enumeration_failure_preserves_previous_snapshot_and
     EXPECT_EQ(sut.selected_attachment_id(), pipeline::control::attachment_id_t{11});
 }
 
-TEST_F(session_model_test_t, apply_resolves_selected_row_to_exact_attachment_and_active_mode)
+TEST_F(session_model_test_t, apply_resolves_selected_row_to_exact_attachment)
 {
     EXPECT_CALL(mock_session, devices)
         .WillOnce(Return(std::vector{attachment(7, "input7"), attachment(0x20000000000001, "input9")}));
     static_cast<void>(sut.refresh());
     sut.set_selected_attachment_index(1);
-    EXPECT_CALL(mock_session,
-        apply(Ref(device), Ref(profile), pipeline::control::attachment_id_t{0x20000000000001},
-            pipeline::configuration::apply_mode_t::active))
+    EXPECT_CALL(mock_session, apply(Ref(device), Ref(profile), pipeline::control::attachment_id_t{0x20000000000001}))
         .WillOnce(Return(apply_result_t{}));
 
-    auto const result = sut.apply(device, profile, pipeline::configuration::apply_mode_t::active);
-
-    EXPECT_TRUE(result.has_value());
-}
-
-TEST_F(session_model_test_t, apply_forwards_bypassed_mode)
-{
-    EXPECT_CALL(mock_session, devices).WillOnce(Return(std::vector{attachment(7, "input7")}));
-    static_cast<void>(sut.refresh());
-    EXPECT_CALL(mock_session,
-        apply(Ref(device), Ref(profile), pipeline::control::attachment_id_t{7},
-            pipeline::configuration::apply_mode_t::bypassed))
-        .WillOnce(Return(apply_result_t{}));
-
-    auto const result = sut.apply(device, profile, pipeline::configuration::apply_mode_t::bypassed);
+    auto const result = sut.apply(device, profile);
 
     EXPECT_TRUE(result.has_value());
 }

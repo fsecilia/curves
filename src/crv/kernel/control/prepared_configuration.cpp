@@ -5,6 +5,7 @@
 
 #include "prepared_configuration.h"
 #include "prepared_configuration.hpp"
+#include <crv/kernel/control/abi.h>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/candidate.hpp>
 #include <crv/pipeline/configuration/committer.hpp>
@@ -25,11 +26,6 @@ using config_t = pipeline_t::config_t;
 using gain_t = pipeline_t::gain_t;
 using output_transform_t = decltype(config_t::output_transform);
 using validation_error_t = pipeline::runtime_config_validation_error_t;
-
-static_assert(
-    apply_mode_decoder_t{}(CRV_CONTROL_APPLY_MODE_BYPASSED) == pipeline::configuration::apply_mode_t::bypassed);
-static_assert(apply_mode_decoder_t{}(CRV_CONTROL_APPLY_MODE_ACTIVE) == pipeline::configuration::apply_mode_t::active);
-static_assert(!apply_mode_decoder_t{}(2));
 
 constexpr auto prepared_alignment = alignof(prepared_t);
 constexpr auto prepared_storage_size = sizeof(prepared_t) + prepared_alignment - 1;
@@ -132,15 +128,11 @@ extern "C" auto crv_control_prepared_configuration_storage_size(void) -> crv_u32
     return crv::kernel::control::prepared_storage_size;
 }
 
-extern "C" auto crv_control_prepared_configuration_construct(void* storage, crv_u32_t mode)
-    -> crv_control_prepared_configuration_t*
+extern "C" auto crv_control_prepared_configuration_construct(void* storage) -> crv_control_prepared_configuration_t*
 {
     using namespace crv::kernel::control;
 
-    auto const decoded_mode = apply_mode_decoder_t{}(mode);
-    if (!decoded_mode) return nullptr;
-
-    auto* const configuration = ::new (align_storage(storage)) prepared_t{*decoded_mode};
+    auto* const configuration = ::new (align_storage(storage)) prepared_t{transaction_t{}};
     return reinterpret_cast<crv_control_prepared_configuration_t*>(configuration);
 }
 

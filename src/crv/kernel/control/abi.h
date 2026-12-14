@@ -14,12 +14,6 @@ extern "C" {
 
 enum
 {
-    CRV_CONTROL_APPLY_MODE_BYPASSED = 0,
-    CRV_CONTROL_APPLY_MODE_ACTIVE = 1,
-};
-
-enum
-{
     CRV_CONTROL_DEVICE_SYSNAME_SIZE = 32,
     CRV_CONTROL_GAIN_V1_WORD_COUNT = 1380,
     CRV_CONTROL_GAIN_V1_LOCATOR_WORD_OFFSET = 0,
@@ -62,9 +56,7 @@ struct crv_control_apply_v1_t
 {
     crv_u64_t attachment_id;
     crv_u64_t configuration;
-    crv_u32_t configuration_size;
-    crv_u32_t mode;
-    crv_u64_t reserved;
+    crv_u64_t configuration_size;
 };
 
 struct crv_control_bypass_v1_t

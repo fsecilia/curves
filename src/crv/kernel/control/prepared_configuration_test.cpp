@@ -5,6 +5,7 @@
 
 #include "prepared_configuration.h"
 #include "prepared_configuration.hpp"
+#include <crv/kernel/control/abi.h>
 #include <crv/pipeline/configuration/transaction.hpp>
 #include <crv/test/test.hpp>
 #include <cstddef>
@@ -14,11 +15,6 @@
 
 namespace crv::kernel::control {
 namespace {
-
-static_assert(
-    apply_mode_decoder_t{}(CRV_CONTROL_APPLY_MODE_BYPASSED) == pipeline::configuration::apply_mode_t::bypassed);
-static_assert(apply_mode_decoder_t{}(CRV_CONTROL_APPLY_MODE_ACTIVE) == pipeline::configuration::apply_mode_t::active);
-static_assert(!apply_mode_decoder_t{}(2));
 
 struct prepared_configuration_test_t : Test
 {
@@ -35,7 +31,6 @@ struct prepared_configuration_test_t : Test
     struct candidate_t
     {
         config_t config{};
-        pipeline::configuration::apply_mode_t mode = pipeline::configuration::apply_mode_t::active;
         gain_t gain{};
     };
 
@@ -92,37 +87,36 @@ struct prepared_configuration_test_t : Test
     using transaction_t = pipeline::configuration::transaction_t<validator_t, committer_t>;
     using sut_t = prepared_configuration_t<candidate_t, transaction_t>;
 
-    sut_t sut{pipeline::configuration::apply_mode_t::active,
-        {.validator = {&mock_validator}, .committer = {&mock_committer}}};
+    sut_t sut{{.validator = {&mock_validator}, .committer = {&mock_committer}}};
 };
 
 TEST_F(prepared_configuration_test_t, config_bytes_are_candidate_config_storage)
 {
     auto bytes = sut.config_bytes();
-    auto const expected = uint64_t{0x2a};
+    auto const expected = uint64_t{0x31};
     std::memcpy(bytes.data(), &expected, sizeof(expected));
 
     EXPECT_CALL(mock_validator, call(Field(&config_t::value, expected), testing::_))
         .WillOnce(Return(validation_result_t{}));
-    (void)sut.validate();
+    static_cast<void>(sut.validate());
 }
 
 TEST_F(prepared_configuration_test_t, gain_bytes_are_candidate_gain_storage)
 {
     auto bytes = sut.gain_bytes();
-    auto const expected = uint64_t{0x2a};
+    auto const expected = uint64_t{0x31};
     std::memcpy(bytes.data(), &expected, sizeof(expected));
 
     EXPECT_CALL(mock_validator, call(testing::_, Field(&gain_t::value, expected)))
         .WillOnce(Return(validation_result_t{}));
-    (void)sut.validate();
+    static_cast<void>(sut.validate());
 }
 
 TEST_F(prepared_configuration_test_t, failed_validation_keeps_configuration_unvalidated)
 {
     EXPECT_CALL(mock_validator, call).WillOnce(Return(validation_result_t{.error = 7}));
 
-    (void)sut.validate();
+    static_cast<void>(sut.validate());
 
     EXPECT_FALSE(sut.validated());
 }
@@ -130,7 +124,7 @@ TEST_F(prepared_configuration_test_t, failed_validation_keeps_configuration_unva
 TEST_F(prepared_configuration_test_t, successful_validation_enables_commit)
 {
     EXPECT_CALL(mock_validator, call).WillOnce(Return(validation_result_t{}));
-    (void)sut.validate();
+    static_cast<void>(sut.validate());
 
     target_t target{};
     EXPECT_CALL(mock_committer, call(Ref(target), testing::_));
@@ -159,17 +153,11 @@ TEST_F(kernel_control_prepared_configuration_bridge_test_t, aligns_prepared_conf
     auto* unaligned_storage = static_cast<void*>(storage.data());
     if (reinterpret_cast<uint_t>(unaligned_storage) % 64U == 0) unaligned_storage = storage.data() + 1;
 
-    auto* const aligned_candidate
-        = crv_control_prepared_configuration_construct(unaligned_storage, CRV_CONTROL_APPLY_MODE_ACTIVE);
+    auto* const aligned_candidate = crv_control_prepared_configuration_construct(unaligned_storage);
 
     EXPECT_EQ(0U, reinterpret_cast<uint_t>(aligned_candidate) % 64U);
 
     crv_control_prepared_configuration_destroy(aligned_candidate);
-}
-
-TEST_F(kernel_control_prepared_configuration_bridge_test_t, rejects_unknown_external_apply_mode)
-{
-    EXPECT_EQ(nullptr, crv_control_prepared_configuration_construct(storage.data(), 2));
 }
 
 } // namespace

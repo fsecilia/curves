@@ -44,7 +44,7 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void selectAttachment(int index);
 
-    auto apply_active(model::device_t const& device, model::profile_t const& profile) -> bool;
+    auto apply(model::device_t const& device, model::profile_t const& profile) -> bool;
     auto disable() -> bool;
     auto report_saved() -> void;
     auto report_save_failure(QString const& detail) -> void;
@@ -57,8 +57,6 @@ signals:
 private:
     explicit session_view_t(session_model_t model) noexcept;
 
-    auto apply(model::device_t const& device, model::profile_t const& profile,
-        pipeline::configuration::apply_mode_t mode) -> bool;
     auto refresh_model() -> std::optional<pipeline::control::error_t>;
     auto present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void;
     auto present_control_error(pipeline::control::error_t const& error) -> void;

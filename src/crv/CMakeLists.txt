@@ -185,7 +185,6 @@ set(shared_lib_kernel_files
     math/scalar_traits.hpp
     math/shifter.hpp
     pipeline.hpp
-    pipeline/configuration/apply_mode.hpp
     pipeline/configuration/committer.hpp
     pipeline/configuration/candidate.hpp
     pipeline/configuration/transaction.hpp

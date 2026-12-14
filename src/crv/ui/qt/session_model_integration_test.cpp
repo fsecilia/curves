@@ -69,7 +69,7 @@ struct session_model_integration_test_t : Test
 TEST_F(session_model_integration_test_t, invalid_authored_configuration_does_not_prevent_bypass)
 {
     device.dpi.value(0);
-    auto const apply_result = sut.apply(device, profile, pipeline::configuration::apply_mode_t::active);
+    auto const apply_result = sut.apply(device, profile);
     ASSERT_FALSE(apply_result.has_value());
     ASSERT_TRUE(std::holds_alternative<compiler_t::error_t>(apply_result.error()));
     EXPECT_CALL(mock_io, bypass(Field(&crv_control_bypass_v1_t::attachment_id, selected_attachment.value)))

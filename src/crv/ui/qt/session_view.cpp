@@ -315,11 +315,6 @@ auto session_view_t::selectAttachment(int index) -> void
     if (model_.has_selected_attachment() && !status_is_error_) set_status({}, false);
 }
 
-auto session_view_t::apply_active(model::device_t const& device, model::profile_t const& profile) -> bool
-{
-    return apply(device, profile, pipeline::configuration::apply_mode_t::active);
-}
-
 auto session_view_t::disable() -> bool
 {
     if (!model_.has_selected_attachment())
@@ -339,8 +334,7 @@ auto session_view_t::disable() -> bool
     return true;
 }
 
-auto session_view_t::apply(
-    model::device_t const& device, model::profile_t const& profile, pipeline::configuration::apply_mode_t mode) -> bool
+auto session_view_t::apply(model::device_t const& device, model::profile_t const& profile) -> bool
 {
     if (!model_.has_selected_attachment())
     {
@@ -348,7 +342,7 @@ auto session_view_t::apply(
         return false;
     }
 
-    auto const result = model_.apply(device, profile, mode);
+    auto const result = model_.apply(device, profile);
     if (result)
     {
         set_status({}, false);

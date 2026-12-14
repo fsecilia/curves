@@ -110,33 +110,25 @@ struct pipeline_integration_test_t : Test
         };
     }
 
-    static auto make_candidate(pipeline::configuration::apply_mode_t mode, auto curve)
-        -> pipeline::configuration::candidate_t
+    static auto make_candidate(auto curve) -> pipeline::configuration::candidate_t
     {
         return {
             .config = make_config(),
-            .mode = mode,
             .gain = build_gain_spline(curve),
         };
     }
 
-    static auto make_candidate(pipeline::configuration::apply_mode_t mode) -> pipeline::configuration::candidate_t
-    {
-        return make_candidate(mode, varying_gain_t{});
-    }
+    static auto make_candidate() -> pipeline::configuration::candidate_t { return make_candidate(varying_gain_t{}); }
 
-    auto apply(sut_t& target, pipeline::configuration::apply_mode_t mode, auto curve) -> void
+    auto apply(sut_t& target, auto curve) -> void
     {
-        auto const candidate = make_candidate(mode, curve);
+        auto const candidate = make_candidate(curve);
         auto const validated = transaction.validate(candidate);
         ASSERT_TRUE(validated);
         transaction.commit(target, *validated);
     }
 
-    auto apply(sut_t& target, pipeline::configuration::apply_mode_t mode) -> void
-    {
-        apply(target, mode, varying_gain_t{});
-    }
+    auto apply(sut_t& target) -> void { apply(target, varying_gain_t{}); }
 
     static auto timer_initialized(sut_t& target) noexcept -> bool
     {
@@ -146,30 +138,32 @@ struct pipeline_integration_test_t : Test
         return initialized;
     }
 
-    auto SetUp() -> void override { apply(sut, pipeline::configuration::apply_mode_t::active, constant_gain_t{}); }
+    auto SetUp() -> void override { apply(sut, constant_gain_t{}); }
 
     configuration_transaction_t transaction{};
     sut_t sut{};
 };
 
-TEST_F(pipeline_integration_test_t, committed_active_candidate_sets_active_mode)
+TEST_F(pipeline_integration_test_t, configuration_commit_activates_unconfigured_pipeline)
 {
-    auto const candidate = make_candidate(pipeline::configuration::apply_mode_t::active);
+    auto unconfigured = sut_t{};
+    auto const candidate = make_candidate();
+    auto const validated = transaction.validate(candidate).value();
+
+    transaction.commit(unconfigured, validated);
+
+    EXPECT_EQ(unconfigured.mode(), sut_t::mode_t::active);
+}
+
+TEST_F(pipeline_integration_test_t, configuration_commit_reactivates_bypassed_pipeline)
+{
+    sut.bypass();
+    auto const candidate = make_candidate();
     auto const validated = transaction.validate(candidate).value();
 
     transaction.commit(sut, validated);
 
     EXPECT_EQ(sut.mode(), sut_t::mode_t::active);
-}
-
-TEST_F(pipeline_integration_test_t, committed_bypassed_candidate_sets_bypassed_mode)
-{
-    auto const candidate = make_candidate(pipeline::configuration::apply_mode_t::bypassed);
-    auto const validated = transaction.validate(candidate).value();
-
-    transaction.commit(sut, validated);
-
-    EXPECT_EQ(sut.mode(), sut_t::mode_t::bypassed);
 }
 
 TEST_F(pipeline_integration_test_t, configuration_commit_preserves_desynchronized_state)
@@ -180,9 +174,9 @@ TEST_F(pipeline_integration_test_t, configuration_commit_preserves_desynchronize
         crv_input_value_t{},
         crv_input_value_t{},
     };
-    (void)sut(split.data(), 2, split.size(), split.size() - 1, 1'000'000);
+    static_cast<void>(sut(split.data(), 2, split.size(), split.size() - 1, 1'000'000));
 
-    auto const candidate = make_candidate(pipeline::configuration::apply_mode_t::bypassed);
+    auto const candidate = make_candidate();
     auto const validated = transaction.validate(candidate).value();
     transaction.commit(sut, validated);
 
@@ -197,9 +191,9 @@ TEST_F(pipeline_integration_test_t, first_report_after_configuration_commit_uses
         crv_input_value_t{},
         crv_input_value_t{},
     };
-    (void)sut(initial.data(), 2, initial.size(), 2, 1'000'000);
+    static_cast<void>(sut(initial.data(), 2, initial.size(), 2, 1'000'000));
 
-    auto const candidate = make_candidate(pipeline::configuration::apply_mode_t::active);
+    auto const candidate = make_candidate();
     auto const validated = transaction.validate(candidate).value();
     transaction.commit(sut, validated);
 
@@ -265,7 +259,8 @@ TEST_F(pipeline_integration_test_t, unconfigured_report_is_inactive_and_leaves_t
 TEST_F(pipeline_integration_test_t, bypassed_report_is_inactive_and_leaves_timer_dormant)
 {
     auto bypassed = sut_t{};
-    apply(bypassed, pipeline::configuration::apply_mode_t::bypassed, constant_gain_t{});
+    apply(bypassed, constant_gain_t{});
+    bypassed.bypass();
     auto storage
         = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
     auto const original = storage;
@@ -293,7 +288,8 @@ TEST_F(pipeline_integration_test_t, forced_split_while_unconfigured_desynchroniz
 TEST_F(pipeline_integration_test_t, forced_split_while_bypassed_desynchronizes_without_advancing_timer)
 {
     auto bypassed = sut_t{};
-    apply(bypassed, pipeline::configuration::apply_mode_t::bypassed, constant_gain_t{});
+    apply(bypassed, constant_gain_t{});
+    bypassed.bypass();
     auto storage
         = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
 
@@ -307,7 +303,8 @@ TEST_F(pipeline_integration_test_t, forced_split_while_bypassed_desynchronizes_w
 TEST_F(pipeline_integration_test_t, inactive_recovery_restores_framing_without_advancing_timer)
 {
     auto bypassed = sut_t{};
-    apply(bypassed, pipeline::configuration::apply_mode_t::bypassed, constant_gain_t{});
+    apply(bypassed, constant_gain_t{});
+    bypassed.bypass();
     auto split
         = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
     ASSERT_EQ(bypassed(split.data(), 2, split.size(), split.size() - 1, 1'000'000).status,
@@ -322,16 +319,17 @@ TEST_F(pipeline_integration_test_t, inactive_recovery_restores_framing_without_a
     EXPECT_FALSE(timer_initialized(bypassed));
 }
 
-TEST_F(pipeline_integration_test_t, apply_active_during_split_recovery_preserves_framing_epoch)
+TEST_F(pipeline_integration_test_t, apply_during_split_recovery_preserves_framing_epoch)
 {
     auto pipeline = sut_t{};
-    apply(pipeline, pipeline::configuration::apply_mode_t::bypassed, constant_gain_t{});
+    apply(pipeline, constant_gain_t{});
+    pipeline.bypass();
     auto split
         = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
     ASSERT_EQ(pipeline(split.data(), 2, split.size(), split.size() - 1, 1'000'000).status,
         pipeline::pipeline_result_t::split_report_bypassed);
 
-    apply(pipeline, pipeline::configuration::apply_mode_t::active, constant_gain_t{});
+    apply(pipeline, constant_gain_t{});
 
     auto recovery
         = std::array{abi(rel(input_value_t::code_rel_t::x, 5)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
@@ -361,7 +359,7 @@ TEST_F(pipeline_integration_test_t, bypass_active_stops_processing_until_next_ap
     EXPECT_TRUE(sut.synchronized());
     expect_unchanged(report, original);
 
-    apply(sut, pipeline::configuration::apply_mode_t::active, constant_gain_t{});
+    apply(sut, constant_gain_t{});
     ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 4'000'000).status, pipeline::pipeline_result_t::warmup);
     expect_unchanged(report, original);
     ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 5'000'000).status, pipeline::pipeline_result_t::applied);
@@ -382,7 +380,7 @@ TEST_F(pipeline_integration_test_t, bypass_then_apply_during_split_preserves_fra
     EXPECT_FALSE(timer_initialized(sut));
     sut.bypass();
     EXPECT_FALSE(sut.synchronized());
-    apply(sut, pipeline::configuration::apply_mode_t::active, constant_gain_t{});
+    apply(sut, constant_gain_t{});
     EXPECT_FALSE(sut.synchronized());
 
     auto const recovery = sut(report.data(), 2, report.size(), 2, 3'000'000);
@@ -548,8 +546,8 @@ TEST_F(pipeline_integration_test_t, first_report_after_resynchronization_uses_a_
 {
     auto active = sut_t{};
     auto fresh = sut_t{};
-    apply(active, pipeline::configuration::apply_mode_t::active);
-    apply(fresh, pipeline::configuration::apply_mode_t::active);
+    apply(active);
+    apply(fresh);
 
     auto warmup
         = std::array{abi(rel(input_value_t::code_rel_t::x, 1)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};

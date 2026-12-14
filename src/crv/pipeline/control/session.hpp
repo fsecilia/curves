@@ -8,7 +8,6 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
-#include <crv/pipeline/configuration/apply_mode.hpp>
 #include <crv/pipeline/configuration/compiler.hpp>
 #include <crv/pipeline/control/client.hpp>
 #include <expected>
@@ -45,8 +44,8 @@ public:
 
     auto devices() const -> devices_result_t { return client_.devices(); }
 
-    auto apply(model::device_t const& device, model::profile_t const& profile, attachment_id_t attachment,
-        configuration::apply_mode_t mode) const -> apply_result_t
+    auto apply(model::device_t const& device, model::profile_t const& profile, attachment_id_t attachment) const
+        -> apply_result_t
     {
         auto runtime = compiler_(device, profile);
         if (!runtime)
@@ -54,7 +53,7 @@ public:
             return std::unexpected{apply_error_t{std::in_place_type<compiler_error_t>, std::move(runtime.error())}};
         }
 
-        auto result = client_.apply(attachment, *runtime, mode);
+        auto result = client_.apply(attachment, *runtime);
         if (!result)
         {
             return std::unexpected{apply_error_t{std::in_place_type<control_error_t>, std::move(result.error())}};

@@ -4,7 +4,6 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "transaction.hpp"
-#include "apply_mode.hpp"
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 
@@ -27,7 +26,6 @@ struct transaction_test_t : Test
     {
         config_t config{};
         gain_t gain{};
-        apply_mode_t mode = apply_mode_t::active;
     };
 
     struct validation_result_t
@@ -82,7 +80,7 @@ struct transaction_test_t : Test
 
     using sut_t = transaction_t<validator_t, committer_t>;
 
-    candidate_t candidate{.config = {.value = 11}, .gain = {.value = 22}, .mode = apply_mode_t::bypassed};
+    candidate_t candidate{.config = {.value = 11}, .gain = {.value = 22}};
     target_t target{.value = 33};
     sut_t sut{.validator = {&mock_validator}, .committer = {&mock_committer}};
 };

@@ -6,9 +6,6 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/pipeline/configuration/apply_mode.hpp>
-#include <cassert>
-#include <type_traits>
 
 namespace crv::pipeline::configuration {
 
@@ -20,27 +17,11 @@ struct committer_t
     {
         auto const& candidate = validated.candidate;
         target.commit_configuration([&](auto& config, auto& gain, auto& state, auto& mode) noexcept {
-            using mode_t = std::remove_cvref_t<decltype(mode)>;
-            auto const target_mode = map_mode<mode_t>(candidate.mode);
-
             config = candidate.config;
             gain = candidate.gain;
             state = {};
-            mode = target_mode;
+            mode = target_t::mode_t::active;
         });
-    }
-
-private:
-    template <typename mode_t> static constexpr auto map_mode(apply_mode_t mode) noexcept -> mode_t
-    {
-        switch (mode)
-        {
-            case apply_mode_t::bypassed: return mode_t::bypassed;
-            case apply_mode_t::active: return mode_t::active;
-        }
-
-        assert(false && "configuration apply mode out of range");
-        __builtin_unreachable();
     }
 };
 

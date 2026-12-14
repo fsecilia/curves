@@ -5,7 +5,6 @@
 
 #include "committer.hpp"
 #include <crv/test/test.hpp>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -41,6 +40,8 @@ struct committer_test_t : Test
 
     struct target_t
     {
+        using mode_t = committer_test_t::mode_t;
+
         config_t config{.value = 1};
         gain_t gain{.value = 2};
         state_t state{.value = 3};
@@ -57,7 +58,6 @@ struct committer_test_t : Test
     {
         config_t config{.value = 11};
         gain_t gain{.value = 22};
-        apply_mode_t mode = apply_mode_t::active;
     };
 
     struct validated_candidate_t
@@ -99,27 +99,20 @@ TEST_F(committer_test_t, preserves_synchronization)
 
 using live_mode_t = committer_test_t::mode_t;
 
-struct committer_mode_test_t : committer_test_t, WithParamInterface<std::tuple<live_mode_t, apply_mode_t, live_mode_t>>
+struct committer_mode_test_t : committer_test_t, WithParamInterface<live_mode_t>
 {};
 
-TEST_P(committer_mode_test_t, maps_apply_mode_independently_of_previous_live_mode)
+TEST_P(committer_mode_test_t, activates_independently_of_previous_live_mode)
 {
-    auto const [previous_mode, apply_mode, expected_mode] = GetParam();
-    target.mode = previous_mode;
-    candidate.mode = apply_mode;
+    target.mode = GetParam();
 
     commit();
 
-    EXPECT_EQ(target.mode, expected_mode);
+    EXPECT_EQ(target.mode, live_mode_t::active);
 }
 
-INSTANTIATE_TEST_SUITE_P(apply_mode_transitions, committer_mode_test_t,
-    Values(std::tuple{live_mode_t::unconfigured, apply_mode_t::bypassed, live_mode_t::bypassed},
-        std::tuple{live_mode_t::unconfigured, apply_mode_t::active, live_mode_t::active},
-        std::tuple{live_mode_t::bypassed, apply_mode_t::bypassed, live_mode_t::bypassed},
-        std::tuple{live_mode_t::bypassed, apply_mode_t::active, live_mode_t::active},
-        std::tuple{live_mode_t::active, apply_mode_t::bypassed, live_mode_t::bypassed},
-        std::tuple{live_mode_t::active, apply_mode_t::active, live_mode_t::active}));
+live_mode_t const initial_modes[] = {live_mode_t::unconfigured, live_mode_t::bypassed, live_mode_t::active};
+INSTANTIATE_TEST_SUITE_P(activation, committer_mode_test_t, ValuesIn(initial_modes));
 
 struct assignment_order_test_t : Test
 {
@@ -150,7 +143,6 @@ struct assignment_order_test_t : Test
             active,
         };
 
-        static mode_t const bypassed;
         static mode_t const active;
 
         trace_t* trace = nullptr;
@@ -171,6 +163,8 @@ struct assignment_order_test_t : Test
 
     struct target_t
     {
+        using mode_t = assignment_order_test_t::mode_t;
+
         trace_t trace{};
         tracked_t<1> config{&trace, 1};
         tracked_t<2> gain{&trace, 2};
@@ -187,7 +181,6 @@ struct assignment_order_test_t : Test
     {
         tracked_t<1> config{nullptr, 11};
         tracked_t<2> gain{nullptr, 22};
-        apply_mode_t mode = apply_mode_t::active;
     };
 
     struct validated_candidate_t
@@ -196,7 +189,6 @@ struct assignment_order_test_t : Test
     };
 };
 
-assignment_order_test_t::mode_t const assignment_order_test_t::mode_t::bypassed{mode_t::value_t::bypassed};
 assignment_order_test_t::mode_t const assignment_order_test_t::mode_t::active{mode_t::value_t::active};
 
 TEST_F(assignment_order_test_t, writes_mode_last)
