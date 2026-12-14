@@ -114,8 +114,14 @@ static int crv_control_copy_configuration(
     return 0;
 }
 
-static int crv_control_publish_configuration(
-    struct crv_control_t* control, u64 attachment_id, struct crv_control_prepared_configuration_t const* configuration)
+typedef void (*crv_control_pipeline_operation_t)(struct crv_pipeline_t* pipeline, void const* context);
+
+// invokes a non-sleeping operation on a live pipeline with input processing excluded
+//
+// The control mutex pins the attachment and its pipeline. The device mutex protects availability checks, and the
+// event lock excludes report processing. The operation must not retain the pipeline or reacquire these locks.
+static int crv_control_with_live_pipeline(
+    struct crv_control_t* control, u64 attachment_id, crv_control_pipeline_operation_t operation, void const* context)
 {
     struct crv_control_attachment_t* attachment;
     struct input_dev* device;
@@ -141,7 +147,7 @@ static int crv_control_publish_configuration(
     }
 
     spin_lock_irqsave(&device->event_lock, flags);
-    crv_control_prepared_configuration_commit(configuration, attachment->pipeline);
+    operation(attachment->pipeline, context);
     spin_unlock_irqrestore(&device->event_lock, flags);
 
 out_device:
@@ -149,6 +155,13 @@ out_device:
 out_control:
     mutex_unlock(&control->mutex);
     return error;
+}
+
+// adapts prepared configuration publication to the locked pipeline operation
+static void crv_control_commit_configuration(struct crv_pipeline_t* pipeline, void const* context)
+{
+    struct crv_control_prepared_configuration_t const* configuration = context;
+    crv_control_prepared_configuration_commit(configuration, pipeline);
 }
 
 static int crv_control_apply(struct crv_control_t* control, void __user* argument)
@@ -187,7 +200,8 @@ static int crv_control_apply(struct crv_control_t* control, void __user* argumen
         goto out_destroy;
     }
 
-    error = crv_control_publish_configuration(control, request.attachment_id, configuration);
+    error = crv_control_with_live_pipeline(
+        control, request.attachment_id, crv_control_commit_configuration, configuration);
 
 out_destroy:
     crv_control_prepared_configuration_destroy(configuration);
