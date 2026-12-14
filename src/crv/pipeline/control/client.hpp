@@ -53,6 +53,8 @@ enum class error_code_t : uint8_t
     attachment_unavailable,
     apply_rejected,
     apply_failed,
+    bypass_unsupported,
+    bypass_failed,
 };
 
 struct error_t
@@ -70,6 +72,7 @@ template <typename io_t> class client_t
 public:
     using devices_result_t = std::expected<std::vector<attachment_t>, error_t>;
     using apply_result_t = std::expected<void, error_t>;
+    using bypass_result_t = std::expected<void, error_t>;
     using open_result_t = std::expected<client_t, error_t>;
 
     explicit client_t(io_t io) noexcept : io_{std::move(io)} {}
@@ -132,6 +135,19 @@ public:
         auto const code = result.error() == ENODEV ? error_code_t::attachment_unavailable
             : result.error() == EINVAL             ? error_code_t::apply_rejected
                                                    : error_code_t::apply_failed;
+        return std::unexpected{error_t{.code = code, .native_error = result.error()}};
+    }
+
+    // bypasses an attachment without transmitting a runtime configuration
+    auto bypass(attachment_id_t attachment) const -> bypass_result_t
+    {
+        auto const request = crv_control_bypass_v1_t{.attachment_id = attachment.value};
+        auto const result = io_.bypass(request);
+        if (result) return {};
+
+        auto const code = result.error() == ENODEV ? error_code_t::attachment_unavailable
+            : result.error() == ENOTTY             ? error_code_t::bypass_unsupported
+                                                   : error_code_t::bypass_failed;
         return std::unexpected{error_t{.code = code, .native_error = result.error()}};
     }
 

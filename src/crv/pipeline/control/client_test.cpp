@@ -19,8 +19,10 @@ struct client_test_t : Test
 
     struct mock_io_t
     {
+        virtual ~mock_io_t() = default;
         MOCK_METHOD(io_result_t, get_device, (crv_control_device_v1_t&), (const));
         MOCK_METHOD(io_result_t, apply, (crv_control_apply_v1_t const&), (const));
+        MOCK_METHOD(io_result_t, bypass, (crv_control_bypass_v1_t const&), (const));
     };
     StrictMock<mock_io_t> mock_io;
     InSequence sequence;
@@ -31,6 +33,7 @@ struct client_test_t : Test
 
         auto get_device(crv_control_device_v1_t& request) const -> io_result_t { return mock->get_device(request); }
         auto apply(crv_control_apply_v1_t const& request) const -> io_result_t { return mock->apply(request); }
+        auto bypass(crv_control_bypass_v1_t const& request) const -> io_result_t { return mock->bypass(request); }
     };
 
     using sut_t = generic::client_t<io_delegate_t>;
@@ -320,6 +323,46 @@ TEST_F(client_test_t, apply_preserves_other_ioctl_failure)
 
     EXPECT_EQ(result.error(), (error_t{.code = error_code_t::apply_failed, .native_error = EIO}));
 }
+
+TEST_F(client_test_t, bypass_sends_exact_attachment_id_and_preserves_success)
+{
+    auto const attachment = attachment_id_t{0x20000000000001};
+    EXPECT_CALL(mock_io, bypass(Field(&crv_control_bypass_v1_t::attachment_id, attachment.value)))
+        .WillOnce(Return(io_result_t{}));
+
+    EXPECT_EQ(sut.bypass(attachment), sut_t::bypass_result_t{});
+}
+
+struct bypass_error_case_t
+{
+    int_t native_error;
+    error_code_t expected_code;
+};
+
+bypass_error_case_t const bypass_error_cases[] = {
+    {ENODEV, error_code_t::attachment_unavailable},
+    {ENOTTY, error_code_t::bypass_unsupported},
+    {EFAULT, error_code_t::bypass_failed},
+    {EINVAL, error_code_t::bypass_failed},
+    {EIO, error_code_t::bypass_failed},
+};
+
+struct client_bypass_error_test_t : client_test_t, WithParamInterface<bypass_error_case_t>
+{};
+
+TEST_P(client_bypass_error_test_t, bypass_reports_failure_without_apply_fallback)
+{
+    auto const& test_case = GetParam();
+    EXPECT_CALL(mock_io, bypass).WillOnce(Return(std::unexpected{test_case.native_error}));
+
+    auto const result = sut.bypass(attachment_id_t{7});
+
+    EXPECT_EQ(result,
+        (sut_t::bypass_result_t{
+            std::unexpected{error_t{.code = test_case.expected_code, .native_error = test_case.native_error}}}));
+}
+
+INSTANTIATE_TEST_SUITE_P(errors, client_bypass_error_test_t, ValuesIn(bypass_error_cases));
 
 } // namespace
 } // namespace crv::pipeline::control

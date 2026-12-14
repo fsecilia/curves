@@ -35,6 +35,7 @@ struct session_open_test_t : Test
     {
         using devices_result_t = std::expected<std::vector<attachment_t>, error_t>;
         using apply_result_t = std::expected<void, error_t>;
+        using bypass_result_t = std::expected<void, error_t>;
         using open_result_t = std::expected<successful_open_client_t, error_t>;
 
         [[nodiscard]] static auto open() -> open_result_t { return successful_open_client_t{}; }
@@ -50,6 +51,7 @@ struct session_open_test_t : Test
     {
         using devices_result_t = std::expected<std::vector<attachment_t>, error_t>;
         using apply_result_t = std::expected<void, error_t>;
+        using bypass_result_t = std::expected<void, error_t>;
         using open_result_t = std::expected<failing_open_client_t, error_t>;
 
         static constexpr auto open_error = error_t{.code = error_code_t::endpoint_open_failed, .native_error = EACCES};
@@ -74,11 +76,14 @@ struct session_test_t : Test
     using compiler_result_t = std::expected<configuration::runtime_t, compiler_error_t>;
     using devices_result_t = std::expected<std::vector<attachment_t>, error_t>;
     using apply_result_t = std::expected<void, error_t>;
+    using bypass_result_t = std::expected<void, error_t>;
 
     struct mock_compiler_t
     {
+        virtual ~mock_compiler_t() = default;
         MOCK_METHOD(compiler_result_t, call, (model::device_t const&, model::profile_t const&), (const));
     };
+    StrictMock<mock_compiler_t> mock_compiler;
 
     struct compiler_t
     {
@@ -94,15 +99,19 @@ struct session_test_t : Test
 
     struct mock_client_t
     {
+        virtual ~mock_client_t() = default;
         MOCK_METHOD(devices_result_t, devices, (), (const));
         MOCK_METHOD(apply_result_t, apply,
             (attachment_id_t, configuration::runtime_t const&, configuration::apply_mode_t), (const));
+        MOCK_METHOD(bypass_result_t, bypass, (attachment_id_t), (const));
     };
+    StrictMock<mock_client_t> mock_client;
 
     struct client_t
     {
         using devices_result_t = session_test_t::devices_result_t;
         using apply_result_t = session_test_t::apply_result_t;
+        using bypass_result_t = session_test_t::bypass_result_t;
         using open_result_t = std::expected<client_t, error_t>;
         mock_client_t* mock;
 
@@ -112,12 +121,11 @@ struct session_test_t : Test
         {
             return mock->apply(attachment, runtime, mode);
         }
+        auto bypass(attachment_id_t attachment) const -> bypass_result_t { return mock->bypass(attachment); }
     };
 
     using sut_t = generic::session_t<compiler_t, client_t>;
 
-    StrictMock<mock_compiler_t> mock_compiler;
-    StrictMock<mock_client_t> mock_client;
     model::device_t device;
     model::profile_t profile;
     configuration::runtime_t runtime;
@@ -199,6 +207,23 @@ TEST_F(session_test_t, control_apply_failure_is_preserved)
     auto const result = sut.apply(device, profile, attachment_id_t{19}, configuration::apply_mode_t::active);
 
     EXPECT_EQ(result.error(), (sut_t::apply_error_t{expected}));
+}
+
+TEST_F(session_test_t, bypass_forwards_attachment_without_compiling)
+{
+    auto const attachment = attachment_id_t{19};
+    EXPECT_CALL(mock_client, bypass(attachment)).WillOnce(Return(bypass_result_t{}));
+
+    EXPECT_EQ(sut.bypass(attachment), bypass_result_t{});
+}
+
+TEST_F(session_test_t, bypass_preserves_control_failure_without_compiling)
+{
+    auto const expected
+        = bypass_result_t{std::unexpected{error_t{.code = error_code_t::bypass_unsupported, .native_error = ENOTTY}}};
+    EXPECT_CALL(mock_client, bypass(attachment_id_t{19})).WillOnce(Return(expected));
+
+    EXPECT_EQ(sut.bypass(attachment_id_t{19}), expected);
 }
 
 TEST_F(session_open_test_t, constructs_session_after_client_open_succeeds)

@@ -24,6 +24,7 @@ public:
 
     auto get_device(crv_control_device_v1_t& request) const -> result_t;
     auto apply(crv_control_apply_v1_t const& request) const -> result_t;
+    auto bypass(crv_control_bypass_v1_t const& request) const -> result_t;
 
 private:
     explicit linux_io_t(unique_fd_t fd) noexcept : fd_{std::move(fd)} {}

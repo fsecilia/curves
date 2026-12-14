@@ -236,6 +236,13 @@ auto session_view_t::control_error_message(pipeline::control::error_t const& err
         case error_t::apply_failed:
             message = QString::fromStdString(CRV_TR("Could not apply the runtime configuration."));
             break;
+        case error_t::bypass_unsupported:
+            message = QString::fromStdString(
+                CRV_TR("The Curves driver does not support independent bypass. Update the driver."));
+            break;
+        case error_t::bypass_failed:
+            message = QString::fromStdString(CRV_TR("Could not disable acceleration for the selected device."));
+            break;
     }
 
     if (error.native_error != 0)
@@ -264,7 +271,7 @@ auto session_view_t::selected_attachment_index() const noexcept -> int
     return static_cast<int>(model_.selected_attachment_index());
 }
 
-auto session_view_t::can_apply() const noexcept -> bool
+auto session_view_t::has_selected_attachment() const noexcept -> bool
 {
     return model_.has_selected_attachment();
 }
@@ -313,11 +320,23 @@ auto session_view_t::apply_active(model::device_t const& device, model::profile_
     return apply(device, profile, pipeline::configuration::apply_mode_t::active);
 }
 
-auto session_view_t::disable(model::device_t const& device, model::profile_t const& profile) -> bool
+auto session_view_t::disable() -> bool
 {
-    auto const result = apply(device, profile, pipeline::configuration::apply_mode_t::bypassed);
-    if (result) set_status(QString::fromStdString(CRV_TR("Acceleration disabled for the selected device.")), false);
-    return result;
+    if (!model_.has_selected_attachment())
+    {
+        set_status(QString::fromStdString(CRV_TR("Select a live device before disabling acceleration.")), true);
+        return false;
+    }
+
+    auto const result = model_.bypass();
+    if (!result)
+    {
+        present_control_error(result.error());
+        return false;
+    }
+
+    set_status(QString::fromStdString(CRV_TR("Acceleration disabled for the selected device.")), false);
+    return true;
 }
 
 auto session_view_t::apply(
@@ -344,26 +363,28 @@ auto session_view_t::present_apply_error(session_model_t::apply_result_t::error_
 {
     std::visit(overloaded_t{
                    [&](compiler_error_t const& detail) { set_status(compiler_error_message(detail), true); },
-                   [&](pipeline::control::error_t const& detail) {
-                       auto message = control_error_message(detail);
-                       if (detail.code == pipeline::control::error_code_t::attachment_unavailable)
-                       {
-                           auto const previous_selection = model_.selected_attachment_index();
-                           model_.clear_selected_attachment();
-                           if (previous_selection != model_.selected_attachment_index())
-                               emit selectedAttachmentChanged();
-
-                           if (auto const refresh_error = refresh_model())
-                           {
-                               message += QString::fromStdString(
-                                   CRV_TR("\n\nRefreshing the live device list also failed:\n"));
-                               message += control_error_message(*refresh_error);
-                           }
-                       }
-                       set_status(std::move(message), true);
-                   },
+                   [&](pipeline::control::error_t const& detail) { present_control_error(detail); },
                },
         error);
+}
+
+// presents a control failure and invalidates a vanished attachment selection
+auto session_view_t::present_control_error(pipeline::control::error_t const& error) -> void
+{
+    auto message = control_error_message(error);
+    if (error.code == pipeline::control::error_code_t::attachment_unavailable)
+    {
+        auto const previous_selection = model_.selected_attachment_index();
+        model_.clear_selected_attachment();
+        if (previous_selection != model_.selected_attachment_index()) emit selectedAttachmentChanged();
+
+        if (auto const refresh_error = refresh_model())
+        {
+            message += QString::fromStdString(CRV_TR("\n\nRefreshing the live device list also failed:\n"));
+            message += control_error_message(*refresh_error);
+        }
+    }
+    set_status(std::move(message), true);
 }
 
 auto session_view_t::report_saved() -> void

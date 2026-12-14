@@ -41,4 +41,10 @@ auto linux_io_t::apply(crv_control_apply_v1_t const& request) const -> result_t
     return ioctl_result_t{}(::ioctl(*fd_, CRV_CONTROL_IOCTL_APPLY_V1, &request));
 }
 
+auto linux_io_t::bypass(crv_control_bypass_v1_t const& request) const -> result_t
+{
+    if (::ioctl(*fd_, CRV_CONTROL_IOCTL_BYPASS_V1, &request) == -1) return std::unexpected{int_t{errno}};
+    return {};
+}
+
 } // namespace crv::pipeline::control

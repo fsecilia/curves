@@ -172,7 +172,9 @@ if (BUILD_TESTING)
         command/stack_adapter_test.cpp
         i18n_test.cpp
         property_model_test.cpp
+        session_model_integration_test.cpp
         session_model_test.cpp
+        session_view_test.cpp
         widgets/graph/grid_renderer_test.cpp
         widgets/graph_test.cpp
     )

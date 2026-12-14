@@ -28,6 +28,7 @@ public:
     using devices_result_t = typename session_t::devices_result_t;
     using refresh_result_t = std::expected<void, typename devices_result_t::error_type>;
     using apply_result_t = typename session_t::apply_result_t;
+    using bypass_result_t = typename session_t::bypass_result_t;
 
     explicit session_model_t(session_t session) noexcept : session_{std::move(session)} {}
 
@@ -85,6 +86,14 @@ public:
         auto const attachment = selected_attachment_id();
         assert(attachment.has_value());
         return session_.apply(device, profile, *attachment, mode);
+    }
+
+    // bypasses the selected live attachment; requires a selection
+    auto bypass() const -> bypass_result_t
+    {
+        auto const attachment = selected_attachment_id();
+        assert(attachment.has_value());
+        return session_.bypass(*attachment);
     }
 
 private:

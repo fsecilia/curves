@@ -29,7 +29,6 @@ ColumnLayout {
 
                     ComboBox {
                         Layout.minimumWidth: 18*em
-                        enabled: root.editingEnabled
                         model: sessionView.attachmentLabels
                         currentIndex: sessionView.selectedAttachmentIndex
                         onActivated: (index) => sessionView.selectAttachment(index)
@@ -54,7 +53,6 @@ ColumnLayout {
 
                 Button {
                     text: qsTr("Refresh")
-                    enabled: root.editingEnabled
                     onClicked: sessionView.refresh()
                 }
             }
@@ -79,12 +77,13 @@ ColumnLayout {
         }
 
         RowLayout {
-            enabled: root.editingEnabled && sessionView.canApply
+            enabled: sessionView.hasSelectedAttachment
             Layout.alignment: Qt.AlignBottom
             Layout.bottomMargin: 9
 
             Button {
                 text: qsTr("Apply")
+                enabled: root.editingEnabled
                 onClicked: app.apply()
             }
 

@@ -25,7 +25,7 @@ class qt_ui_api session_view_t : public QObject
     Q_OBJECT
     Q_PROPERTY(QStringList attachmentLabels READ attachment_labels NOTIFY attachmentsChanged)
     Q_PROPERTY(int selectedAttachmentIndex READ selected_attachment_index NOTIFY selectedAttachmentChanged)
-    Q_PROPERTY(bool canApply READ can_apply NOTIFY selectedAttachmentChanged)
+    Q_PROPERTY(bool hasSelectedAttachment READ has_selected_attachment NOTIFY selectedAttachmentChanged)
     Q_PROPERTY(QString statusText READ status_text NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ status_is_error NOTIFY statusChanged)
 
@@ -37,7 +37,7 @@ public:
 
     auto attachment_labels() const -> QStringList;
     auto selected_attachment_index() const noexcept -> int;
-    auto can_apply() const noexcept -> bool;
+    auto has_selected_attachment() const noexcept -> bool;
     auto status_text() const -> QString const& { return status_text_; }
     auto status_is_error() const noexcept -> bool { return status_is_error_; }
 
@@ -45,7 +45,7 @@ public:
     Q_INVOKABLE void selectAttachment(int index);
 
     auto apply_active(model::device_t const& device, model::profile_t const& profile) -> bool;
-    auto disable(model::device_t const& device, model::profile_t const& profile) -> bool;
+    auto disable() -> bool;
     auto report_saved() -> void;
     auto report_save_failure(QString const& detail) -> void;
 
@@ -61,6 +61,7 @@ private:
         pipeline::configuration::apply_mode_t mode) -> bool;
     auto refresh_model() -> std::optional<pipeline::control::error_t>;
     auto present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void;
+    auto present_control_error(pipeline::control::error_t const& error) -> void;
     auto set_status(QString text, bool is_error) -> void;
 
     session_model_t model_;

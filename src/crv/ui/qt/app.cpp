@@ -233,7 +233,7 @@ auto app_t::apply() -> void
 
 auto app_t::disable() -> void
 {
-    session_view_->disable(model_root_.device, model_root_.profile);
+    session_view_->disable();
 }
 
 auto app_t::set_active_curve(int index) -> void

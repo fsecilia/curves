@@ -28,6 +28,7 @@ public:
     using devices_result_t = typename client_t::devices_result_t;
     using apply_error_t = std::variant<compiler_error_t, control_error_t>;
     using apply_result_t = std::expected<void, apply_error_t>;
+    using bypass_result_t = typename client_t::bypass_result_t;
     using open_result_t = std::expected<session_t, typename client_t::open_result_t::error_type>;
 
     session_t(compiler_t compiler, client_t client) noexcept
@@ -61,6 +62,9 @@ public:
 
         return {};
     }
+
+    // bypasses the live attachment independently of authored configuration
+    auto bypass(attachment_id_t attachment) const -> bypass_result_t { return client_.bypass(attachment); }
 
 private:
     [[no_unique_address]] compiler_t compiler_;
