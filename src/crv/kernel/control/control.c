@@ -16,6 +16,8 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 
+_Static_assert(sizeof(struct crv_control_bypass_v1_t) == 8, "bypass request size mismatch");
+
 static struct crv_control_attachment_t* crv_control_find_attachment(struct crv_control_t* control, u64 id)
 {
     struct crv_control_attachment_t* attachment;
@@ -210,6 +212,23 @@ out_free:
     return error;
 }
 
+// adapts bypass to the locked pipeline operation
+static void crv_control_bypass_pipeline(struct crv_pipeline_t* pipeline, void const* context)
+{
+    (void)context;
+    crv_pipeline_bypass(pipeline);
+}
+
+// bypasses a live attachment without preparing or replacing its configuration
+static int crv_control_bypass(struct crv_control_t* control, void __user* argument)
+{
+    struct crv_control_bypass_v1_t request;
+
+    if (copy_from_user(&request, argument, sizeof(request))) return -EFAULT;
+
+    return crv_control_with_live_pipeline(control, request.attachment_id, crv_control_bypass_pipeline, NULL);
+}
+
 static long crv_control_ioctl(struct file* file, unsigned int command, unsigned long argument)
 {
     struct miscdevice* misc = file->private_data;
@@ -220,6 +239,7 @@ static long crv_control_ioctl(struct file* file, unsigned int command, unsigned 
     {
         case CRV_CONTROL_IOCTL_GET_DEVICE_V1: return crv_control_get_device(control, user_argument);
         case CRV_CONTROL_IOCTL_APPLY_V1: return crv_control_apply(control, user_argument);
+        case CRV_CONTROL_IOCTL_BYPASS_V1: return crv_control_bypass(control, user_argument);
         default: return -ENOTTY;
     }
 }

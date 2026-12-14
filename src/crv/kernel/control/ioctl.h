@@ -14,3 +14,4 @@
 
 #define CRV_CONTROL_IOCTL_GET_DEVICE_V1 _IOWR(CRV_CONTROL_IOCTL_TYPE, 0x00, struct crv_control_device_v1_t)
 #define CRV_CONTROL_IOCTL_APPLY_V1 _IOW(CRV_CONTROL_IOCTL_TYPE, 0x01, struct crv_control_apply_v1_t)
+#define CRV_CONTROL_IOCTL_BYPASS_V1 _IOW(CRV_CONTROL_IOCTL_TYPE, 0x02, struct crv_control_bypass_v1_t)

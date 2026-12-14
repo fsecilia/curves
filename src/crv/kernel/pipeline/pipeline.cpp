@@ -50,6 +50,11 @@ extern "C" auto crv_pipeline_destroy(crv_pipeline_t* pipeline) -> void
     cpp_pipeline(pipeline)->~pipeline_t();
 }
 
+extern "C" auto crv_pipeline_bypass(crv_pipeline_t* pipeline) -> void
+{
+    cpp_pipeline(pipeline)->bypass();
+}
+
 extern "C" auto crv_pipeline_process(crv_pipeline_t* pipeline, void* values, crv_u32_t count, crv_u32_t max_vals,
     crv_u32_t num_vals, crv_u64_t timestamp) -> crv_pipeline_result_t
 {

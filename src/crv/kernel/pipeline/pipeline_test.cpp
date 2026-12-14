@@ -6,8 +6,8 @@
 #include "pipeline.h"
 #include <crv/kernel/input/abi.h>
 #include <crv/pipeline.hpp>
+#include <crv/test/test.hpp>
 #include <cstddef>
-#include <gtest/gtest.h>
 #include <tuple>
 #include <vector>
 
@@ -69,6 +69,44 @@ TEST(kernel_pipeline_test, exposes_split_report_bypass_status_through_c_bridge)
     EXPECT_EQ(2U, result.count);
 
     crv_pipeline_destroy(pipeline);
+}
+
+struct bypass_case_t
+{
+    pipeline_t::mode_t initial_mode;
+    pipeline_t::mode_t expected_mode;
+};
+
+struct kernel_pipeline_bypass_test_t : TestWithParam<bypass_case_t>
+{
+    using mode_t = pipeline_t::mode_t;
+    using config_t = pipeline_t::config_t;
+    using gain_t = pipeline_t::gain_t;
+    using state_t = pipeline_t::state_t;
+
+    std::vector<std::byte> storage = std::vector<std::byte>(crv_pipeline_storage_size());
+    crv_pipeline_t* pipeline = crv_pipeline_construct(storage.data());
+    pipeline_t& sut = *reinterpret_cast<pipeline_t*>(pipeline);
+
+    ~kernel_pipeline_bypass_test_t() override { crv_pipeline_destroy(pipeline); }
+};
+
+bypass_case_t const bypass_cases[] = {
+    {pipeline_t::mode_t::unconfigured, pipeline_t::mode_t::unconfigured},
+    {pipeline_t::mode_t::bypassed, pipeline_t::mode_t::bypassed},
+    {pipeline_t::mode_t::active, pipeline_t::mode_t::bypassed},
+};
+INSTANTIATE_TEST_SUITE_P(modes, kernel_pipeline_bypass_test_t, ValuesIn(bypass_cases));
+
+TEST_P(kernel_pipeline_bypass_test_t, forwards_bypass_to_the_pipeline_in_c_owned_storage)
+{
+    // seed only the mode to exercise the bridge, without evaluating an unvalidated runtime
+    sut.commit_configuration(
+        [&](config_t&, gain_t&, state_t&, mode_t& mode) noexcept { mode = GetParam().initial_mode; });
+
+    crv_pipeline_bypass(pipeline);
+
+    EXPECT_EQ(sut.mode(), GetParam().expected_mode);
 }
 
 } // namespace

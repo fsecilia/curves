@@ -67,6 +67,11 @@ struct crv_control_apply_v1_t
     crv_u64_t reserved;
 };
 
+struct crv_control_bypass_v1_t
+{
+    crv_u64_t attachment_id;
+};
+
 #ifdef __cplusplus
 } // extern "C" {
 #endif
