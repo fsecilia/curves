@@ -344,6 +344,76 @@ TEST_F(pipeline_integration_test_t, apply_active_during_split_recovery_preserves
     EXPECT_EQ(pipeline(next.data(), 2, next.size(), 2, 3'000'000).status, pipeline::pipeline_result_t::applied);
 }
 
+TEST_F(pipeline_integration_test_t, bypass_active_stops_processing_until_next_apply)
+{
+    auto report
+        = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
+    auto const original = report;
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 1'000'000).status, pipeline::pipeline_result_t::warmup);
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 2'000'000).status, pipeline::pipeline_result_t::applied);
+    report = original;
+
+    sut.bypass();
+    auto const inactive = sut(report.data(), 2, report.size(), 2, 3'000'000);
+    EXPECT_EQ(inactive.status, pipeline::pipeline_result_t::inactive);
+    EXPECT_EQ(inactive.count, 2u);
+    EXPECT_FALSE(timer_initialized(sut));
+    EXPECT_TRUE(sut.synchronized());
+    expect_unchanged(report, original);
+
+    apply(sut, pipeline::configuration::apply_mode_t::active, constant_gain_t{});
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 4'000'000).status, pipeline::pipeline_result_t::warmup);
+    expect_unchanged(report, original);
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 5'000'000).status, pipeline::pipeline_result_t::applied);
+    EXPECT_EQ(load(report, 0), rel(input_value_t::code_rel_t::y, 12));
+}
+
+TEST_F(pipeline_integration_test_t, bypass_then_apply_during_split_preserves_framing_epoch)
+{
+    auto report
+        = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
+    auto const original = report;
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 1'000'000).status, pipeline::pipeline_result_t::warmup);
+    ASSERT_EQ(sut(report.data(), 2, report.size(), report.size() - 1, 2'000'000).status,
+        pipeline::pipeline_result_t::split_report_bypassed);
+
+    sut.bypass();
+    EXPECT_FALSE(sut.synchronized());
+    EXPECT_FALSE(timer_initialized(sut));
+    sut.bypass();
+    EXPECT_FALSE(sut.synchronized());
+    apply(sut, pipeline::configuration::apply_mode_t::active, constant_gain_t{});
+    EXPECT_FALSE(sut.synchronized());
+
+    auto const recovery = sut(report.data(), 2, report.size(), 2, 3'000'000);
+    EXPECT_EQ(recovery.status, pipeline::pipeline_result_t::split_report_bypassed);
+    EXPECT_EQ(recovery.count, 2u);
+    expect_unchanged(report, original);
+    EXPECT_TRUE(sut.synchronized());
+    ASSERT_EQ(sut(report.data(), 2, report.size(), 2, 4'000'000).status, pipeline::pipeline_result_t::applied);
+    EXPECT_EQ(load(report, 0), rel(input_value_t::code_rel_t::y, 12));
+}
+
+TEST_F(pipeline_integration_test_t, bypass_unconfigured_during_split_preserves_framing_epoch)
+{
+    auto unconfigured = sut_t{};
+    auto report
+        = std::array{abi(rel(input_value_t::code_rel_t::x, 3)), abi(syn()), crv_input_value_t{}, crv_input_value_t{}};
+    auto const original = report;
+    ASSERT_EQ(unconfigured(report.data(), 2, report.size(), report.size() - 1, 1'000'000).status,
+        pipeline::pipeline_result_t::split_report_bypassed);
+
+    unconfigured.bypass();
+    EXPECT_EQ(unconfigured.mode(), sut_t::mode_t::unconfigured);
+    EXPECT_FALSE(unconfigured.synchronized());
+    EXPECT_FALSE(timer_initialized(unconfigured));
+    EXPECT_EQ(unconfigured(report.data(), 2, report.size(), 2, 2'000'000).status,
+        pipeline::pipeline_result_t::split_report_bypassed);
+    EXPECT_TRUE(unconfigured.synchronized());
+    EXPECT_FALSE(timer_initialized(unconfigured));
+    expect_unchanged(report, original);
+}
+
 TEST_F(pipeline_integration_test_t, real_components_compose_through_missing_axis_insertion)
 {
     auto warmup_storage

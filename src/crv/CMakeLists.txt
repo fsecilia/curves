@@ -317,6 +317,7 @@ set(regression_test_files
     pipeline/residual_accumulator_test.cpp
     pipeline/validator_test.cpp
     pipeline/velocity_test.cpp
+    pipeline_test.cpp
     prefetcher_test.cpp
     priority_queue_test.cpp
     quadrature/antiderivative_cache_test.cpp

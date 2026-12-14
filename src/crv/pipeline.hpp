@@ -74,6 +74,7 @@ public:
     };
 
     using config_t = orchestrator_t::config_t;
+    using state_t = orchestrator_t::state_t;
     using duration_t = orchestrator_t::duration_t;
     using timestamp_t = orchestrator_t::timestamp_t;
     using velocity_scale_t = orchestrator_t::velocity_scale_t;
@@ -96,8 +97,6 @@ public:
     }
 
 private:
-    using state_t = orchestrator_t::state_t;
-
     struct alignas(64) control_t
     {
         config_t config{};
@@ -141,6 +140,15 @@ public:
     {
         std::forward<operation_t>(operation)(
             storage_.control.config, storage_.gain, storage_.state, storage_.control.mode);
+    }
+
+    // stops acceleration without replacing the installed runtime or disturbing report framing
+    constexpr auto bypass() noexcept -> void
+    {
+        if (storage_.control.mode != mode_t::active) return;
+
+        storage_.state = {};
+        storage_.control.mode = mode_t::bypassed;
     }
 
     struct result_t
@@ -216,7 +224,7 @@ private:
     auto reset_numerical_state(timestamp_t timestamp) noexcept -> void
     {
         storage_.state = {};
-        (void)storage_.state.timer(timestamp);
+        static_cast<void>(storage_.state.timer(timestamp));
     }
 
     storage_t storage_{};
