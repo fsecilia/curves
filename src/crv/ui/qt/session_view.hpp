@@ -8,6 +8,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
+#include <crv/pipeline/configuration/compiler.hpp>
 #include <crv/pipeline/control/client.hpp>
 #include <crv/ui/qt/lib.hpp>
 #include <crv/ui/qt/session_model.hpp>
@@ -19,6 +20,9 @@
 #include <optional>
 
 namespace crv::qt {
+
+// formats configuration compilation failures for the session status display
+qt_ui_api auto compiler_error_message(pipeline::configuration::compiler_t::error_t const& error) -> QString;
 
 class qt_ui_api session_view_t : public QObject
 {

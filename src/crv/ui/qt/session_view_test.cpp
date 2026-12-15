@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <format>
 #include <system_error>
+#include <variant>
 
 namespace crv::qt {
 namespace {
@@ -46,6 +47,39 @@ TEST_P(session_view_bypass_message_test_t, reports_specific_failure_and_native_e
 }
 
 INSTANTIATE_TEST_SUITE_P(errors, session_view_bypass_message_test_t, ValuesIn(bypass_message_cases));
+
+struct critical_point_message_case_t
+{
+    pipeline::configuration::construction::critical_point_error_reason_t reason;
+    char const* message;
+};
+
+using critical_point_reason_t = pipeline::configuration::construction::critical_point_error_reason_t;
+critical_point_message_case_t const critical_point_message_cases[] = {
+    {critical_point_reason_t::nan, "Critical point at index 3 is NaN."},
+    {critical_point_reason_t::positive_infinity, "Critical point at index 3 is positive infinity."},
+    {critical_point_reason_t::negative_infinity, "Critical point at index 3 is negative infinity."},
+};
+
+struct session_view_critical_point_message_test_t : TestWithParam<critical_point_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using critical_point_error_t = pipeline::configuration::construction::critical_point_error_t;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_critical_point_message_test_t, reports_reason_and_original_index)
+{
+    auto const& test_case = GetParam();
+    auto const error = compiler_error_t{gain_error_t{.detail = critical_point_error_t{test_case.reason, 3}}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(test_case.message));
+}
+
+INSTANTIATE_TEST_SUITE_P(errors, session_view_critical_point_message_test_t, ValuesIn(critical_point_message_cases));
 
 } // namespace
 } // namespace crv::qt

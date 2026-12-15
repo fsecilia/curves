@@ -11,6 +11,7 @@
 #include <crv/pipeline/validator.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <cassert>
+#include <exception>
 #include <format>
 #include <system_error>
 #include <utility>
@@ -120,6 +121,21 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                     CRV_TR("Could not refine the sensitivity curve accurately enough (error {}, limit {}).",
                         detail.achieved_error, detail.max_error));
             },
+            [](pipeline::configuration::construction::critical_point_error_t const& detail) {
+                using reason_t = pipeline::configuration::construction::critical_point_error_reason_t;
+                switch (detail.reason)
+                {
+                    case reason_t::nan:
+                        return QString::fromStdString(CRV_TR("Critical point at index {} is NaN.", detail.index));
+                    case reason_t::positive_infinity:
+                        return QString::fromStdString(
+                            CRV_TR("Critical point at index {} is positive infinity.", detail.index));
+                    case reason_t::negative_infinity:
+                        return QString::fromStdString(
+                            CRV_TR("Critical point at index {} is negative infinity.", detail.index));
+                }
+                std::terminate();
+            },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)
@@ -190,7 +206,9 @@ static auto runtime_error_message(runtime_error_t const& result) -> QString
     return QString::fromStdString(CRV_TR("Runtime configuration validation failed."));
 }
 
-static auto compiler_error_message(compiler_error_t const& error) -> QString
+} // namespace
+
+auto compiler_error_message(compiler_error_t const& error) -> QString
 {
     return std::visit(overloaded_t{
                           [](authored_error_t const& detail) { return authored_error_message(detail); },
@@ -199,8 +217,6 @@ static auto compiler_error_message(compiler_error_t const& error) -> QString
                       },
         error);
 }
-
-} // namespace
 
 session_view_t::session_view_t(session_model_t model) noexcept : model_{std::move(model)}
 {}

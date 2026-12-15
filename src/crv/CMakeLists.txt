@@ -301,6 +301,7 @@ set(regression_test_files
     pipeline/configuration/construction/authored_validator_test.cpp
     pipeline/configuration/construction/compiler_test.cpp
     pipeline/configuration/construction/config_builder_test.cpp
+    pipeline/configuration/construction/gain_compiler_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_test.cpp
     pipeline/configuration/construction/output_transform_builder_test.cpp
     pipeline/configuration/transaction_test.cpp
