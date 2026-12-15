@@ -5,6 +5,7 @@
 
 #include "bisector.hpp"
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -355,6 +356,57 @@ constexpr auto refinement = sut(integral, parent);
 static_assert(refinement.refined_integral == 81.0f);
 
 } // namespace float32_test
+
+struct quadrature_bisector_exception_test_t : Test
+{
+    using scalar_t = float_t;
+
+    struct estimate_t
+    {
+        scalar_t sum;
+        scalar_t error;
+    };
+
+    struct mock_integral_t
+    {
+        virtual ~mock_integral_t() = default;
+        MOCK_METHOD(estimate_t, estimate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+    };
+    StrictMock<mock_integral_t> mock_integral;
+
+    struct integral_t
+    {
+        using estimate_t = quadrature_bisector_exception_test_t::estimate_t;
+        mock_integral_t* mock;
+
+        auto estimate(scalar_t left, scalar_t right) const -> estimate_t { return mock->estimate(left, right); }
+        auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+    };
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{83};
+    segment_t<scalar_t> const parent{.left = 0.0, .right = 6.0, .coarse_integral = 18.0, .tolerance = 0.5, .depth = 0};
+    bisector_t sut;
+    integral_t integral{&mock_integral};
+};
+
+TEST_F(quadrature_bisector_exception_test_t, left_estimate_exception_stops_before_right)
+{
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_bisector_exception_test_t, right_estimate_exception_after_left)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
 
 } // namespace
 } // namespace crv::quadrature::construction

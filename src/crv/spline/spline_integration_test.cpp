@@ -678,6 +678,81 @@ TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_child_r
     expect_exception_and_reuse(target, {}, failure);
 }
 
+// Uses the production quadrature factory and retained target, rather than substituting its mean or derivative.
+struct spline_generator_quadrature_exception_integration_test_t : spline_generator_reuse_integration_test_t
+{
+    struct exception_t
+    {
+        scalar_t coordinate;
+        auto operator==(exception_t const&) const noexcept -> bool = default;
+    };
+
+    std::optional<scalar_t> failing_coordinate;
+
+    struct integrand_t
+    {
+        std::optional<scalar_t> const* failing_coordinate;
+        scalar_t value;
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            if (*failing_coordinate == x) throw exception_t{x};
+            return value;
+        }
+    };
+
+    using factory_t = quadrature::antiderivative_factory_t<scalar_t>;
+    sensitivity_curve_target_builder_t<factory_t> build_target{
+        .build_antiderivative = factory_t{},
+        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+        .depth_limit = policy_t::sensitivity_depth_limit,
+    };
+    policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    static constexpr auto knot = scalar_t{8};
+    static constexpr auto midpoint = (knot + scalar_t{policy_t::domain_end}) / 2;
+    static constexpr auto residual_center = (knot + midpoint) / 2;
+    critical_points_t const points{x_t{8}};
+
+    auto expect_exception_and_reuse(scalar_t coordinate) -> void
+    {
+        ASSERT_TRUE(generator(spline, initial_target, initial_points));
+        auto const original = spline;
+
+        auto const result
+            = build_target(integrand_t{&failing_coordinate, 5.0}, scalar_t{policy_t::domain_end}, std::array{knot});
+        ASSERT_FALSE(result.refinement_limited);
+        ASSERT_EQ(result.target.antiderivative.segment_count(), 2);
+        failing_coordinate = coordinate;
+
+        EXPECT_THAT([&] { static_cast<void>(generator(spline, result.target, points)); },
+            Throws<exception_t>(Eq(exception_t{coordinate})));
+        expect_preserved(original);
+
+        failing_coordinate.reset();
+        ASSERT_TRUE(generator(spline, result.target, points));
+        // Quadrature rounding can require more than one spline segment per critical-point interval.
+        // Check the required knot, validity, and analytic gain instead of exact segment count or coefficients.
+        EXPECT_TRUE(validate_encoded_spline(spline));
+        auto const& locator = spline.segment_locator;
+        EXPECT_EQ(locator.x_max(), policy_t::domain_end_fixed);
+        EXPECT_EQ(locator.locate(points.front()).origin, points.front());
+        expect_gain_matches_target(spline, target_t{5}, policy_t::spline_gain_tolerance);
+    }
+};
+
+TEST_F(spline_generator_quadrature_exception_integration_test_t, residual_mean_exception_preserves_destination)
+{
+    // The second interval's midpoint transfer requires the residual mean on [knot, midpoint].
+    // Its first quadrature sample is residual_center, beyond all samples of the first interval.
+    expect_exception_and_reuse(residual_center);
+}
+
+TEST_F(spline_generator_quadrature_exception_integration_test_t, derivative_exception_preserves_destination)
+{
+    // The residual rule does not sample its right endpoint. The subsequent derivative calls the integrand there.
+    expect_exception_and_reuse(midpoint);
+}
+
 struct required_quantization_refinement_test_t : Test
 {
     using policy_t = base_policy_t;

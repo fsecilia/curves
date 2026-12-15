@@ -32,25 +32,25 @@ public:
     {}
 
     /// integrates over [left, right], returns sum and error
-    constexpr auto estimate(scalar_t left, scalar_t right) const noexcept -> estimate_t
+    constexpr auto estimate(scalar_t left, scalar_t right) const -> estimate_t
     {
         return rule_.estimate(left, right, integrand_);
     }
 
     /// integrates over [left, right], returns sum
-    constexpr auto integrate(scalar_t left, scalar_t right) const noexcept -> scalar_t
+    constexpr auto integrate(scalar_t left, scalar_t right) const -> scalar_t
     {
         return rule_.integrate(left, right, integrand_);
     }
 
     /// evaluates the interval mean of the integrand over [left, right]
-    constexpr auto average(scalar_t left, scalar_t right) const noexcept -> scalar_t
+    constexpr auto average(scalar_t left, scalar_t right) const -> scalar_t
     {
         return rule_.average(left, right, integrand_);
     }
 
     /// evaluates integrand at a point
-    constexpr auto evaluate_integrand(scalar_t position) const noexcept -> scalar_t { return integrand_(position); }
+    constexpr auto evaluate_integrand(scalar_t position) const -> scalar_t { return integrand_(position); }
 
 private:
     integrand_t integrand_;

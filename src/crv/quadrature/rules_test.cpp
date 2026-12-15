@@ -7,8 +7,10 @@
 #include <crv/math/abs.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
 #include <numbers>
 #include <numeric>
+#include <utility>
 
 namespace crv::quadrature::rules {
 namespace {
@@ -166,6 +168,137 @@ TEST(quadrature_rules_test, oscillatory_sin)
     EXPECT_NEAR(actual.sum, expected, 1e-14);
     EXPECT_LE(crv::abs(expected - actual.sum), actual.error);
 }
+
+enum class operation_t
+{
+    estimate,
+    integrate,
+    average
+};
+
+struct sampling_case_t
+{
+    operation_t operation;
+    // -1 requests a complete successful evaluation; 0 is the center, 1 through 7 are symmetric pairs.
+    int_t failing_pair;
+    bool fail_second = false;
+};
+
+struct quadrature_rule_sampling_test_t : TestWithParam<sampling_case_t>
+{
+    using scalar_t = float_t;
+    using rule_t = gauss_kronrod_t<scalar_t>;
+
+    struct mock_integrand_t
+    {
+        virtual ~mock_integrand_t() = default;
+        MOCK_METHOD(scalar_t, call, (scalar_t), (const));
+    };
+    StrictMock<mock_integrand_t> mock_integrand;
+
+    struct integrand_t
+    {
+        mock_integrand_t* mock;
+        auto operator()(scalar_t x) const -> scalar_t { return mock->call(x); }
+    };
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{89};
+    rule_t sut;
+    integrand_t integrand{&mock_integrand};
+    static constexpr auto left = scalar_t{2};
+    static constexpr auto right = scalar_t{6};
+    static constexpr auto center = scalar_t{4};
+    static constexpr auto sample = scalar_t{3};
+
+    // Checks each pair's coordinates and sequence without specifying operand evaluation order.
+    auto expect_samples(sampling_case_t const& param) -> void
+    {
+        if (param.failing_pair == 0)
+        {
+            EXPECT_CALL(mock_integrand, call(center)).WillOnce(Throw(failure));
+            return;
+        }
+        ExpectationSet previous;
+        previous += EXPECT_CALL(mock_integrand, call(center)).WillOnce(Return(sample));
+        for (auto i = int_t{0}; i < rule_t::k15_symmetric_sample_count; ++i)
+        {
+            auto const offset = rule_t::abscissas[i] * scalar_t{2};
+            if (param.failing_pair == i + 1)
+            {
+                if (param.fail_second)
+                {
+                    EXPECT_CALL(mock_integrand, call(AnyOf(center + offset, center - offset)))
+                        .After(previous)
+                        .WillOnce(Return(sample))
+                        .WillOnce(Throw(failure));
+                }
+                else
+                {
+                    EXPECT_CALL(mock_integrand, call(AnyOf(center + offset, center - offset)))
+                        .After(previous)
+                        .WillOnce(Throw(failure));
+                }
+                return;
+            }
+            ExpectationSet pair;
+            pair += EXPECT_CALL(mock_integrand, call(center + offset)).After(previous).WillOnce(Return(sample));
+            pair += EXPECT_CALL(mock_integrand, call(center - offset)).After(previous).WillOnce(Return(sample));
+            previous = pair;
+        }
+    }
+};
+
+TEST_P(quadrature_rule_sampling_test_t, samples_and_propagates)
+{
+    auto const param = GetParam();
+    expect_samples(param);
+    auto const evaluate = [&] {
+        switch (param.operation)
+        {
+            case operation_t::estimate: return sut.estimate(left, right, integrand).sum;
+            case operation_t::integrate: return sut.integrate(left, right, integrand);
+            case operation_t::average: return sut.average(left, right, integrand);
+        }
+        std::unreachable();
+    };
+    if (param.failing_pair >= 0)
+    {
+        EXPECT_THAT(evaluate, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    }
+    else
+    {
+        auto const expected = param.operation == operation_t::average ? sample : sample * (right - left);
+        EXPECT_NEAR(evaluate(), expected, 1e-14);
+    }
+}
+
+sampling_case_t const sampling_cases[] = {
+    {operation_t::estimate, -1},
+    {operation_t::estimate, 0},
+    {operation_t::estimate, 1},
+    {operation_t::estimate, 1, true},
+    {operation_t::estimate, 2},
+    {operation_t::estimate, 2, true},
+    {operation_t::estimate, 7},
+    {operation_t::estimate, 7, true},
+    {operation_t::integrate, -1},
+    {operation_t::integrate, 0},
+    {operation_t::integrate, 1},
+    {operation_t::integrate, 1, true},
+    {operation_t::integrate, 7},
+    {operation_t::integrate, 7, true},
+    {operation_t::average, -1},
+    {operation_t::average, 0},
+    {operation_t::average, 1},
+    {operation_t::average, 1, true},
+    {operation_t::average, 7},
+    {operation_t::average, 7, true},
+};
+INSTANTIATE_TEST_SUITE_P(sampling, quadrature_rule_sampling_test_t, ValuesIn(sampling_cases));
 
 } // namespace
 } // namespace crv::quadrature::rules

@@ -13,6 +13,8 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <gmock/gmock.h>
+#include <optional>
 #include <ostream>
 
 namespace crv::quadrature {
@@ -47,7 +49,7 @@ struct integrand_t
     char const* name;
     std::function<scalar_t(scalar_t)> function;
 
-    auto operator()(scalar_t x) const noexcept -> scalar_t { return function(x); }
+    auto operator()(scalar_t x) const -> scalar_t { return function(x); }
 
     friend auto operator<<(std::ostream& out, integrand_t const& src) -> std::ostream& { return out << src.name; }
 };
@@ -129,20 +131,20 @@ struct observed_rule_t
     int_t* estimate_calls;
 
     template <typename integrand_t>
-    auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> estimate_t
+    auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
     {
         ++*estimate_calls;
         return implementation_t{}.estimate(left, right, integrand);
     }
 
     template <typename integrand_t>
-    auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+    auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
         return implementation_t{}.integrate(left, right, integrand);
     }
 
     template <typename integrand_t>
-    auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+    auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
         return implementation_t{}.average(left, right, integrand);
     }
@@ -305,6 +307,186 @@ TEST(quadrature_integration_invariant_test_t, critical_points_do_not_bias_smooth
     {
         EXPECT_CLOSE(bare_antiderivative(x), split_antiderivative(x), 1e-10, 1e-12);
     }
+}
+
+// Exercises the real factory and retained antiderivative with a scalar-only analytic integrand.
+struct quadrature_exception_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using jet_t = jet_t<scalar_t>;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+
+    struct exception_t
+    {
+        int_t call;
+        scalar_t coordinate;
+        auto operator==(exception_t const&) const noexcept -> bool = default;
+    };
+
+    struct state_t
+    {
+        int_t calls = 0;
+        std::optional<int_t> failing_call;
+        std::optional<scalar_t> failing_coordinate;
+    };
+    state_t state{};
+
+    struct integrand_t
+    {
+        state_t* state;
+        scalar_t offset;
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            ++state->calls;
+            if (state->failing_call == state->calls || state->failing_coordinate == x)
+                throw exception_t{state->calls, x};
+            return offset + x;
+        }
+    };
+
+    using antiderivative_t = factory_t::antiderivative_t<integrand_t>;
+    static constexpr auto domain_end = scalar_t{6};
+    static constexpr auto tolerance = scalar_t{1e-9};
+    static constexpr auto critical_points = std::array{scalar_t{2}, scalar_t{4}};
+    factory_t factory;
+
+    auto build(scalar_t offset) -> factory_t::result_t<integrand_t>
+    {
+        return factory(integrand_t{&state, offset}, domain_end, tolerance, critical_points);
+    }
+
+    auto expect_valid(antiderivative_t const& antiderivative, scalar_t offset) -> void
+    {
+        EXPECT_EQ(antiderivative.segment_count(), 3);
+        EXPECT_EQ(antiderivative.domain_end(), domain_end);
+        auto const x = scalar_t{3};
+        EXPECT_NEAR(antiderivative(x), offset * x + x * x / 2, 1e-12);
+        EXPECT_NEAR(antiderivative.mean_integrand(x), offset + x / 2, 1e-12);
+        auto const actual = antiderivative(jet_t{x, 2.0});
+        EXPECT_NEAR(actual.f, offset * x + x * x / 2, 1e-12);
+        EXPECT_DOUBLE_EQ(actual.df, (offset + x) * 2);
+        EXPECT_DOUBLE_EQ(antiderivative.derivative(x), offset + x);
+        EXPECT_NEAR(antiderivative(domain_end), offset * domain_end + domain_end * domain_end / 2, 1e-12);
+    }
+};
+
+struct construction_failure_case_t
+{
+    int_t call;
+    scalar_t coordinate;
+};
+
+struct quadrature_construction_exception_integration_test_t : quadrature_exception_integration_test_t,
+                                                              WithParamInterface<construction_failure_case_t>
+{};
+
+TEST_P(quadrature_construction_exception_integration_test_t, propagates_and_reuses_factory)
+{
+    auto const param = GetParam();
+    state.failing_call = param.call;
+    EXPECT_THAT(
+        [&] { static_cast<void>(build(2.0)); }, Throws<exception_t>(Eq(exception_t{param.call, param.coordinate})));
+    EXPECT_EQ(state.calls, param.call);
+
+    state = {};
+    auto const result = build(5.0);
+    EXPECT_EQ(state.calls, 135);
+    EXPECT_FALSE(result.receipt.refinement_limited);
+    EXPECT_EQ(result.receipt.segment_count, 3);
+    EXPECT_LT(result.receipt.achieved_error, tolerance);
+    expect_valid(result.antiderivative, 5.0);
+}
+
+// Seeding visits partitions right to left, then subdivision visits them left to right. Each K15 call takes 15
+// samples. The linear integrand needs no further refinement, so the first partition is accepted before call 76.
+construction_failure_case_t const construction_failure_cases[] = {
+    {1, 5.0}, // first coarse seed
+    {16, 3.0}, // after one partition is seeded
+    {46, 0.5}, // first left child estimate after all three coarse seeds
+    {61, 1.5}, // first right child estimate
+    {76, 2.5}, // after one accepted partition, with another still pending
+};
+INSTANTIATE_TEST_SUITE_P(
+    construction, quadrature_construction_exception_integration_test_t, ValuesIn(construction_failure_cases));
+
+// All failures occur after the cache has been successfully built. The midpoint of [2, 3] is a residual sample;
+// its right endpoint is not sampled by K15 and is reached only through direct integrand evaluation.
+enum class retained_operation_t
+{
+    scalar,
+    jet,
+    derivative,
+    mean
+};
+struct retained_failure_case_t
+{
+    retained_operation_t operation;
+    scalar_t input;
+    scalar_t coordinate;
+    int_t call;
+};
+
+struct quadrature_retained_exception_integration_test_t : quadrature_exception_integration_test_t,
+                                                          WithParamInterface<retained_failure_case_t>
+{};
+
+TEST_P(quadrature_retained_exception_integration_test_t, propagates_and_reuses_antiderivative)
+{
+    auto const result = build(2.0);
+    ASSERT_FALSE(result.receipt.refinement_limited);
+    ASSERT_EQ(result.receipt.segment_count, 3);
+    auto const& antiderivative = result.antiderivative;
+    auto const param = GetParam();
+    state.calls = 0;
+    state.failing_coordinate = param.coordinate;
+
+    EXPECT_THAT(
+        [&] {
+            switch (param.operation)
+            {
+                case retained_operation_t::scalar: antiderivative(param.input); break;
+                case retained_operation_t::jet: antiderivative(jet_t{param.input, 2.0}); break;
+                case retained_operation_t::derivative: antiderivative.derivative(param.input); break;
+                case retained_operation_t::mean: antiderivative.mean_integrand(param.input); break;
+            }
+        },
+        Throws<exception_t>(Eq(exception_t{param.call, param.coordinate})));
+    EXPECT_EQ(state.calls, param.call);
+
+    state = {};
+    expect_valid(antiderivative, 2.0);
+}
+
+retained_failure_case_t const retained_failure_cases[] = {
+    {retained_operation_t::scalar, 3.0, 2.5, 1},
+    {retained_operation_t::jet, 3.0, 2.5, 1},
+    {retained_operation_t::jet, 3.0, 3.0, 16},
+    {retained_operation_t::derivative, 3.0, 3.0, 1},
+    {retained_operation_t::mean, 0.0, 0.0, 1},
+    {retained_operation_t::mean, 1.0, 0.5, 1},
+    {retained_operation_t::mean, 3.0, 2.5, 1},
+};
+INSTANTIATE_TEST_SUITE_P(retained, quadrature_retained_exception_integration_test_t, ValuesIn(retained_failure_cases));
+
+TEST_F(quadrature_exception_integration_test_t, cached_boundary_mean_does_not_call_integrand)
+{
+    auto const result = build(2.0);
+    ASSERT_EQ(result.receipt.segment_count, 3);
+    state.calls = 0;
+    state.failing_call = 1;
+    EXPECT_NEAR(result.antiderivative.mean_integrand(2.0), 3.0, 1e-12);
+    EXPECT_EQ(state.calls, 0);
+}
+
+TEST_F(quadrature_exception_integration_test_t, signed_integrand_retains_negative_and_zero_means)
+{
+    auto const result = build(-1.0);
+    ASSERT_FALSE(result.receipt.refinement_limited);
+    EXPECT_NEAR(result.antiderivative.mean_integrand(0.5), -0.75, 1e-12);
+    EXPECT_NEAR(result.antiderivative.mean_integrand(2.0), 0.0, 1e-12);
+    EXPECT_NEAR(result.antiderivative.mean_integrand(3.0), 0.5, 1e-12);
+    EXPECT_DOUBLE_EQ(result.antiderivative.derivative(1.0), 0.0);
 }
 
 } // namespace

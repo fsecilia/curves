@@ -68,7 +68,7 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     };
 
     template <std::invocable<scalar_t> integrand_t>
-    constexpr auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> estimate_t
+    constexpr auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
     {
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
@@ -120,7 +120,7 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     /// K15 integral is k15_sum * half_width. Dividing by full width cancels that scale, so the mean is simply
     /// k15_sum / 2. Computing it directly avoids forming a tiny integral first.
     template <std::invocable<scalar_t> integrand_t>
-    constexpr auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+    constexpr auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
@@ -140,7 +140,7 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     }
 
     template <std::invocable<scalar_t> integrand_t>
-    constexpr auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+    constexpr auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};

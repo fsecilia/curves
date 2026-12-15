@@ -28,20 +28,20 @@ public:
     {}
 
     /// evaluates accumulation function with a scalar, returning F(x)
-    constexpr auto operator()(scalar_t x) const noexcept -> scalar_t { return integrate(x); }
+    constexpr auto operator()(scalar_t x) const -> scalar_t { return integrate(x); }
 
     /// evaluates F(x) and derivative f(x) with a jet
     ///
     /// F(x) is the nearest cached prefix plus a local residual integral. Its derivative is the original integrand
     /// evaluated directly.
-    constexpr auto operator()(jet_t x) const noexcept -> jet_t
+    constexpr auto operator()(jet_t x) const -> jet_t
     {
         auto const primal_x = primal(x);
         return jet_t{integrate(primal_x), integral_.evaluate_integrand(primal_x) * tangent(x)};
     }
 
     /// evaluates the derivative of the antiderivative, which is the retained integrand
-    constexpr auto derivative(scalar_t x) const noexcept -> scalar_t
+    constexpr auto derivative(scalar_t x) const -> scalar_t
     {
         assert_domain(x);
         return integral_.evaluate_integrand(x);
@@ -56,7 +56,7 @@ public:
     ///
     /// Since a/x is in [0,1], this stays well conditioned. In the first interval a == 0, so only the residual mean is
     /// needed. At x == 0, the continuous mean is f(0).
-    constexpr auto mean_integrand(scalar_t x) const noexcept -> scalar_t
+    constexpr auto mean_integrand(scalar_t x) const -> scalar_t
     {
         assert_domain(x);
 
@@ -82,7 +82,7 @@ public:
     constexpr auto segment_count() const noexcept -> int_t { return cache_.segment_count(); }
 
 private:
-    constexpr auto integrate(scalar_t x) const noexcept -> scalar_t
+    constexpr auto integrate(scalar_t x) const -> scalar_t
     {
         auto const cached = cache_.lookup(x);
         auto const residual = integral_.integrate(cached.boundary, x);

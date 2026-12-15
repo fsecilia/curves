@@ -10,8 +10,6 @@
 namespace crv::quadrature {
 namespace {
 
-using scalar_t = float_t;
-
 // --------------------------------------------------------------------------------------------------------------------
 // compile-time tests
 // --------------------------------------------------------------------------------------------------------------------
@@ -66,9 +64,11 @@ namespace runtime_tests {
 
 struct quadrature_integral_test_t : Test
 {
+    using scalar_t = float_t;
+
     struct mock_integrand_t
     {
-        MOCK_METHOD(scalar_t, call, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, call, (scalar_t), (const));
         virtual ~mock_integrand_t() = default;
     };
     StrictMock<mock_integrand_t> mock_integrand;
@@ -77,7 +77,7 @@ struct quadrature_integral_test_t : Test
     {
         mock_integrand_t* mock = nullptr;
 
-        auto operator()(scalar_t position) const noexcept -> scalar_t { return mock->call(position); }
+        auto operator()(scalar_t position) const -> scalar_t { return mock->call(position); }
     };
 
     struct estimate_t
@@ -90,12 +90,9 @@ struct quadrature_integral_test_t : Test
 
     struct mock_rule_t
     {
-        MOCK_METHOD(estimate_t, estimate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand),
-            (const, noexcept));
-        MOCK_METHOD(
-            scalar_t, integrate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const, noexcept));
-        MOCK_METHOD(
-            scalar_t, average, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const, noexcept));
+        MOCK_METHOD(estimate_t, estimate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
+        MOCK_METHOD(scalar_t, integrate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
+        MOCK_METHOD(scalar_t, average, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
 
         virtual ~mock_rule_t() = default;
     };
@@ -108,21 +105,27 @@ struct quadrature_integral_test_t : Test
 
         mock_rule_t* mock = nullptr;
 
-        auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> estimate_t
+        auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
         {
             return mock->estimate(left, right, *integrand.mock);
         }
 
-        auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+        auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
         {
             return mock->integrate(left, right, *integrand.mock);
         }
 
-        auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const noexcept -> scalar_t
+        auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
         {
             return mock->average(left, right, *integrand.mock);
         }
     };
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
 
     using sut_t = integral_t<integrand_t, rule_t>;
     sut_t sut{integrand_t{&mock_integrand}, rule_t{&mock_rule}};
@@ -173,6 +176,30 @@ TEST_F(quadrature_integral_test_t, evaluate_integral_delegates_to_integrand)
     auto const actual = sut.evaluate_integrand(position);
 
     EXPECT_EQ(expected, actual);
+}
+
+TEST_F(quadrature_integral_test_t, estimate_propagates_exception)
+{
+    EXPECT_CALL(mock_rule, estimate(3.0, 5.0, Ref(mock_integrand))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.estimate(3.0, 5.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_integral_test_t, integrate_propagates_exception)
+{
+    EXPECT_CALL(mock_rule, integrate(3.0, 5.0, Ref(mock_integrand))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.integrate(3.0, 5.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_integral_test_t, average_propagates_exception)
+{
+    EXPECT_CALL(mock_rule, average(3.0, 5.0, Ref(mock_integrand))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.average(3.0, 5.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_integral_test_t, evaluate_integrand_propagates_exception)
+{
+    EXPECT_CALL(mock_integrand, call(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.evaluate_integrand(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 } // namespace runtime_tests

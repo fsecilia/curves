@@ -22,9 +22,9 @@ struct quadrature_antiderivative_test_t : Test
 
     struct mock_integral_t
     {
-        MOCK_METHOD(scalar_t, integrate, (scalar_t left, scalar_t right), (const, noexcept));
-        MOCK_METHOD(scalar_t, average, (scalar_t left, scalar_t right), (const, noexcept));
-        MOCK_METHOD(scalar_t, evaluate_integrand, (scalar_t x), (const, noexcept));
+        MOCK_METHOD(scalar_t, integrate, (scalar_t left, scalar_t right), (const));
+        MOCK_METHOD(scalar_t, average, (scalar_t left, scalar_t right), (const));
+        MOCK_METHOD(scalar_t, evaluate_integrand, (scalar_t x), (const));
         virtual ~mock_integral_t() = default;
     };
     StrictMock<mock_integral_t> mock_integral;
@@ -35,15 +35,18 @@ struct quadrature_antiderivative_test_t : Test
 
         mock_integral_t* mock = nullptr;
 
-        auto integrate(scalar_t left, scalar_t right) const noexcept -> scalar_t
-        {
-            return mock->integrate(left, right);
-        }
+        auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
 
-        auto average(scalar_t left, scalar_t right) const noexcept -> scalar_t { return mock->average(left, right); }
+        auto average(scalar_t left, scalar_t right) const -> scalar_t { return mock->average(left, right); }
 
-        auto evaluate_integrand(scalar_t x) const noexcept -> scalar_t { return mock->evaluate_integrand(x); }
+        auto evaluate_integrand(scalar_t x) const -> scalar_t { return mock->evaluate_integrand(x); }
     };
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{79};
 
     using sut_t = antiderivative_t<integral_t>;
 
@@ -51,14 +54,14 @@ struct quadrature_antiderivative_test_t : Test
     static constexpr auto expected_derivative = 1.7213;
     static constexpr auto input_tangent = 2.1;
 
-    auto test_call(sut_t const& sut, scalar_t x, scalar_t expected_left, scalar_t expected_sum) const noexcept -> void
+    auto test_call(sut_t const& sut, scalar_t x, scalar_t expected_left, scalar_t expected_sum) const -> void
     {
         EXPECT_CALL(mock_integral, integrate(expected_left, x)).WillOnce(Return(expected_residual));
 
         EXPECT_EQ(expected_sum + expected_residual, sut(x));
     }
 
-    auto test_call(sut_t const& sut, jet_t x, scalar_t expected_left, scalar_t expected_sum) const noexcept -> void
+    auto test_call(sut_t const& sut, jet_t x, scalar_t expected_left, scalar_t expected_sum) const -> void
     {
         EXPECT_CALL(mock_integral, integrate(expected_left, primal(x))).WillOnce(Return(expected_residual));
         EXPECT_CALL(mock_integral, evaluate_integrand(primal(x))).WillOnce(Return(expected_derivative));
@@ -78,7 +81,7 @@ struct quadrature_antiderivative_test_small_cache_t : quadrature_antiderivative_
         antiderivative_cache_t<scalar_t>{{0.0, 1.0, 2.0, 3.0}, {0.0, 2.5, 5.0, 8.5}},
     };
 
-    auto test_call(auto x, scalar_t expected_left, scalar_t expected_sum) const noexcept -> void
+    auto test_call(auto x, scalar_t expected_left, scalar_t expected_sum) const -> void
     {
         quadrature_antiderivative_test_t::test_call(sut, x, expected_left, expected_sum);
     }
@@ -246,6 +249,56 @@ TEST_F(quadrature_antiderivative_test_small_cache_t, query_jet_nan_aborts)
 
 #endif
 
+TEST_F(quadrature_antiderivative_test_small_cache_t, scalar_residual_exception)
+{
+    EXPECT_CALL(mock_integral, integrate(1.0, 1.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(1.25); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, jet_residual_exception)
+{
+    EXPECT_CALL(mock_integral, integrate(1.0, 1.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(jet_t{1.25, input_tangent}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, jet_derivative_exception)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_integral, integrate(1.0, 1.25)).WillOnce(Return(expected_residual));
+    EXPECT_CALL(mock_integral, evaluate_integrand(1.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(jet_t{1.25, input_tangent}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, derivative_exception)
+{
+    EXPECT_CALL(mock_integral, evaluate_integrand(1.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.derivative(1.25); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, origin_mean_exception)
+{
+    EXPECT_CALL(mock_integral, evaluate_integrand(0.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.mean_integrand(0.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, first_interval_mean_exception)
+{
+    EXPECT_CALL(mock_integral, average(0.0, 0.5)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.mean_integrand(0.5); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, prefixed_mean_exception)
+{
+    EXPECT_CALL(mock_integral, average(1.0, 1.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.mean_integrand(1.25); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(quadrature_antiderivative_test_small_cache_t, scalar_cache_boundary_still_evaluates_residual)
+{
+    EXPECT_CALL(mock_integral, integrate(1.0, 1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut(1.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
 // --------------------------------------------------------------------------------------------------------------------
 // minimal cache
 // --------------------------------------------------------------------------------------------------------------------
@@ -257,7 +310,7 @@ struct quadrature_antiderivative_test_minimal_cache_t : quadrature_antiderivativ
         antiderivative_cache_t<scalar_t>{{0.0, 1.5}, {0.0, 3.0}},
     };
 
-    auto test_call(auto x, scalar_t expected_left, scalar_t expected_sum) const noexcept -> void
+    auto test_call(auto x, scalar_t expected_left, scalar_t expected_sum) const -> void
     {
         quadrature_antiderivative_test_t::test_call(sut, x, expected_left, expected_sum);
     }

@@ -27,7 +27,7 @@ struct bisector_t
 {
     template <std::floating_point scalar_t>
     constexpr auto operator()(quadrature::is_integral<scalar_t> auto const& integral,
-        segment_t<scalar_t> const& parent) const noexcept -> refinement_t<scalar_t>
+        segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
     {
         auto const parent_midpoint = std::midpoint(parent.left, parent.right);
         auto const child_tolerance = parent.tolerance / 2;
