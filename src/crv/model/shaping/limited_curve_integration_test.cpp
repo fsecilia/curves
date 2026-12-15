@@ -75,7 +75,8 @@ struct shaping_limited_curve_power_law_integration_test_t : Test
         return lower_t::construct(bound, delta_y, transition_t{}).value();
     }
 
-    static auto construct_sequential(scalar_t lower_bound, scalar_t lower_delta, scalar_t upper_bound, scalar_t upper_delta)
+    static auto construct_sequential(
+        scalar_t lower_bound, scalar_t lower_delta, scalar_t upper_bound, scalar_t upper_delta)
     {
         auto lower_curve = limited_curve_t{construct_lower(lower_bound, lower_delta), construct_power_law()};
         return limited_curve_t{construct_upper(upper_bound, upper_delta), std::move(lower_curve)};

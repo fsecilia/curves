@@ -40,7 +40,8 @@ TEST(shaping_transforms_domain_warp_parameter_test_t, rejects_nonfinite_hold_wid
 
 TEST(shaping_transforms_domain_warp_parameter_test_t, rejects_negative_transition_width)
 {
-    EXPECT_EQ(sut_t::construct(1.0, -1.0, transition_t{}), std::unexpected{domain_warp_error_t::transition_width_negative});
+    EXPECT_EQ(
+        sut_t::construct(1.0, -1.0, transition_t{}), std::unexpected{domain_warp_error_t::transition_width_negative});
 }
 
 TEST(shaping_transforms_domain_warp_parameter_test_t, rejects_nonfinite_transition_width)
@@ -78,7 +79,8 @@ TEST(shaping_transforms_domain_warp_support_test_t, accepts_support_endpoint_whe
 TEST(shaping_transforms_domain_warp_support_test_t, rejects_overflowing_positive_support_endpoint)
 {
     auto const max = std::numeric_limits<scalar_t>::max();
-    EXPECT_EQ(sut_t::construct(max, max, transition_t{}), std::unexpected{domain_warp_error_t::support_not_representable});
+    EXPECT_EQ(
+        sut_t::construct(max, max, transition_t{}), std::unexpected{domain_warp_error_t::support_not_representable});
 }
 
 TEST(shaping_transforms_domain_warp_support_test_t, rejects_positive_width_that_rounds_back_to_hold_width)
@@ -318,8 +320,8 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, preserves_empty_nest
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, full_nested_domain_keeps_full_outer_domain)
 {
-    EXPECT_EQ(
-        construct_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>::full()), model::input_domain_t<scalar_t>::full());
+    EXPECT_EQ(construct_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>::full()),
+        model::input_domain_t<scalar_t>::full());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, domain_entirely_below_zero_is_unreachable)

@@ -248,7 +248,8 @@ TEST(shaping_transforms_input_affine_preimage_test_t,
     adjacent_reachable_output_after_skipped_value_has_singleton_preimage)
 {
     auto const denorm = std::numeric_limits<scalar_t>::denorm_min();
-    EXPECT_EQ(construct_sut(2.0, 0.0).preimage({denorm, 2.0 * denorm}), (model::input_domain_t<scalar_t>{denorm, denorm}));
+    EXPECT_EQ(
+        construct_sut(2.0, 0.0).preimage({denorm, 2.0 * denorm}), (model::input_domain_t<scalar_t>{denorm, denorm}));
 }
 
 TEST(shaping_transforms_input_affine_inverse_test_t, inverse_maps_input)
