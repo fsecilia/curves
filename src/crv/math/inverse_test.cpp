@@ -8,6 +8,7 @@
 #include <cmath>
 #include <expected>
 #include <functional>
+#include <gmock/gmock.h>
 #include <limits>
 #include <optional>
 #include <ostream>
@@ -155,52 +156,187 @@ TEST(bisect_first_true_test_t, finds_left_edge_of_long_true_plateau)
         threshold);
 }
 
-enum class probe_error_t : uint8_t
+struct try_bisect_first_true_test_t : Test
 {
-    failed,
+    enum class probe_error_t : uint8_t
+    {
+        failed,
+    };
+    using predicate_result_t = std::expected<bool, probe_error_t>;
+    using result_t = std::expected<std::optional<scalar_t>, probe_error_t>;
+
+    struct mock_predicate_t
+    {
+        virtual ~mock_predicate_t() = default;
+        MOCK_METHOD(predicate_result_t, call, (scalar_t), (const));
+    };
+    StrictMock<mock_predicate_t> mock_predicate;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    auto search(scalar_t low = -1.0, scalar_t high = 1.0) const -> result_t
+    {
+        return try_bisect_first_true_t{}(low, high, [this](scalar_t input) { return mock_predicate.call(input); });
+    }
 };
 
-TEST(try_bisect_first_true_test_t, propagates_error_from_low_probe)
+TEST_F(try_bisect_first_true_test_t, returns_low_without_probing_high)
 {
-    auto const result = try_bisect_first_true_t{}(-1.0, 1.0, [](scalar_t input) noexcept {
-        if (input == -1.0) return std::expected<bool, probe_error_t>{std::unexpected{probe_error_t::failed}};
-        return std::expected<bool, probe_error_t>{input >= 0.0};
-    });
-    ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), probe_error_t::failed);
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{true}));
+    EXPECT_EQ(search(), result_t{std::optional<scalar_t>{-1.0}});
 }
 
-TEST(try_bisect_first_true_test_t, propagates_error_from_high_probe)
+TEST_F(try_bisect_first_true_test_t, returns_nullopt_without_repeating_single_false_probe)
 {
-    auto const result = try_bisect_first_true_t{}(-1.0, 1.0, [](scalar_t input) noexcept {
-        if (input == 1.0) return std::expected<bool, probe_error_t>{std::unexpected{probe_error_t::failed}};
-        return std::expected<bool, probe_error_t>{false};
-    });
-    ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), probe_error_t::failed);
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_EQ(search(1.0, 1.0), result_t{std::nullopt});
 }
 
-TEST(try_bisect_first_true_test_t, propagates_error_from_interior_probe)
+TEST_F(try_bisect_first_true_test_t, returns_nullopt_without_interior_probes_when_high_is_false)
 {
-    auto const result = try_bisect_first_true_t{}(-1.0, 1.0, [](scalar_t input) noexcept {
-        if (input == 0.0) return std::expected<bool, probe_error_t>{std::unexpected{probe_error_t::failed}};
-        return std::expected<bool, probe_error_t>{input > 0.5};
-    });
-    ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), probe_error_t::failed);
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_EQ(search(), result_t{std::nullopt});
 }
 
-TEST(try_bisect_first_true_test_t, returns_low_without_probing_high)
+TEST_F(try_bisect_first_true_test_t, propagates_error_from_low_probe)
 {
-    auto high_calls = int_t{};
-    auto const result = try_bisect_first_true_t{}(-1.0, 1.0, [&high_calls](scalar_t input) noexcept {
-        if (input == 1.0) ++high_calls;
-        return std::expected<bool, probe_error_t>{true};
-    });
-    ASSERT_TRUE(result);
-    ASSERT_TRUE(*result);
-    EXPECT_EQ(**result, -1.0);
-    EXPECT_EQ(high_calls, int_t{0});
+    EXPECT_CALL(mock_predicate, call(-1.0))
+        .WillOnce(Return(predicate_result_t{std::unexpected{probe_error_t::failed}}));
+    EXPECT_EQ(search(), result_t{std::unexpected{probe_error_t::failed}});
+}
+
+TEST_F(try_bisect_first_true_test_t, propagates_error_from_high_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(predicate_result_t{std::unexpected{probe_error_t::failed}}));
+    EXPECT_EQ(search(), result_t{std::unexpected{probe_error_t::failed}});
+}
+
+TEST_F(try_bisect_first_true_test_t, propagates_error_from_interior_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(predicate_result_t{true}));
+    EXPECT_CALL(mock_predicate, call(0.0)).WillOnce(Return(predicate_result_t{std::unexpected{probe_error_t::failed}}));
+    EXPECT_EQ(search(), result_t{std::unexpected{probe_error_t::failed}});
+}
+
+TEST_F(try_bisect_first_true_test_t, propagates_exception_from_low_probe)
+{
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(try_bisect_first_true_test_t, propagates_exception_from_high_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(try_bisect_first_true_test_t, propagates_exception_from_interior_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(predicate_result_t{false}));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(predicate_result_t{true}));
+    EXPECT_CALL(mock_predicate, call(0.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+struct bisect_first_true_exception_test_t : Test
+{
+    struct mock_predicate_t
+    {
+        virtual ~mock_predicate_t() = default;
+        MOCK_METHOD(bool, call, (scalar_t), (const));
+    };
+    StrictMock<mock_predicate_t> mock_predicate;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    auto search() const -> std::optional<scalar_t>
+    {
+        return bisect_first_true_t{}(-1.0, 1.0, [this](scalar_t input) { return mock_predicate.call(input); });
+    }
+};
+
+TEST_F(bisect_first_true_exception_test_t, propagates_exception_from_low_probe)
+{
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(bisect_first_true_exception_test_t, propagates_exception_from_high_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(false));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(bisect_first_true_exception_test_t, propagates_exception_from_interior_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_predicate, call(-1.0)).WillOnce(Return(false));
+    EXPECT_CALL(mock_predicate, call(1.0)).WillOnce(Return(true));
+    EXPECT_CALL(mock_predicate, call(0.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+struct bisect_lower_bound_exception_test_t : Test
+{
+    struct mock_monotone_t
+    {
+        virtual ~mock_monotone_t() = default;
+        MOCK_METHOD(scalar_t, call, (scalar_t), (const));
+    };
+    StrictMock<mock_monotone_t> mock_monotone;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    auto search() const -> std::optional<scalar_t>
+    {
+        return bisect_lower_bound_t{}(-1.0, 1.0, 0.5, [this](scalar_t input) { return mock_monotone.call(input); });
+    }
+};
+
+TEST_F(bisect_lower_bound_exception_test_t, propagates_exception_from_low_probe)
+{
+    EXPECT_CALL(mock_monotone, call(-1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(bisect_lower_bound_exception_test_t, propagates_exception_from_high_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_monotone, call(-1.0)).WillOnce(Return(-1.0));
+    EXPECT_CALL(mock_monotone, call(1.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(bisect_lower_bound_exception_test_t, propagates_exception_from_interior_probe)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_monotone, call(-1.0)).WillOnce(Return(-1.0));
+    EXPECT_CALL(mock_monotone, call(1.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_monotone, call(0.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(search()); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 using monotone_t = std::function<scalar_t(scalar_t)>;

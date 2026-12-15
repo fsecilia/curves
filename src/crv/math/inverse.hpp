@@ -78,7 +78,7 @@ struct try_bisect_first_true_t
     /// finds the first representable x in [low, high] whose monotone predicate is true
     template <detail::inverse::is_supported_float scalar_t, typename predicate_t>
         requires detail::inverse::is_expected_bool<std::invoke_result_t<predicate_t const&, scalar_t>>
-    [[nodiscard]] constexpr auto operator()(scalar_t low, scalar_t high, predicate_t const& predicate) const noexcept
+    [[nodiscard]] constexpr auto operator()(scalar_t low, scalar_t high, predicate_t const& predicate) const
     {
         using predicate_result_t = std::invoke_result_t<predicate_t const&, scalar_t>;
         using error_t = predicate_result_t::error_type;
@@ -119,15 +119,15 @@ struct try_bisect_first_true_t
 struct bisect_first_true_t
 {
     template <detail::inverse::is_supported_float scalar_t, typename predicate_t>
-    [[nodiscard]] constexpr auto operator()(scalar_t low, scalar_t high, predicate_t const& predicate) const noexcept
+    [[nodiscard]] constexpr auto operator()(scalar_t low, scalar_t high, predicate_t const& predicate) const
         -> std::optional<scalar_t>
     {
         enum class no_error_t : uint8_t
         {
         };
 
-        auto const result = try_bisect_first_true_t{}(low, high,
-            [&predicate](scalar_t input) noexcept { return std::expected<bool, no_error_t>{predicate(input)}; });
+        auto const result = try_bisect_first_true_t{}(
+            low, high, [&predicate](scalar_t input) { return std::expected<bool, no_error_t>{predicate(input)}; });
         assert(result.has_value() && "non-error predicate unexpectedly failed");
         return *result;
     }
@@ -138,10 +138,10 @@ struct bisect_lower_bound_t
 {
     /// finds the leftmost x in [low, high] where f(x) >= target, if any
     template <detail::inverse::is_supported_float scalar_t, typename monotone_t>
-    [[nodiscard]] constexpr auto operator()(
-        scalar_t low, scalar_t high, scalar_t target, monotone_t const& f) const noexcept -> std::optional<scalar_t>
+    [[nodiscard]] constexpr auto operator()(scalar_t low, scalar_t high, scalar_t target, monotone_t const& f) const
+        -> std::optional<scalar_t>
     {
-        return bisect_first_true_t{}(low, high, [&f, target](scalar_t input) noexcept { return f(input) >= target; });
+        return bisect_first_true_t{}(low, high, [&f, target](scalar_t input) { return f(input) >= target; });
     }
 };
 
