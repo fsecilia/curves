@@ -194,7 +194,7 @@ public:
             lower, upper};
     }
 
-    [[nodiscard]] auto operator()(scalar_t output) const noexcept -> scalar_t
+    [[nodiscard]] auto operator()(scalar_t output) const -> scalar_t
     {
         auto const region = classify(output);
         if (region == region_t::plateau) return bound_;
@@ -202,7 +202,7 @@ public:
         return transition_value_from_output(output);
     }
 
-    [[nodiscard]] auto operator()(jet_t output) const noexcept -> jet_t
+    [[nodiscard]] auto operator()(jet_t output) const -> jet_t
     {
         auto const value = primal(output);
         auto const region = classify(value);
@@ -216,8 +216,7 @@ public:
         return {limited, tangent(output) * multiplier};
     }
 
-    template <typename curve_t>
-    [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const noexcept -> scalar_t
+    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const -> scalar_t
     {
         if (!support_)
         {
@@ -231,8 +230,9 @@ public:
     ///
     /// The input must belong to the nested curve's semantic domain. A successful nested result must be finite and
     /// nonnegative or be positive infinity denoting overflow of the actual curve output, not an intermediate result.
+    /// Exceptions from the nested curve or transition propagate unchanged.
     template <typename curve_t>
-    [[nodiscard]] auto try_apply(curve_t const& curve, scalar_t input) const noexcept
+    [[nodiscard]] auto try_apply(curve_t const& curve, scalar_t input) const
         -> std::expected<scalar_t, curve_evaluation_error_t>
     {
         if constexpr (side == limiter_side_t::upper)
@@ -257,7 +257,7 @@ public:
         return limited;
     }
 
-    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const noexcept -> jet_t
+    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const -> jet_t
     {
         if (!support_)
         {
@@ -330,13 +330,13 @@ private:
         return (log_output - support_->lower_log) / (scalar_t{2} * support_->half_width);
     }
 
-    [[nodiscard]] auto transition_value_from_output(scalar_t output) const noexcept -> scalar_t
+    [[nodiscard]] auto transition_value_from_output(scalar_t output) const -> scalar_t
     {
         auto const log_output = std::log(output);
         return transition_value_from_u(normalized_coordinate(log_output));
     }
 
-    [[nodiscard]] auto transition_value_from_u(scalar_t u) const noexcept -> scalar_t
+    [[nodiscard]] auto transition_value_from_u(scalar_t u) const -> scalar_t
     {
         auto const integral = transition_.antiderivative(u);
         auto const exponent = scalar_t{2} * support_->half_width * integral;

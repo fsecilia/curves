@@ -74,7 +74,7 @@ public:
     [[nodiscard]] auto value(jet_t u) const noexcept -> jet_t { return base_.value(u); }
     [[nodiscard]] auto derivative(scalar_t u) const noexcept -> scalar_t { return base_.derivative(u); }
 
-    [[nodiscard]] auto antiderivative(scalar_t u) const noexcept -> scalar_t
+    [[nodiscard]] auto antiderivative(scalar_t u) const -> scalar_t
     {
         if (u <= scalar_t{0}) return scalar_t{0};
         if (u >= scalar_t{1}) return u - support_midpoint;
@@ -82,7 +82,7 @@ public:
         return u - support_midpoint + (*antiderivative_)(scalar_t{1} - u);
     }
 
-    [[nodiscard]] auto antiderivative(jet_t u) const noexcept -> jet_t
+    [[nodiscard]] auto antiderivative(jet_t u) const -> jet_t
     {
         auto const base_value = primal(u);
         return {antiderivative(base_value), value(base_value) * tangent(u)};

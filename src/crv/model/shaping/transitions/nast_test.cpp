@@ -130,10 +130,16 @@ TEST_F(nast_base_test_t, value_jet_uses_analytic_derivative)
 
 struct nast_test_t : Test
 {
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
     struct mock_antiderivative_t
     {
         virtual ~mock_antiderivative_t() = default;
-        MOCK_METHOD(scalar_t, value, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, value, (scalar_t), (const));
     };
     StrictMock<mock_antiderivative_t> mock_antiderivative;
 
@@ -142,7 +148,7 @@ struct nast_test_t : Test
         mock_antiderivative_t* mock = nullptr;
 
         [[nodiscard]] auto domain_end() const noexcept -> scalar_t { return scalar_t{0.5}; }
-        [[nodiscard]] auto operator()(scalar_t u) const noexcept -> scalar_t { return mock->value(u); }
+        [[nodiscard]] auto operator()(scalar_t u) const -> scalar_t { return mock->value(u); }
     };
 
     using sut_t = nast_t<scalar_t, antiderivative_t>;
@@ -225,6 +231,34 @@ TEST_F(nast_test_t, antiderivative_jet_on_lower_plateau_has_zero_tangent)
 TEST_F(nast_test_t, antiderivative_jet_on_upper_exterior_has_input_tangent)
 {
     EXPECT_EQ(sut.antiderivative(jet_t<scalar_t>{2.0, 3.0}), (jet_t<scalar_t>{1.5, 3.0}));
+}
+
+TEST_F(nast_test_t, scalar_antiderivative_propagates_left_half_failure)
+{
+    EXPECT_CALL(mock_antiderivative, value(0.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.antiderivative(0.25)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(nast_test_t, jet_antiderivative_propagates_left_half_failure)
+{
+    EXPECT_CALL(mock_antiderivative, value(0.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.antiderivative(jet_t<scalar_t>{0.25, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(nast_test_t, scalar_antiderivative_propagates_reflected_right_half_failure)
+{
+    EXPECT_CALL(mock_antiderivative, value(0.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.antiderivative(0.75)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(nast_test_t, jet_antiderivative_propagates_reflected_right_half_failure)
+{
+    EXPECT_CALL(mock_antiderivative, value(0.25)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.antiderivative(jet_t<scalar_t>{0.75, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG

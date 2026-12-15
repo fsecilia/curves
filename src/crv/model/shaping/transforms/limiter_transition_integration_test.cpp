@@ -3,11 +3,14 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
+#include <crv/model/curves/power_law.hpp>
+#include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
 #include <crv/model/shaping/transitions/construction/transition_factory_builder.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
 
 namespace crv::shaping::transforms {
 namespace {
@@ -125,6 +128,68 @@ TEST_F(
             return {product.transition.value(u) == scalar_t{0}, jet_calls};
         });
     EXPECT_EQ(actual, (std::pair{true, int_t{1}}));
+}
+
+struct limiter_nast_exception_test_t : Test
+{
+    using scalar_t = float_t;
+    using jet_t = crv::jet_t<scalar_t>;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    struct mock_antiderivative_t
+    {
+        virtual ~mock_antiderivative_t() = default;
+        MOCK_METHOD(scalar_t, evaluate, (scalar_t), (const));
+    };
+    StrictMock<mock_antiderivative_t> mock_antiderivative;
+
+    struct antiderivative_t
+    {
+        mock_antiderivative_t* mock;
+        auto domain_end() const noexcept -> scalar_t { return 0.5; }
+        auto operator()(scalar_t u) const -> scalar_t { return mock->evaluate(u); }
+    };
+
+    using transition_t = transitions::nast_t<scalar_t, antiderivative_t>;
+    using limiter_t = upper_limiter_t<scalar_t, transition_t>;
+    using curve_t = model::curves::power_law_t::evaluator_t<scalar_t>;
+    using sut_t = limited_curve_t<limiter_t, curve_t>;
+    static constexpr auto half_integral = scalar_t{0.0688874741344636};
+
+    auto construct() -> sut_t
+    {
+        EXPECT_CALL(mock_antiderivative, evaluate(0.5)).WillOnce(Return(half_integral));
+        auto limiter = limiter_t::construct(2.0, 0.5, transition_t{antiderivative_t{&mock_antiderivative}}).value();
+        return {std::move(limiter), curve_t{model::curves::power_law_t::params_t<scalar_t>{1.0, 1.0}}};
+    }
+};
+
+TEST_F(limiter_nast_exception_test_t, scalar_failure_escapes_limited_curve_and_allows_recovery)
+{
+    auto const sut = construct();
+    EXPECT_CALL(mock_antiderivative, evaluate(DoubleNear(0.5, 1e-14)))
+        .WillOnce(Throw(failure))
+        .WillOnce(Return(half_integral));
+    EXPECT_THAT([&] { static_cast<void>(sut(2.0)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    EXPECT_NEAR(sut(2.0), 1.5, 1e-14);
+}
+
+TEST_F(limiter_nast_exception_test_t, jet_failure_escapes_limited_curve_and_allows_recovery)
+{
+    auto const sut = construct();
+    auto const input = jet_t{2.0, 5.0};
+    EXPECT_CALL(mock_antiderivative, evaluate(DoubleNear(0.5, 1e-14)))
+        .WillOnce(Throw(failure))
+        .WillOnce(Return(half_integral));
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    auto const recovered = sut(input);
+    EXPECT_NEAR(primal(recovered), 1.5, 1e-14);
+    EXPECT_NEAR(tangent(recovered), 1.875, 1e-14);
 }
 
 } // namespace

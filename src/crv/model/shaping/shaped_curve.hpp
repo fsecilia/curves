@@ -16,7 +16,7 @@ template <typename input_t, typename curve_t, typename output_t> struct shaped_c
     curve_t curve;
     output_t out;
 
-    template <typename value_t> [[nodiscard]] constexpr auto operator()(value_t value) const noexcept -> value_t
+    template <typename value_t> [[nodiscard]] constexpr auto operator()(value_t value) const -> value_t
     {
         return out(curve(in(value)));
     }

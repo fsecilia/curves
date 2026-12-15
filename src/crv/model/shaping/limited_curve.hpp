@@ -22,7 +22,7 @@ public:
         : limiter_{std::move(limiter)}, curve_{std::move(curve)}
     {}
 
-    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const noexcept -> input_t
+    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const -> input_t
     {
         return limiter_.apply(curve_, input);
     }

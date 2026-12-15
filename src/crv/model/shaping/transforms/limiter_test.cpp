@@ -16,6 +16,12 @@ namespace {
 
 struct shaping_transforms_limiter_test_t : Test
 {
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
 
@@ -23,9 +29,9 @@ struct shaping_transforms_limiter_test_t : Test
     {
         virtual ~mock_transition_t() = default;
 
-        MOCK_METHOD(scalar_t, value, (scalar_t), (const, noexcept));
-        MOCK_METHOD(scalar_t, derivative, (scalar_t), (const, noexcept));
-        MOCK_METHOD(scalar_t, antiderivative, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, value, (scalar_t), (const));
+        MOCK_METHOD(scalar_t, derivative, (scalar_t), (const));
+        MOCK_METHOD(scalar_t, antiderivative, (scalar_t), (const));
     };
     StrictMock<mock_transition_t> mock_transition;
 
@@ -33,17 +39,17 @@ struct shaping_transforms_limiter_test_t : Test
     {
         mock_transition_t* mock;
 
-        auto value(scalar_t u) const noexcept -> scalar_t { return mock->value(u); }
-        auto derivative(scalar_t u) const noexcept -> scalar_t { return mock->derivative(u); }
-        auto antiderivative(scalar_t u) const noexcept -> scalar_t { return mock->antiderivative(u); }
+        auto value(scalar_t u) const -> scalar_t { return mock->value(u); }
+        auto derivative(scalar_t u) const -> scalar_t { return mock->derivative(u); }
+        auto antiderivative(scalar_t u) const -> scalar_t { return mock->antiderivative(u); }
 
-        auto value(jet_t u) const noexcept -> jet_t
+        auto value(jet_t u) const -> jet_t
         {
             auto const value = primal(u);
             return {this->value(value), derivative(value) * tangent(u)};
         }
 
-        auto antiderivative(jet_t u) const noexcept -> jet_t
+        auto antiderivative(jet_t u) const -> jet_t
         {
             auto const value = primal(u);
             return {antiderivative(value), this->value(value) * tangent(u)};
@@ -56,9 +62,9 @@ struct shaping_transforms_limiter_test_t : Test
     {
         virtual ~mock_curve_t() = default;
 
-        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const, noexcept));
-        MOCK_METHOD(jet_t, jet, (jet_t), (const, noexcept));
-        MOCK_METHOD(checked_result_t, try_evaluate, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, jet, (jet_t), (const));
+        MOCK_METHOD(checked_result_t, try_evaluate, (scalar_t), (const));
     };
     StrictMock<mock_curve_t> mock_curve;
 
@@ -66,9 +72,9 @@ struct shaping_transforms_limiter_test_t : Test
     {
         mock_curve_t* mock;
 
-        auto operator()(scalar_t input) const noexcept -> scalar_t { return mock->scalar(input); }
-        auto operator()(jet_t input) const noexcept -> jet_t { return mock->jet(input); }
-        auto try_evaluate(scalar_t input) const noexcept -> checked_result_t { return mock->try_evaluate(input); }
+        auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
+        auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
+        auto try_evaluate(scalar_t input) const -> checked_result_t { return mock->try_evaluate(input); }
     };
 
     using upper_t = upper_limiter_t<scalar_t, transition_t>;
@@ -655,6 +661,203 @@ TEST_F(shaping_transforms_limiter_test_t, rejects_positive_softness_that_rounds_
     EXPECT_CALL(mock_transition, antiderivative(scalar_t{0.5})).WillOnce(Return(half_integral));
     auto const result = lower_t::construct(huge, tiny, transition_t{&mock_transition});
     EXPECT_EQ(result, std::unexpected{limiter_error_t::log_half_width_not_positive});
+}
+
+TEST_F(shaping_transforms_limiter_test_t, positive_upper_plateau_skips_curve_jet)
+{
+    auto const sut = construct_upper();
+    auto const curve_value = std::exp(upper_upper_log() + scalar_t{1});
+    auto const input = jet_t{3.0, 7.0};
+    EXPECT_CALL(mock_curve, scalar(primal(input))).WillOnce(Return(curve_value));
+    EXPECT_EQ(sut.apply(curve_t{&mock_curve}, input), (jet_t{bound, 0.0}));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_identity_probes_scalar_then_evaluates_curve_jet)
+{
+    auto const sut = construct_upper();
+    auto const curve_value = std::exp(upper_lower_log() - scalar_t{1});
+    auto const input = jet_t{3.0, 7.0};
+    auto const curve_jet = jet_t{curve_value, 11.0};
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, scalar(primal(input))).WillOnce(Return(curve_value));
+    EXPECT_CALL(mock_curve, jet(input)).WillOnce(Return(curve_jet));
+    EXPECT_EQ(sut.apply(curve_t{&mock_curve}, input), curve_jet);
+}
+
+TEST_F(shaping_transforms_limiter_test_t, zero_lower_scalar_propagates_nested_failure)
+{
+    auto const sut = lower_t::construct(0.0, 0.0, transition_t{&mock_transition}).value();
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, zero_lower_jet_propagates_nested_failure_without_scalar_probe)
+{
+    auto const sut = lower_t::construct(0.0, 0.0, transition_t{&mock_transition}).value();
+    EXPECT_CALL(mock_curve, jet(jet_t{3.0, 5.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{3.0, 5.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, zero_lower_checked_propagates_nested_failure)
+{
+    auto const sut = lower_t::construct(0.0, 0.0, transition_t{&mock_transition}).value();
+    EXPECT_CALL(mock_curve, try_evaluate(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.try_apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_construction_propagates_integral_failure)
+{
+    EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(upper_t::construct(bound, delta_y, transition_t{&mock_transition})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_scalar_propagates_integral_failure)
+{
+    auto const sut = construct_upper();
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(bound)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_jet_propagates_integral_failure)
+{
+    auto const sut = construct_upper();
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{bound, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_checked_propagates_integral_failure)
+{
+    auto const sut = construct_upper();
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, try_evaluate(3.0)).WillOnce(Return(checked_result_t{bound}));
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.try_apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_jet_propagates_transition_value_failure)
+{
+    auto const sut = construct_upper();
+    InSequence sequence;
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Return(half_integral));
+    EXPECT_CALL(mock_transition, value(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{bound, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_scalar_propagates_nested_failure)
+{
+    auto const sut = construct_upper();
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_jet_scalar_probe_propagates_nested_failure)
+{
+    auto const sut = construct_upper();
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{3.0, 5.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_checked_propagates_nested_failure)
+{
+    auto const sut = construct_upper();
+    EXPECT_CALL(mock_curve, try_evaluate(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.try_apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, upper_jet_propagates_nested_jet_failure)
+{
+    auto const sut = construct_upper();
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Return(bound));
+    EXPECT_CALL(mock_curve, jet((jet_t{3.0, 5.0}))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{3.0, 5.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_construction_propagates_integral_failure)
+{
+    EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(lower_t::construct(bound, delta_y, transition_t{&mock_transition})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_scalar_propagates_integral_failure)
+{
+    auto const sut = construct_lower();
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(bound)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_jet_propagates_integral_failure)
+{
+    auto const sut = construct_lower();
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{bound, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_checked_propagates_integral_failure)
+{
+    auto const sut = construct_lower();
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, try_evaluate(3.0)).WillOnce(Return(checked_result_t{bound}));
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.try_apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_jet_propagates_transition_value_failure)
+{
+    auto const sut = construct_lower();
+    InSequence sequence;
+    EXPECT_CALL(mock_transition, antiderivative(DoubleNear(0.5, tolerance))).WillOnce(Return(half_integral));
+    EXPECT_CALL(mock_transition, value(DoubleNear(0.5, tolerance))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{bound, 3.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_scalar_propagates_nested_failure)
+{
+    auto const sut = construct_lower();
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_jet_scalar_probe_propagates_nested_failure)
+{
+    auto const sut = construct_lower();
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{3.0, 5.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_checked_propagates_nested_failure)
+{
+    auto const sut = construct_lower();
+    EXPECT_CALL(mock_curve, try_evaluate(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.try_apply(curve_t{&mock_curve}, 3.0)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_transforms_limiter_test_t, lower_jet_propagates_nested_jet_failure)
+{
+    auto const sut = construct_lower();
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, scalar(3.0)).WillOnce(Return(bound));
+    EXPECT_CALL(mock_curve, jet((jet_t{3.0, 5.0}))).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{3.0, 5.0})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 } // namespace

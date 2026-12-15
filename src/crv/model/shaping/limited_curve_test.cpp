@@ -14,6 +14,12 @@ namespace {
 
 struct shaping_limited_curve_test_t : Test
 {
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
 
@@ -28,8 +34,8 @@ struct shaping_limited_curve_test_t : Test
     {
         virtual ~mock_limiter_t() = default;
 
-        MOCK_METHOD(scalar_t, scalar, (scalar_t curve_marker, scalar_t input), (const, noexcept));
-        MOCK_METHOD(jet_t, jet, (scalar_t curve_marker, jet_t input), (const, noexcept));
+        MOCK_METHOD(scalar_t, scalar, (scalar_t curve_marker, scalar_t input), (const));
+        MOCK_METHOD(jet_t, jet, (scalar_t curve_marker, jet_t input), (const));
     };
     StrictMock<mock_limiter_t> mock_limiter;
 
@@ -37,12 +43,9 @@ struct shaping_limited_curve_test_t : Test
     {
         mock_limiter_t* mock;
 
-        auto apply(curve_t const& curve, scalar_t input) const noexcept -> scalar_t
-        {
-            return mock->scalar(curve.marker, input);
-        }
+        auto apply(curve_t const& curve, scalar_t input) const -> scalar_t { return mock->scalar(curve.marker, input); }
 
-        auto apply(curve_t const& curve, jet_t input) const noexcept -> jet_t { return mock->jet(curve.marker, input); }
+        auto apply(curve_t const& curve, jet_t input) const -> jet_t { return mock->jet(curve.marker, input); }
     };
 
     using sut_t = limited_curve_t<limiter_t, curve_t>;
@@ -66,6 +69,20 @@ TEST_F(shaping_limited_curve_test_t, forwards_jet_composition_to_limiter)
     auto const expected = jet_t{scalar_t{11}, scalar_t{13}};
     EXPECT_CALL(mock_limiter, jet(marker, input)).WillOnce(Return(expected));
     EXPECT_EQ(sut(input), expected);
+}
+
+TEST_F(shaping_limited_curve_test_t, propagates_limiter_scalar_failure)
+{
+    EXPECT_CALL(mock_limiter, scalar(marker, scalar_t{3})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(scalar_t{3})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_limited_curve_test_t, propagates_limiter_jet_failure)
+{
+    EXPECT_CALL(mock_limiter, jet(marker, jet_t{3.0, 5.0})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(jet_t{3.0, 5.0})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 } // namespace

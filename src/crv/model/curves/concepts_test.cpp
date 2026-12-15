@@ -130,7 +130,7 @@ struct wrong_critical_points_curve_t
 };
 
 static_assert(is_curve<valid_curve_t, real_t>);
-static_assert(!is_curve<throwing_curve_t, real_t>);
+static_assert(is_curve<throwing_curve_t, real_t>);
 static_assert(!is_curve<wrong_return_curve_t, real_t>);
 static_assert(!is_curve<wrong_arity_curve_t, real_t>);
 static_assert(!is_curve<wrong_scalar_curve_t, real_t>);

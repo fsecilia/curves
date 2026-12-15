@@ -27,16 +27,13 @@ public:
         : transform_{std::move(transform)}, curve_{std::move(curve)}
     {}
 
-    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const noexcept -> input_t
+    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const -> input_t
     {
         return transform_.apply(curve_(input));
     }
 
     /// output scaling leaves the nested input domain unchanged
-    [[nodiscard]] auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
-    {
-        return curve_.input_domain();
-    }
+    [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return curve_.input_domain(); }
 
     /// output scaling leaves x-space critical points unchanged
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return curve_.critical_points(); }

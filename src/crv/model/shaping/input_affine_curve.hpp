@@ -26,12 +26,12 @@ public:
     using nested_curve_t = t_nested_curve_t;
     using scalar_t = nested_curve_t::scalar_t;
 
-    constexpr input_affine_curve_t(transform_t transform, nested_curve_t curve) noexcept
+    constexpr input_affine_curve_t(transform_t transform, nested_curve_t curve)
         : transform_{std::move(transform)}, curve_{std::move(curve)},
           input_domain_{transform_.preimage(curve_.input_domain())}
     {}
 
-    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const noexcept -> input_t
+    template <typename input_t> [[nodiscard]] auto operator()(input_t input) const -> input_t
     {
         assert(input_domain_.contains(primal(input)) && "input_affine_curve_t: input outside domain");
         return curve_(transform_.apply(input));

@@ -17,6 +17,12 @@ namespace {
 
 struct shaping_input_affine_curve_test_t : Test
 {
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
     using input_domain_t = model::input_domain_t<scalar_t>;
@@ -24,10 +30,11 @@ struct shaping_input_affine_curve_test_t : Test
     struct mock_transform_t
     {
         virtual ~mock_transform_t() = default;
+        MOCK_METHOD(input_domain_t, preimage, (input_domain_t), (const));
 
-        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const, noexcept));
-        MOCK_METHOD(jet_t, jet, (jet_t), (const, noexcept));
-        MOCK_METHOD(std::optional<scalar_t>, inverse, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, jet, (jet_t), (const));
+        MOCK_METHOD(std::optional<scalar_t>, inverse, (scalar_t), (const));
     };
     StrictMock<mock_transform_t> mock_transform;
 
@@ -35,22 +42,20 @@ struct shaping_input_affine_curve_test_t : Test
     {
         mock_transform_t* mock;
 
-        [[nodiscard]] auto preimage(input_domain_t domain) const noexcept -> input_domain_t { return domain; }
-        [[nodiscard]] auto apply(scalar_t input) const noexcept -> scalar_t { return mock->scalar(input); }
-        [[nodiscard]] auto apply(jet_t input) const noexcept -> jet_t { return mock->jet(input); }
-        [[nodiscard]] auto try_inverse(scalar_t input) const noexcept -> std::optional<scalar_t>
-        {
-            return mock->inverse(input);
-        }
+        [[nodiscard]] auto preimage(input_domain_t domain) const -> input_domain_t { return mock->preimage(domain); }
+        [[nodiscard]] auto apply(scalar_t input) const -> scalar_t { return mock->scalar(input); }
+        [[nodiscard]] auto apply(jet_t input) const -> jet_t { return mock->jet(input); }
+        [[nodiscard]] auto try_inverse(scalar_t input) const -> std::optional<scalar_t> { return mock->inverse(input); }
     };
 
     struct mock_curve_t
     {
         virtual ~mock_curve_t() = default;
 
-        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const, noexcept));
-        MOCK_METHOD(jet_t, jet, (jet_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, jet, (jet_t), (const));
         MOCK_METHOD(std::vector<scalar_t>, critical_points, (), (const));
+        MOCK_METHOD(input_domain_t, input_domain, (), (const));
     };
     StrictMock<mock_curve_t> mock_curve;
 
@@ -60,18 +65,23 @@ struct shaping_input_affine_curve_test_t : Test
 
         mock_curve_t* mock;
 
-        [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t { return mock->scalar(input); }
-        [[nodiscard]] auto operator()(jet_t input) const noexcept -> jet_t { return mock->jet(input); }
-        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
-        {
-            return model::input_domain_t<scalar_t>::full();
-        }
+        [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
+        [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
+        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return mock->input_domain(); }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
     static_assert(is_curve<curve_t, scalar_t>);
 
-    input_affine_curve_t<transform_t, curve_t> sut{transform_t{&mock_transform}, curve_t{&mock_curve}};
+    using sut_t = input_affine_curve_t<transform_t, curve_t>;
+    auto construct() -> sut_t
+    {
+        InSequence sequence;
+        EXPECT_CALL(mock_curve, input_domain()).WillOnce(Return(input_domain_t::full()));
+        EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Return(input_domain_t::full()));
+        return {transform_t{&mock_transform}, curve_t{&mock_curve}};
+    }
+    sut_t sut = construct();
 };
 
 TEST_F(shaping_input_affine_curve_test_t, composes_scalar_transform_before_curve)
@@ -109,6 +119,63 @@ TEST_F(shaping_input_affine_curve_test_t, omits_unrepresentable_inverse_critical
     EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{2}));
     EXPECT_CALL(mock_transform, inverse(scalar_t{2})).WillOnce(Return(std::nullopt));
     EXPECT_TRUE(sut.critical_points().empty());
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_transform_scalar_failure)
+{
+    EXPECT_CALL(mock_transform, scalar(scalar_t{3})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(scalar_t{3})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_curve_scalar_failure)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_transform, scalar(scalar_t{3})).WillOnce(Return(scalar_t{5}));
+    EXPECT_CALL(mock_curve, scalar(scalar_t{5})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(scalar_t{3})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_transform_jet_failure)
+{
+    EXPECT_CALL(mock_transform, jet(jet_t{3.0, 5.0})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(jet_t{3.0, 5.0})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_curve_jet_failure)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_transform, jet(jet_t{3.0, 5.0})).WillOnce(Return(jet_t{7.0, 11.0}));
+    EXPECT_CALL(mock_curve, jet(jet_t{7.0, 11.0})).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(jet_t{3.0, 5.0})); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_nested_domain_construction_failure)
+{
+    EXPECT_CALL(mock_curve, input_domain()).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut_t(transform_t{&mock_transform}, curve_t{&mock_curve})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_preimage_construction_failure)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, input_domain()).WillOnce(Return(input_domain_t::full()));
+    EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut_t(transform_t{&mock_transform}, curve_t{&mock_curve})); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(shaping_input_affine_curve_test_t, propagates_critical_point_inverse_failure)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{3.0, 5.0}));
+    EXPECT_CALL(mock_transform, inverse(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 TEST(shaping_input_affine_domain_test_t, stores_completed_transform_preimage)

@@ -90,7 +90,8 @@ public:
             }};
     }
 
-    [[nodiscard]] auto try_apply(scalar_t input) const noexcept -> std::optional<scalar_t>
+    // reports unrepresentable scalar mappings; transition exceptions propagate unchanged
+    [[nodiscard]] auto try_apply(scalar_t input) const -> std::optional<scalar_t>
     {
         if (!std::isfinite(input)) return std::nullopt;
 
@@ -99,14 +100,14 @@ public:
         return output;
     }
 
-    [[nodiscard]] auto apply(scalar_t input) const noexcept -> scalar_t
+    [[nodiscard]] auto apply(scalar_t input) const -> scalar_t
     {
         auto const output = try_apply(input);
         assert(output.has_value() && "domain_warp_t: transformed scalar must be finite and representable");
         return *output;
     }
 
-    [[nodiscard]] auto apply(jet_t input) const noexcept -> jet_t
+    [[nodiscard]] auto apply(jet_t input) const -> jet_t
     {
         auto const input_value = primal(input);
         assert(std::isfinite(input_value) && "domain_warp_t: jet primal must be finite");
@@ -123,13 +124,12 @@ public:
         return {output, transition_.value(u) * tangent(input)};
     }
 
-    template <typename curve_t>
-    [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const noexcept -> scalar_t
+    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const -> scalar_t
     {
         return curve(apply(input));
     }
 
-    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const noexcept -> jet_t
+    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const -> jet_t
     {
         auto const input_value = primal(input);
         assert(std::isfinite(input_value) && "domain_warp_t: jet primal must be finite");
@@ -139,8 +139,7 @@ public:
     }
 
     /// exact outer-input preimage of a nested input domain
-    [[nodiscard]] auto preimage(model::input_domain_t<scalar_t> nested_domain) const noexcept
-        -> model::input_domain_t<scalar_t>
+    [[nodiscard]] auto preimage(model::input_domain_t<scalar_t> nested_domain) const -> model::input_domain_t<scalar_t>
     {
         using domain_t = model::input_domain_t<scalar_t>;
         if (nested_domain.empty() || nested_domain.last() < scalar_t{0}) return {};
@@ -173,7 +172,7 @@ public:
     }
 
     /// unique finite preimage for a reachable positive nested critical point, when representable
-    [[nodiscard]] auto try_preimage_critical_point(scalar_t nested_point) const noexcept -> std::optional<scalar_t>
+    [[nodiscard]] auto try_preimage_critical_point(scalar_t nested_point) const -> std::optional<scalar_t>
     {
         assert(std::isfinite(nested_point) && "domain_warp_t: nested critical point must be finite");
         if (nested_point <= scalar_t{0}) return std::nullopt;
@@ -187,7 +186,7 @@ public:
         }
 
         auto const preimage = bisect_lower_bound_t{}(hold_width_, geometry_->support_end, nested_point,
-            [this](scalar_t input) noexcept { return apply_unchecked(input); });
+            [this](scalar_t input) { return apply_unchecked(input); });
         return !preimage || *preimage <= hold_width_ || *preimage >= geometry_->support_end ? std::nullopt : preimage;
     }
 
@@ -222,7 +221,7 @@ private:
         return region_t::progression;
     }
 
-    [[nodiscard]] auto first_at_least(scalar_t target) const noexcept -> std::optional<scalar_t>
+    [[nodiscard]] auto first_at_least(scalar_t target) const -> std::optional<scalar_t>
     {
         assert(std::isfinite(target) && target > scalar_t{0} && "domain_warp_t: invalid lower target");
         auto const max = std::numeric_limits<scalar_t>::max();
@@ -230,20 +229,20 @@ private:
         if (!geometry_)
         {
             return bisect_first_true_t{}(
-                hold_width_, max, [this, target](scalar_t input) noexcept { return apply_unchecked(input) >= target; });
+                hold_width_, max, [this, target](scalar_t input) { return apply_unchecked(input) >= target; });
         }
 
         if (target <= geometry_->transition_output_end)
         {
             return bisect_first_true_t{}(hold_width_, geometry_->support_end,
-                [this, target](scalar_t input) noexcept { return apply_unchecked(input) >= target; });
+                [this, target](scalar_t input) { return apply_unchecked(input) >= target; });
         }
 
-        return bisect_first_true_t{}(geometry_->support_end, max,
-            [this, target](scalar_t input) noexcept { return apply_unchecked(input) >= target; });
+        return bisect_first_true_t{}(
+            geometry_->support_end, max, [this, target](scalar_t input) { return apply_unchecked(input) >= target; });
     }
 
-    [[nodiscard]] auto first_above(scalar_t target) const noexcept -> std::optional<scalar_t>
+    [[nodiscard]] auto first_above(scalar_t target) const -> std::optional<scalar_t>
     {
         assert(std::isfinite(target) && "domain_warp_t: invalid upper target");
         auto const max = std::numeric_limits<scalar_t>::max();
@@ -251,17 +250,17 @@ private:
         if (!geometry_)
         {
             return bisect_first_true_t{}(
-                hold_width_, max, [this, target](scalar_t input) noexcept { return apply_unchecked(input) > target; });
+                hold_width_, max, [this, target](scalar_t input) { return apply_unchecked(input) > target; });
         }
 
         if (target < geometry_->transition_output_end)
         {
             return bisect_first_true_t{}(hold_width_, geometry_->support_end,
-                [this, target](scalar_t input) noexcept { return apply_unchecked(input) > target; });
+                [this, target](scalar_t input) { return apply_unchecked(input) > target; });
         }
 
-        return bisect_first_true_t{}(geometry_->support_end, max,
-            [this, target](scalar_t input) noexcept { return apply_unchecked(input) > target; });
+        return bisect_first_true_t{}(
+            geometry_->support_end, max, [this, target](scalar_t input) { return apply_unchecked(input) > target; });
     }
 
     [[nodiscard]] auto progression_lag() const noexcept -> scalar_t
@@ -270,7 +269,7 @@ private:
         return geometry_->lag;
     }
 
-    [[nodiscard]] auto apply_unchecked(scalar_t input) const noexcept -> scalar_t
+    [[nodiscard]] auto apply_unchecked(scalar_t input) const -> scalar_t
     {
         auto const region = classify(input);
         if (region == region_t::hold) return scalar_t{0};

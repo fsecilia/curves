@@ -7,14 +7,17 @@
 #include <crv/model/curves/power_law.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
+#include <crv/model/shaping/output_scaled_curve.hpp>
 #include <crv/model/shaping/transforms/domain_warp.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
+#include <crv/model/shaping/transforms/output_scale.hpp>
 #include <crv/model/shaping/transitions/construction/transition_factory_builder.hpp>
 #include <crv/model/shaping/transitions/continuity.hpp>
 #include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -204,6 +207,96 @@ TEST(domain_warp_nast_integration_test_t, composes_with_retained_numerical_antid
     });
 
     EXPECT_NEAR(actual, 2.0 * 0.0688874741344636, 4e-14);
+}
+
+struct domain_warp_nast_exception_test_t : Test
+{
+    using scalar_t = float_t;
+    using jet_t = crv::jet_t<scalar_t>;
+    using input_domain_t = model::input_domain_t<scalar_t>;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    struct mock_antiderivative_t
+    {
+        virtual ~mock_antiderivative_t() = default;
+        MOCK_METHOD(scalar_t, evaluate, (scalar_t), (const));
+    };
+    StrictMock<mock_antiderivative_t> mock_antiderivative;
+
+    struct antiderivative_t
+    {
+        mock_antiderivative_t* mock;
+        auto domain_end() const noexcept -> scalar_t { return 0.5; }
+        auto operator()(scalar_t u) const -> scalar_t { return mock->evaluate(u); }
+    };
+
+    struct curve_t : identity_curve_t
+    {
+        auto critical_points() const -> std::vector<scalar_t> { return {0.375}; }
+    };
+
+    using transition_t = transitions::nast_t<scalar_t, antiderivative_t>;
+    using warp_t = transforms::domain_warp_t<scalar_t, transition_t>;
+    using warped_curve_t = domain_warp_curve_t<warp_t, curve_t>;
+    using scale_t = transforms::output_scale_t<scalar_t>;
+    using sut_t = output_scaled_curve_t<scale_t, warped_curve_t>;
+
+    auto construct_warp() -> warp_t
+    {
+        return warp_t::construct(2.0, 4.0, transition_t{antiderivative_t{&mock_antiderivative}}).value();
+    }
+
+    auto construct() -> sut_t { return {scale_t::construct(2.0).value(), warped_curve_t{construct_warp(), curve_t{}}}; }
+};
+
+TEST_F(domain_warp_nast_exception_test_t, lower_domain_search_failure_escapes_wrapper_construction)
+{
+    auto const warp = construct_warp();
+    EXPECT_CALL(mock_antiderivative, evaluate(0.375)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(warped_curve_t{warp, curve_t{identity_curve_t{{0.375, 4.0}}}}); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(domain_warp_nast_exception_test_t, upper_domain_search_failure_escapes_wrapper_construction)
+{
+    auto const warp = construct_warp();
+    EXPECT_CALL(mock_antiderivative, evaluate(0.375)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(warped_curve_t{warp, curve_t{identity_curve_t{{0.0, 0.375}}}}); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(domain_warp_nast_exception_test_t, critical_point_search_failure_escapes_composed_collection)
+{
+    auto const sut = construct();
+    EXPECT_CALL(mock_antiderivative, evaluate(0.375)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(domain_warp_nast_exception_test_t, reflected_scalar_failure_escapes_composition_and_allows_recovery)
+{
+    auto const sut = construct();
+    auto constexpr quarter_integral = scalar_t{0.0027601852110934675};
+    EXPECT_CALL(mock_antiderivative, evaluate(0.25)).WillOnce(Throw(failure)).WillOnce(Return(quarter_integral));
+    EXPECT_THAT([&] { static_cast<void>(sut(5.0)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    EXPECT_NEAR(sut(5.0), 8.0 * (0.25 + quarter_integral), 1e-14);
+}
+
+TEST_F(domain_warp_nast_exception_test_t, jet_failure_escapes_composition_and_allows_recovery)
+{
+    auto const sut = construct();
+    auto constexpr quarter_integral = scalar_t{0.0027601852110934675};
+    auto const input = jet_t{3.0, 5.0};
+    EXPECT_CALL(mock_antiderivative, evaluate(0.25)).WillOnce(Throw(failure)).WillOnce(Return(quarter_integral));
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    auto const recovered = sut(input);
+    EXPECT_NEAR(primal(recovered), 8.0 * quarter_integral, 1e-14);
+    EXPECT_NEAR(tangent(recovered), 10.0 * 0.06496916912866406, 1e-14);
 }
 
 } // namespace
