@@ -45,7 +45,7 @@ public:
     template <typename target_t>
     constexpr auto operator()(auto& spline, target_t&& target, critical_points_t critical_points) -> result_t
     {
-        assert(workspace_.empty());
+        // A failed request may leave partially constructed intervals in the workspace.
         workspace_.clear();
 
         std::ranges::sort(critical_points);
@@ -55,27 +55,13 @@ public:
         auto unseeded_state = typename typestates_t::initial_t{workspace_};
         auto const& construction_target = target;
         auto unrefined_state = seed_refinement_pool_(std::move(unseeded_state), construction_target, critical_points);
-        if (!unrefined_state)
-        {
-            auto const error = unrefined_state.error();
-            workspace_.clear();
-            return std::unexpected{error};
-        }
+        if (!unrefined_state) return std::unexpected{unrefined_state.error()};
 
         auto unassembled_state = refine_(std::move(*unrefined_state), construction_target);
-        if (!unassembled_state)
-        {
-            workspace_.clear();
-            return std::unexpected{std::move(unassembled_state).error()};
-        }
+        if (!unassembled_state) return std::unexpected{std::move(unassembled_state).error()};
 
         auto const assembly_result = assemble_(std::move(*unassembled_state), spline);
-        if (!assembly_result)
-        {
-            auto const error = assembly_result.error();
-            workspace_.clear();
-            return std::unexpected{error};
-        }
+        if (!assembly_result) return std::unexpected{assembly_result.error()};
 
         assert(workspace_.empty());
         return {};

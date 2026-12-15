@@ -11,6 +11,7 @@
 #include <gmock/gmock.h>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace crv::spline {
 namespace {
@@ -437,6 +438,130 @@ TEST_F(assembler_tangent_failure_test_t, preserves_destination_and_exact_error)
 
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), failure);
+    EXPECT_EQ(spline, original_spline);
+}
+
+struct assembler_preparation_exception_test_t : Test
+{
+    using intervals_t = std::vector<interval_t>;
+    using keys_t = std::array<x_t, segment_locator_t::total_key_count>;
+    using segments_t = std::array<segment_t, spline_t::max_segment_count>;
+    using tangent_result_t = std::expected<int_t, spline_construction_error_t<x_t>>;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{29};
+
+    struct mock_sorter_t
+    {
+        virtual ~mock_sorter_t() = default;
+        MOCK_METHOD(void, call, (intervals_t&), (noexcept));
+    };
+    StrictMock<mock_sorter_t> mock_sorter;
+    struct sorter_t
+    {
+        mock_sorter_t* mock;
+        auto operator()(intervals_t& intervals) const noexcept -> void { mock->call(intervals); }
+    };
+
+    struct mock_projector_t
+    {
+        virtual ~mock_projector_t() = default;
+        MOCK_METHOD(void, call, (intervals_t const&, segments_t&), (noexcept));
+    };
+    StrictMock<mock_projector_t> mock_projector;
+    struct projector_t
+    {
+        mock_projector_t* mock;
+        auto operator()(intervals_t const& intervals, segments_t& segments) const noexcept -> void
+        {
+            mock->call(intervals, segments);
+        }
+    };
+
+    struct mock_key_preparer_t
+    {
+        virtual ~mock_key_preparer_t() = default;
+        MOCK_METHOD(void, call, (intervals_t const&, keys_t&, x_t), (noexcept));
+    };
+    StrictMock<mock_key_preparer_t> mock_key_preparer;
+    struct key_preparer_t
+    {
+        mock_key_preparer_t* mock;
+        auto operator()(intervals_t const& intervals, keys_t& keys, x_t x_max) const noexcept -> void
+        {
+            mock->call(intervals, keys, x_max);
+        }
+    };
+
+    struct mock_locator_validator_t
+    {
+        virtual ~mock_locator_validator_t() = default;
+        MOCK_METHOD(bool, call, (keys_t const&, x_t, int_t), (noexcept));
+    };
+    StrictMock<mock_locator_validator_t> mock_locator_validator;
+    struct locator_validator_t
+    {
+        mock_locator_validator_t* mock;
+        auto operator()(keys_t const& keys, x_t x_max, int_t count) const noexcept -> bool
+        {
+            return mock->call(keys, x_max, count);
+        }
+    };
+
+    struct mock_tangent_extender_t
+    {
+        virtual ~mock_tangent_extender_t() = default;
+        MOCK_METHOD(tangent_result_t, call, (interval_t const&));
+    };
+    StrictMock<mock_tangent_extender_t> mock_tangent_extender;
+    struct throwing_tangent_extender_t
+    {
+        using error_t = spline_construction_error_t<x_t>;
+        using result_t = tangent_result_t;
+        mock_tangent_extender_t* mock;
+        auto operator()(interval_t const& interval) const -> result_t { return mock->call(interval); }
+    };
+
+    workspace_t workspace{
+        .completed_intervals = {
+            {.subdomain = {.left_x = x_t{0}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 73}}},
+            {.subdomain = {.left_x = x_t{20}}, .approximation = interval_t::approximation_t{.segment = {.payload_id = 47}}},
+        },
+    };
+    typestate_t state{workspace};
+    spline_t spline{
+        .segments = {{{.payload_id = 1}, {.payload_id = 2}, {.payload_id = 3}}},
+        .segment_locator = segment_locator_t{keys_t{x_t{4}, x_t{100}}, x_t{100}, 2},
+        .extend_final_tangent = 7,
+    };
+    spline_t const original_spline = spline;
+
+    using sut_t = assembler_t<typestate_t, interval_t, sorter_t, projector_t, key_preparer_t, locator_validator_t,
+        throwing_tangent_extender_t, 100>;
+    sut_t sut{
+        .sort_intervals = {&mock_sorter},
+        .project_segments = {&mock_projector},
+        .prepare_locator_keys = {&mock_key_preparer},
+        .validate_segment_locator = {&mock_locator_validator},
+        .extend_tangent = {&mock_tangent_extender},
+    };
+};
+
+TEST_F(assembler_preparation_exception_test_t, propagates_preparation_exception_without_commit)
+{
+    auto const keys = keys_t{x_t{20}, x_t{100}};
+    InSequence seq;
+    EXPECT_CALL(mock_sorter, call(Ref(workspace.completed_intervals)));
+    EXPECT_CALL(mock_key_preparer, call(Ref(workspace.completed_intervals), _, x_t{100}))
+        .WillOnce(SetArgReferee<1>(keys));
+    EXPECT_CALL(mock_locator_validator, call(keys, x_t{100}, 2)).WillOnce(Return(true));
+    EXPECT_CALL(mock_tangent_extender, call(Ref(workspace.completed_intervals.back()))).WillOnce(Throw(failure));
+
+    EXPECT_THAT([this] { static_cast<void>(sut(std::move(state), spline)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
     EXPECT_EQ(spline, original_spline);
 }
 

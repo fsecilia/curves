@@ -9,6 +9,7 @@
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
+#include <vector>
 
 namespace crv::spline {
 namespace {
@@ -34,12 +35,18 @@ struct spline_generator_test_t : Test
 
     using refinement_pool_t = int_t;
 
-    bool workspace_empty = true;
+    struct scratch_t
+    {
+        int_t pending = 0;
+        int_t completed = 0;
+    };
+    scratch_t scratch;
+
     struct workspace_t
     {
-        bool empty() const { return *empty_; }
-        void clear() { *empty_ = true; }
-        bool* empty_ = nullptr;
+        auto empty() const noexcept -> bool { return scratch->pending == 0 && scratch->completed == 0; }
+        auto clear() noexcept -> void { *scratch = {}; }
+        scratch_t* scratch;
     };
 
     struct initial_state_t
@@ -130,7 +137,7 @@ struct spline_generator_test_t : Test
         refinement_seeder_t{&mock_seeder},
         refiner_t{&mock_refiner},
         assembler_t{&mock_assembler},
-        workspace_t{&workspace_empty},
+        workspace_t{&scratch},
     };
 
     spline_t spline;
@@ -220,83 +227,194 @@ TEST_F(spline_generator_test_t, passes_spline_reference_to_assembler)
     EXPECT_TRUE(generator(spline, target, {}));
 }
 
-TEST_F(spline_generator_test_t, seeding_failure_clears_workspace_without_assembling_or_mutating_spline)
+TEST_F(spline_generator_test_t, clears_dirty_initial_workspace_before_seeding)
+{
+    scratch = {.pending = 2, .completed = 3};
+    InSequence seq;
+    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([](initial_state_t state, auto const&, auto) {
+        EXPECT_TRUE(state.ws.empty());
+        return successful_seed(state);
+    });
+    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([](unrefined_state_t state, auto const&) {
+        return successful_refinement(state);
+    });
+    EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce(Return(assembly_result_t{}));
+
+    EXPECT_TRUE(generator(spline, target, {}));
+}
+
+struct spline_generator_retry_test_t : spline_generator_test_t
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure_exception{19};
+    int_t const initial_id = 17;
+    int_t const retry_id = 23;
+
+    auto expect_seed() -> void
+    {
+        EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([this](initial_state_t state, auto const&, auto) {
+            EXPECT_TRUE(state.ws.empty());
+            scratch.pending = 2;
+            return successful_seed(state);
+        });
+    }
+
+    auto expect_refinement() -> void
+    {
+        EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([this](unrefined_state_t state, auto const&) {
+            scratch = {.completed = 2};
+            return successful_refinement(state);
+        });
+    }
+
+    // expects a complete request with clean entry and a newly published destination
+    auto expect_success(int_t id) -> void
+    {
+        InSequence seq;
+        expect_seed();
+        expect_refinement();
+        EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce([id](unassembled_state_t state, spline_t& dest) {
+            dest.id = id;
+            state.workspace.clear();
+            return assembly_result_t{};
+        });
+    }
+
+    auto SetUp() -> void override
+    {
+        expect_success(initial_id);
+        ASSERT_TRUE(generator(spline, target, {}));
+        ASSERT_EQ(spline.id, initial_id);
+    }
+
+    auto expect_retry() -> void
+    {
+        EXPECT_EQ(spline.id, initial_id);
+        expect_success(retry_id);
+        ASSERT_TRUE(generator(spline, target, {}));
+        EXPECT_EQ(spline.id, retry_id);
+    }
+
+    auto expect_exception() -> void
+    {
+        EXPECT_THAT([this] { static_cast<void>(generator(spline, target, {})); },
+            Throws<exception_t>(Field(&exception_t::code, failure_exception.code)));
+    }
+};
+
+TEST_F(spline_generator_retry_test_t, reuses_workspace_after_success)
+{
+    expect_retry();
+}
+
+TEST_F(spline_generator_retry_test_t, preserves_seeding_error_and_retries)
 {
     auto const failure = error_t{
         .reason = spline_construction_error_reason_t::gain_anchor_not_representable,
         .left = x_t{3},
         .right = x_t{4},
     };
-    auto const original_spline = spline;
-
-    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([&](auto, auto const&, auto) -> seeding_result_t {
-        workspace_empty = false;
+    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([&](initial_state_t state, auto const&, auto) -> seeding_result_t {
+        EXPECT_TRUE(state.ws.empty());
+        scratch.pending = 1;
         return std::unexpected{failure};
     });
 
     auto const result = generator(spline, target, {});
-
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), failure);
-    EXPECT_EQ(spline.id, original_spline.id);
-    EXPECT_TRUE(workspace_empty);
+    expect_retry();
 }
 
-TEST_F(spline_generator_test_t, failure_is_returned_without_assembling_or_mutating_spline)
+TEST_F(spline_generator_retry_test_t, preserves_refinement_error_and_retries)
 {
     auto const failure = error_t{
         .reason = spline_construction_error_reason_t::segment_budget_exhausted,
         .left = x_t{1},
         .right = x_t{2},
     };
-    auto const original_spline = spline;
-
-    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([](initial_state_t state, auto const&, auto) {
-        return successful_seed(state);
-    });
-    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce(Return(std::unexpected{failure}));
-
-    auto const result = generator(spline, target, {});
-
-    ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), failure);
-    EXPECT_EQ(spline.id, original_spline.id);
-    EXPECT_TRUE(workspace_empty);
-}
-
-TEST_F(spline_generator_test_t, assembly_failure_is_preserved_and_clears_workspace)
-{
-    auto const failure = error_t{
-        .reason = spline_construction_error_reason_t::gain_anchor_not_representable,
-        .left = x_t{5},
-        .right = x_t{6},
-    };
-
-    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([](initial_state_t state, auto const&, auto) {
-        return successful_seed(state);
-    });
-    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([](unrefined_state_t state, auto const&) {
-        return successful_refinement(state);
-    });
-    EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce([&](auto, auto&) -> assembly_result_t {
-        workspace_empty = false;
+    InSequence seq;
+    expect_seed();
+    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([&](unrefined_state_t, auto const&) -> refinement_result_t {
+        scratch = {.pending = 1, .completed = 1};
         return std::unexpected{failure};
     });
 
     auto const result = generator(spline, target, {});
-
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), failure);
-    EXPECT_TRUE(workspace_empty);
+    expect_retry();
 }
 
-#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
-TEST_F(spline_generator_test_t, asserts_when_initial_workspace_dirty)
+TEST_F(spline_generator_retry_test_t, preserves_assembly_error_and_retries)
 {
-    workspace_empty = false;
-    EXPECT_DEATH(static_cast<void>(generator(spline, target, {})), "workspace_.empty");
+    auto const failure = error_t{
+        .reason = spline_construction_error_reason_t::tangent_not_representable,
+        .left = x_t{5},
+        .right = x_t{6},
+    };
+    InSequence seq;
+    expect_seed();
+    expect_refinement();
+    EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce(Return(std::unexpected{failure}));
+
+    auto const result = generator(spline, target, {});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), failure);
+    expect_retry();
 }
-#endif
+
+TEST_F(spline_generator_retry_test_t, propagates_exception_before_scratch_mutation_and_retries)
+{
+    EXPECT_CALL(mock_seeder, call(_, _, _))
+        .WillOnce([this](initial_state_t state, auto const&, auto) -> seeding_result_t {
+            EXPECT_TRUE(state.ws.empty());
+            throw failure_exception;
+        });
+
+    expect_exception();
+    expect_retry();
+}
+
+TEST_F(spline_generator_retry_test_t, propagates_exception_after_partial_seeding_and_retries)
+{
+    EXPECT_CALL(mock_seeder, call(_, _, _))
+        .WillOnce([this](initial_state_t state, auto const&, auto) -> seeding_result_t {
+            EXPECT_TRUE(state.ws.empty());
+            scratch.pending = 1;
+            throw failure_exception;
+        });
+
+    expect_exception();
+    expect_retry();
+}
+
+TEST_F(spline_generator_retry_test_t, propagates_exception_after_partial_refinement_and_retries)
+{
+    InSequence seq;
+    expect_seed();
+    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([this](unrefined_state_t, auto const&) -> refinement_result_t {
+        scratch = {.pending = 1, .completed = 1};
+        throw failure_exception;
+    });
+
+    expect_exception();
+    expect_retry();
+}
+
+TEST_F(spline_generator_retry_test_t, propagates_exception_during_assembly_preparation_and_retries)
+{
+    InSequence seq;
+    expect_seed();
+    expect_refinement();
+    EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce(Throw(failure_exception));
+
+    expect_exception();
+    expect_retry();
+}
 
 struct spline_generator_factory_test_t : Test
 {

@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <gmock/gmock.h>
 #include <limits>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -323,6 +325,195 @@ TEST(spline_factory_integration_test, knot_ownership_and_tail_are_continuous_in_
 
     auto const first_beyond = x_t::literal(x_max.value + 1);
     EXPECT_EQ(evaluate_spline(spline, first_beyond), spline.extend_final_tangent(x_t::literal(1)));
+}
+
+struct spline_generator_reuse_integration_test_t : Test
+{
+    using policy_t = base_policy_t;
+    using scalar_t = policy_t::scalar_t;
+    using x_t = policy_t::x_t;
+    using y_t = policy_t::y_t;
+    using spline_t = policy_t::spline_t;
+    using critical_points_t = policy_t::spline_generator_t::critical_points_t;
+    using error_t = spline_construction_error_t<x_t>;
+    using segment_locator_t = policy_t::segment_locator_t;
+    using keys_t = std::array<x_t, segment_locator_t::total_key_count>;
+
+    // Assembly commits only after preparation. Its production writes cannot throw.
+    static_assert(std::is_nothrow_copy_assignable_v<policy_t::segment_t>);
+    static_assert(std::is_nothrow_constructible_v<segment_locator_t, keys_t const&, x_t, int_t>);
+    static_assert(std::is_nothrow_move_assignable_v<segment_locator_t>);
+    static_assert(std::is_nothrow_copy_assignable_v<policy_t::extended_tangent_t>);
+    static_assert(std::is_nothrow_destructible_v<policy_t::interval_t>);
+
+    struct target_t
+    {
+        scalar_t value;
+
+        constexpr auto gain(scalar_t) const noexcept -> scalar_t { return value; }
+        constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t> { return value * x; }
+    };
+
+    spline_t spline;
+    target_t const initial_target{2};
+    target_t const retry_target{3};
+    critical_points_t const initial_points{x_t{3}};
+    critical_points_t const retry_points{x_t{11}, x_t{19}};
+
+    // checks the published geometry and gain, including the final tangent continuation
+    auto expect_published(target_t const& target, critical_points_t const& points) -> void
+    {
+        auto const& locator = spline.segment_locator;
+        ASSERT_EQ(locator.segment_count(), int_cast<int_t>(points.size()) + 1);
+        EXPECT_EQ(locator.x_max(), policy_t::domain_end_fixed);
+        EXPECT_TRUE(validate_encoded_spline(spline));
+        auto const expected_gain = to_fixed<y_t>(target.value);
+        EXPECT_EQ(evaluate_spline(spline, x_t{0}), expected_gain);
+        for (auto i = int_t{0}; i < int_cast<int_t>(points.size()); ++i)
+        {
+            EXPECT_EQ(locator.segment_end(i), points[i]);
+            EXPECT_EQ(locator.segment_origin(i + 1), points[i]);
+            EXPECT_EQ(evaluate_spline(spline, points[i]), expected_gain);
+        }
+        EXPECT_EQ(evaluate_spline(spline, policy_t::domain_end_fixed), expected_gain);
+        EXPECT_EQ(evaluate_spline(spline, policy_t::domain_end_fixed + x_t{1}), expected_gain);
+    }
+
+    // compares the destination through its existing representation interfaces
+    auto expect_preserved(spline_t const& original) -> void
+    {
+        auto const& locator = spline.segment_locator;
+        auto const& original_locator = original.segment_locator;
+        ASSERT_EQ(locator.segment_count(), original_locator.segment_count());
+        EXPECT_EQ(locator.x_max(), original_locator.x_max());
+        for (auto i = int_t{0}; i < locator.segment_count(); ++i)
+        {
+            EXPECT_EQ(locator.segment_origin(i), original_locator.segment_origin(i));
+            EXPECT_EQ(locator.segment_end(i), original_locator.segment_end(i));
+        }
+        for (auto i = int_t{0}; i < spline_t::max_segment_count; ++i)
+            EXPECT_EQ(spline.segments[i].unpacked_segment(), original.segments[i].unpacked_segment());
+        EXPECT_EQ(spline.extend_final_tangent.slope, original.extend_final_tangent.slope);
+        EXPECT_EQ(spline.extend_final_tangent.y0, original.extend_final_tangent.y0);
+        EXPECT_EQ(spline.extend_final_tangent.x_max_delta, original.extend_final_tangent.x_max_delta);
+        EXPECT_TRUE(validate_encoded_spline(spline));
+    }
+};
+
+TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_gain_anchor_failure)
+{
+    auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    expect_published(initial_target, initial_points);
+    auto const original = spline;
+
+    // The first interval has no nonzero gain anchor. The second interval fails after the first was seeded.
+    auto const failure_target = target_t{2048};
+    auto const result = generator(spline, failure_target, {x_t{1}});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{.reason = spline_construction_error_reason_t::gain_anchor_not_representable,
+            .left = x_t{1},
+            .right = policy_t::domain_end_fixed}));
+    expect_preserved(original);
+
+    ASSERT_TRUE(generator(spline, retry_target, retry_points));
+    expect_published(retry_target, retry_points);
+}
+
+struct spline_generator_seeding_exception_integration_test_t : spline_generator_reuse_integration_test_t
+{
+    using subdomain_t = policy_t::subdomain_t;
+    using interval_result_t = policy_t::interval_factory_t::result_t;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{31};
+
+    struct mock_interval_factory_t
+    {
+        virtual ~mock_interval_factory_t() = default;
+        MOCK_METHOD(interval_result_t, call, (target_t const&, subdomain_t const&));
+    };
+    StrictMock<mock_interval_factory_t> mock_interval_factory;
+
+    // the seeder's interval-creation seam can propagate exceptions without changing numerical leaves
+    struct interval_factory_t
+    {
+        using error_t = spline_generator_seeding_exception_integration_test_t::error_t;
+        mock_interval_factory_t* mock;
+
+        auto operator()(target_t const& target, subdomain_t const& subdomain) const -> interval_result_t
+        {
+            return mock->call(target, subdomain);
+        }
+    };
+
+    policy_t::interval_factory_t const create_interval{
+        .segment_factory = spline_generator_factory_t<policy_t>{}.create_segment_factory(),
+        .calc_right_gain_slope = {},
+        .validate_segment = {.propagate = {.shifter = {}}},
+        .accept_final_endpoint = {},
+        .approximant_factory = {},
+        .convert_hermite = {},
+        .convert_local_coordinate = {},
+        .estimate_residual = {},
+    };
+
+    using seeder_t = refinement_pool_seeder_t<policy_t::typestates_t::unseeded_t, policy_t::subdomain_factory_t,
+        interval_factory_t, policy_t::max_segment_count, policy_t::log2_domain_end>;
+    using generator_t = spline_generator_t<scalar_t, x_t, spline_t, policy_t::typestates_t, policy_t::refinement_pool_t,
+        seeder_t, policy_t::refiner_t, policy_t::assembler_t>;
+    generator_t generator{
+        seeder_t{.create_subdomain = {}, .create_interval = {&mock_interval_factory}},
+        policy_t::refiner_t{.requires_subdivision = {.global_tolerance = policy_t::spline_gain_tolerance},
+            .subdivide = {.bisect = {}, .create_interval = create_interval}},
+        policy_t::assembler_t{.sort_intervals = {},
+            .project_segments = {},
+            .prepare_locator_keys = {},
+            .validate_segment_locator = {},
+            .extend_tangent = {.y_limit = policy_t::y_limit, .extract_float = {}, .validate = {}}},
+    };
+
+    auto expect_real_interval(x_t left, x_t right) -> void
+    {
+        EXPECT_CALL(mock_interval_factory,
+            call(_, AllOf(Field(&subdomain_t::left_x, left), Field(&subdomain_t::right_x, right))))
+            .WillOnce([this](target_t const& target, subdomain_t const& subdomain) {
+                return create_interval(target, subdomain);
+            });
+    }
+};
+
+TEST_F(spline_generator_seeding_exception_integration_test_t, reuses_real_workspace_after_partial_seeding_exception)
+{
+    InSequence seq;
+    expect_real_interval(x_t{0}, initial_points.front());
+    expect_real_interval(initial_points.front(), policy_t::domain_end_fixed);
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    expect_published(initial_target, initial_points);
+    auto const original = spline;
+
+    auto const failure_target = target_t{5};
+    auto const failure_points = critical_points_t{x_t{7}};
+    expect_real_interval(x_t{0}, failure_points.front());
+    EXPECT_CALL(mock_interval_factory,
+        call(_,
+            AllOf(Field(&subdomain_t::left_x, failure_points.front()),
+                Field(&subdomain_t::right_x, policy_t::domain_end_fixed))))
+        .WillOnce(Throw(failure));
+
+    EXPECT_THAT([&] { static_cast<void>(generator(spline, failure_target, failure_points)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    expect_preserved(original);
+
+    expect_real_interval(x_t{0}, retry_points.front());
+    expect_real_interval(retry_points.front(), retry_points.back());
+    expect_real_interval(retry_points.back(), policy_t::domain_end_fixed);
+    ASSERT_TRUE(generator(spline, retry_target, retry_points));
+    expect_published(retry_target, retry_points);
 }
 
 struct required_quantization_refinement_test_t : Test
