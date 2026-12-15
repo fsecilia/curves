@@ -9,6 +9,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 
 namespace crv::spline {
 namespace {
@@ -86,6 +87,36 @@ TEST(spline_bisection_test, fails_loudly_without_distinct_representable_midpoint
     EXPECT_DEBUG_DEATH(bisector(target, unsplittable), "distinct representable midpoint");
 }
 #endif
+
+struct spline_bisection_exception_test_t : Test
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{89};
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(sample_jet_t, transfer, (sample_jet_t), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+};
+
+TEST_F(spline_bisection_exception_test_t, first_new_sample_propagates_exception)
+{
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { bisector(mock_target, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_bisection_exception_test_t, second_new_sample_propagates_exception)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Return(sample_jet_t{2.0, 1.0}));
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{6.0, 1.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { bisector(mock_target, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
 
 } // namespace
 } // namespace crv::spline

@@ -102,7 +102,7 @@ struct spline_residual_estimator_test_t : Test
     struct mock_target_t
     {
         virtual ~mock_target_t() = default;
-        MOCK_METHOD(scalar_t, gain, (scalar_t), (const, noexcept));
+        MOCK_METHOD(scalar_t, gain, (scalar_t), (const));
     };
     StrictMock<mock_target_t> mock_target;
 
@@ -118,6 +118,18 @@ struct spline_residual_estimator_test_t : Test
     auto approximant() const noexcept
     {
         return [this](x_t node) noexcept { return mock_approximant.call(node); };
+    }
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{97};
+
+    auto expect_failure(x_t node) -> void
+    {
+        EXPECT_CALL(mock_approximant, call(node)).WillOnce(Return(1.0));
+        EXPECT_CALL(mock_target, gain(from_fixed<scalar_t>(node))).WillOnce(Throw(failure));
     }
 
     static constexpr auto quantum = x_t::literal(1);
@@ -209,6 +221,35 @@ TEST_F(spline_residual_estimator_test_t, includes_right_endpoint_in_maximum_erro
     auto const expected = residual_t<scalar_t>{
         .metric_error = 0.5, .weighted_error = 0.5 * from_fixed<scalar_t>(midpoint) * weight, .scale = 4.0};
     EXPECT_EQ(sut(mock_target, approximant(), left, midpoint, right), expected);
+}
+
+TEST_F(spline_residual_estimator_test_t, left_endpoint_propagates_target_exception)
+{
+    InSequence sequence;
+    expect_failure(left);
+    EXPECT_THAT([&] { sut(mock_target, approximant(), left, midpoint, right); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_residual_estimator_test_t, snapped_interior_node_propagates_target_exception)
+{
+    auto const end = x_t::literal(3);
+    sut.generate_nodes.node = 0.6;
+    InSequence sequence;
+    expect_sample(x_t{0}, 1.0, 1.0);
+    expect_failure(quantum + quantum);
+    EXPECT_THAT([&] { sut(mock_target, approximant(), x_t{0}, quantum, end); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_residual_estimator_test_t, right_endpoint_propagates_target_exception)
+{
+    InSequence sequence;
+    expect_sample(left, 1.0, 1.0);
+    expect_sample(midpoint, 1.0, 1.0);
+    expect_failure(right);
+    EXPECT_THAT([&] { sut(mock_target, approximant(), left, midpoint, right); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 //

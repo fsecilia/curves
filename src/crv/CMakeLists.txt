@@ -354,6 +354,7 @@ set(regression_test_files
     spline/construction/segment/amr/residual_estimator_test.cpp
     spline/construction/segment/amr/subdivision_predicate_test.cpp
     spline/construction/segment/amr/subdivision_test.cpp
+    spline/construction/segment/amr/transfer_sample_test.cpp
     spline/construction/segment/field_packer_test.cpp
     spline/construction/segment/local_coordinate_test.cpp
     spline/construction/segment/right_gain_slope_calculator_test.cpp

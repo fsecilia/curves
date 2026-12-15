@@ -28,7 +28,7 @@ template <typename t_bisection_t> struct bisector_t
     using subdomain_t = bisection_t::subdomain_t;
     using x_t = subdomain_t::x_t;
 
-    constexpr auto operator()(auto const& target, subdomain_t const& parent) const noexcept -> bisection_t
+    constexpr auto operator()(auto const& target, subdomain_t const& parent) const -> bisection_t
     {
         using scalar_t = subdomain_t::scalar_t;
         using jet_t = subdomain_t::jet_t;

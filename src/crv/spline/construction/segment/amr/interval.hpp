@@ -121,7 +121,7 @@ struct interval_factory_t
     [[no_unique_address]] local_coordinate_converter_t convert_local_coordinate;
     residual_estimator_t estimate_residual;
 
-    constexpr auto operator()(auto const& target, subdomain_t const& subdomain) const noexcept -> result_t
+    constexpr auto operator()(auto const& target, subdomain_t const& subdomain) const -> result_t
     {
         auto const width_fixed = subdomain.width();
         assert(width_fixed > x_t{0});

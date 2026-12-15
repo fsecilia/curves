@@ -23,8 +23,8 @@ template <is_fixed t_x_t, typename t_subdomain_t> struct subdomain_factory_t
     using jet_t = subdomain_t::jet_t;
     using function_sample_t = subdomain_t::function_sample_t;
 
-    static constexpr auto operator()(
-        auto const& target, function_sample_t const& left_sample, x_t left, x_t right) noexcept -> subdomain_t
+    static constexpr auto operator()(auto const& target, function_sample_t const& left_sample, x_t left, x_t right)
+        -> subdomain_t
     {
         assert(left < right && "subdomain endpoints must be strictly increasing");
 

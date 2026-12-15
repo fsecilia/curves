@@ -8,6 +8,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
+#include <gmock/gmock.h>
 #include <optional>
 #include <vector>
 
@@ -115,6 +116,110 @@ TEST_F(spline_subdivider_test_t, right_child_failure_discards_successful_left_ch
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().left, x_t{25});
     EXPECT_EQ(constructed_ids, (std::vector<int_t>{18, 25}));
+}
+
+struct spline_subdivider_exception_test_t : Test
+{
+    using scalar_t = float_t;
+    using x_t = fixed_t<int_t, 0>;
+    using error_t = spline_construction_error_t<x_t>;
+
+    struct subdomain_t
+    {
+        int_t id;
+        auto operator==(subdomain_t const&) const noexcept -> bool = default;
+    };
+
+    struct interval_t
+    {
+        using scalar_t = float_t;
+        subdomain_t subdomain;
+    };
+
+    struct target_t
+    {
+        int_t id;
+        auto operator==(target_t const&) const noexcept -> bool = default;
+    };
+
+    struct bisection_t
+    {
+        subdomain_t left;
+        subdomain_t right;
+    };
+    using interval_result_t = std::expected<interval_t, error_t>;
+
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{103};
+
+    struct mock_bisector_t
+    {
+        virtual ~mock_bisector_t() = default;
+        MOCK_METHOD(bisection_t, call, (target_t const&, subdomain_t const&), (const));
+    };
+    StrictMock<mock_bisector_t> mock_bisector;
+
+    struct bisector_t
+    {
+        mock_bisector_t const* mock;
+        auto operator()(target_t const& target, subdomain_t const& parent) const -> bisection_t
+        {
+            return mock->call(target, parent);
+        }
+    };
+
+    struct mock_interval_factory_t
+    {
+        virtual ~mock_interval_factory_t() = default;
+        MOCK_METHOD(interval_result_t, call, (target_t const&, subdomain_t const&), (const));
+    };
+    StrictMock<mock_interval_factory_t> mock_interval_factory;
+
+    struct interval_factory_t
+    {
+        using interval_t = spline_subdivider_exception_test_t::interval_t;
+        using error_t = spline_subdivider_exception_test_t::error_t;
+        mock_interval_factory_t const* mock;
+        auto operator()(target_t const& target, subdomain_t const& subdomain) const -> interval_result_t
+        {
+            return mock->call(target, subdomain);
+        }
+    };
+
+    using sut_t = subdivider_t<subdivision_t<interval_t>, bisector_t, interval_factory_t>;
+    sut_t sut{.bisect = {&mock_bisector}, .create_interval = {&mock_interval_factory}};
+    target_t const target{3};
+    interval_t const parent{{5}};
+    bisection_t const children{{7}, {11}};
+};
+
+TEST_F(spline_subdivider_exception_test_t, bisection_exception_skips_child_construction)
+{
+    EXPECT_CALL(mock_bisector, call(target, parent.subdomain)).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(target, parent)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_subdivider_exception_test_t, left_child_exception_skips_right_child_construction)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_bisector, call(target, parent.subdomain)).WillOnce(Return(children));
+    EXPECT_CALL(mock_interval_factory, call(target, children.left)).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(target, parent)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_subdivider_exception_test_t, right_child_exception_escapes_after_left_child_construction)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_bisector, call(target, parent.subdomain)).WillOnce(Return(children));
+    EXPECT_CALL(mock_interval_factory, call(target, children.left)).WillOnce(Return(interval_t{children.left}));
+    EXPECT_CALL(mock_interval_factory, call(target, children.right)).WillOnce(Throw(failure));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(target, parent)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 } // namespace

@@ -85,6 +85,76 @@ TEST(curve_target_gain_test, transfer_jet_uses_product_rule_away_from_origin)
     EXPECT_DOUBLE_EQ((f + input.f * df) * input.df, actual.df);
 }
 
+struct gain_curve_target_exception_test_t : Test
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{73};
+
+    struct mock_curve_t
+    {
+        virtual ~mock_curve_t() = default;
+        MOCK_METHOD(scalar_t, evaluate_scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, evaluate_jet, (jet_t), (const));
+    };
+    StrictMock<mock_curve_t> mock_curve;
+
+    struct curve_t
+    {
+        mock_curve_t const* mock;
+        auto operator()(scalar_t x) const -> scalar_t { return mock->evaluate_scalar(x); }
+        auto operator()(jet_t x) const -> jet_t { return mock->evaluate_jet(x); }
+    };
+    gain_curve_target_t<curve_t> sut{{&mock_curve}};
+};
+
+TEST_F(gain_curve_target_exception_test_t, gain_scalar_propagates_exception)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.gain(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(gain_curve_target_exception_test_t, gain_jet_propagates_exception)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.gain(x); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(gain_curve_target_exception_test_t, transfer_scalar_propagates_exception)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(gain_curve_target_exception_test_t, positive_transfer_jet_propagates_exception_without_scalar_preflight)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(x); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(gain_curve_target_exception_test_t, positive_transfer_jet_uses_only_one_jet_evaluation)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{5.0, 7.0}));
+    EXPECT_EQ(sut.transfer(x), (jet_t{15.0, 31.0}));
+}
+
+TEST_F(gain_curve_target_exception_test_t, origin_transfer_jet_propagates_scalar_exception)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(jet_t{0.0, 2.0}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(gain_curve_target_exception_test_t, origin_transfer_jet_uses_only_scalar_evaluation)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(5.0));
+    EXPECT_EQ(sut.transfer(jet_t{0.0, 2.0}), (jet_t{0.0, 10.0}));
+}
+
 struct fake_antiderivative_t
 {
     using scalar_t = float_t;
@@ -105,6 +175,66 @@ TEST(curve_target_sensitivity_test, transfer_is_reconstructed_from_conditioned_g
     auto const actual_jet = target.transfer(input);
     EXPECT_DOUBLE_EQ(x * target.gain(x), actual_jet.f);
     EXPECT_DOUBLE_EQ((3.0 + 2.0 * x) * input.df, actual_jet.df);
+}
+
+struct sensitivity_curve_target_exception_test_t : Test
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{79};
+
+    struct mock_antiderivative_t
+    {
+        virtual ~mock_antiderivative_t() = default;
+        MOCK_METHOD(scalar_t, mean_integrand, (scalar_t), (const));
+        MOCK_METHOD(scalar_t, derivative, (scalar_t), (const));
+    };
+    StrictMock<mock_antiderivative_t> mock_antiderivative;
+
+    struct antiderivative_t
+    {
+        using scalar_t = crv::float_t;
+        mock_antiderivative_t const* mock;
+        auto mean_integrand(scalar_t x) const -> scalar_t { return mock->mean_integrand(x); }
+        auto derivative(scalar_t x) const -> scalar_t { return mock->derivative(x); }
+    };
+    sensitivity_curve_target_t<antiderivative_t> sut{{&mock_antiderivative}};
+};
+
+TEST_F(sensitivity_curve_target_exception_test_t, gain_propagates_mean_exception)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.gain(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, scalar_transfer_propagates_mean_exception)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_propagates_mean_exception_without_derivative)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, 2.0}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_propagates_derivative_exception)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, 2.0}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_evaluates_mean_then_derivative_once_each)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Return(7.0));
+    EXPECT_EQ(sut.transfer(jet_t{3.0, 2.0}), (jet_t{15.0, 14.0}));
 }
 
 static_assert(gain_tolerance_to_integral_tolerance(scalar_t{256}, scalar_t{0x1p-40}) == scalar_t{0x1p-32});

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -514,6 +515,167 @@ TEST_F(spline_generator_seeding_exception_integration_test_t, reuses_real_worksp
     expect_real_interval(retry_points.back(), policy_t::domain_end_fixed);
     ASSERT_TRUE(generator(spline, retry_target, retry_points));
     expect_published(retry_target, retry_points);
+}
+
+// exercises the production generator with exceptions originating in mathematical dependencies
+struct spline_generator_target_exception_integration_test_t : spline_generator_reuse_integration_test_t
+{
+    using jet_t = jet_t<scalar_t>;
+
+    struct exception_t
+    {
+        int_t code;
+        scalar_t coordinate;
+        auto operator==(exception_t const&) const noexcept -> bool = default;
+    };
+
+    // A nonzero cubic gain term produces a quartic transfer, so the initial Hermite fit needs refinement.
+    // The linear term keeps the gain and the fitted transfer coefficients away from zero.
+    // The sensitivity dependency supplies its exact mean and derivative, without exercising quadrature here.
+    struct gain_function_t
+    {
+        scalar_t cubic_coefficient = 0.0;
+
+        template <typename value_t> auto operator()(value_t x) const -> value_t
+        {
+            auto const u = x / scalar_t{policy_t::domain_end};
+            return scalar_t{2} + cubic_coefficient * (scalar_t{2} * u + u * u * u);
+        }
+    };
+
+    struct curve_t
+    {
+        gain_function_t gain;
+        std::optional<exception_t> scalar_failure;
+        std::optional<exception_t> jet_failure;
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            if (scalar_failure && x == scalar_failure->coordinate) throw *scalar_failure;
+            return gain(x);
+        }
+        auto operator()(jet_t x) const -> jet_t
+        {
+            if (jet_failure && x.f == jet_failure->coordinate) throw *jet_failure;
+            return gain(x);
+        }
+    };
+
+    struct antiderivative_t
+    {
+        using scalar_t = crv::float_t;
+        gain_function_t gain;
+        std::optional<exception_t> mean_failure;
+        std::optional<exception_t> derivative_failure;
+
+        auto mean_integrand(scalar_t x) const -> scalar_t
+        {
+            if (mean_failure && x == mean_failure->coordinate) throw *mean_failure;
+            return gain(x);
+        }
+        auto derivative(scalar_t x) const -> scalar_t
+        {
+            if (derivative_failure && x == derivative_failure->coordinate) throw *derivative_failure;
+            auto const u = x / scalar_t{policy_t::domain_end};
+            return scalar_t{2} + scalar_t{4} * gain.cubic_coefficient * (u + u * u * u);
+        }
+    };
+
+    policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+
+    // Runs a successful publication, the failing request, and a different successful publication on the same workspace.
+    template <typename target_t>
+    auto expect_exception_and_reuse(target_t const& target, critical_points_t const& points, exception_t failure)
+        -> void
+    {
+        ASSERT_TRUE(generator(spline, initial_target, initial_points));
+        expect_published(initial_target, initial_points);
+        auto const original = spline;
+
+        EXPECT_THAT([&] { static_cast<void>(generator(spline, target, points)); }, Throws<exception_t>(Eq(failure)));
+        expect_preserved(original);
+
+        ASSERT_TRUE(generator(spline, retry_target, retry_points));
+        expect_published(retry_target, retry_points);
+    }
+};
+
+TEST_F(spline_generator_target_exception_integration_test_t, gain_origin_transfer_exception_preserves_destination)
+{
+    auto const failure = exception_t{107, 0.0};
+    auto const target = gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = failure, .jet_failure = {}}};
+    expect_exception_and_reuse(target, {x_t{8}}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_seed_midpoint_exception_preserves_destination)
+{
+    // The first interval [0, 8] has already been seeded when the second midpoint is evaluated.
+    auto const failure = exception_t{109, 132.0};
+    auto const target
+        = sensitivity_curve_target_t{antiderivative_t{.gain = {}, .mean_failure = {}, .derivative_failure = failure}};
+    expect_exception_and_reuse(target, {x_t{8}}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, gain_seed_residual_exception_preserves_destination)
+{
+    // Select an interior node of the second interval, after the first interval has been seeded.
+    auto const left = x_t{8};
+    auto const width = policy_t::domain_end_fixed - left;
+    auto const node = left + to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(width));
+    auto const interior_failure = exception_t{113, from_fixed<scalar_t>(node)};
+    auto const interior_target
+        = gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = interior_failure, .jet_failure = {}}};
+    expect_exception_and_reuse(interior_target, {left}, interior_failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_seed_residual_exception_preserves_destination)
+{
+    auto const left = x_t{8};
+    auto const width = policy_t::domain_end_fixed - left;
+    auto const node = left + to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(width));
+    auto const failure = exception_t{127, from_fixed<scalar_t>(node)};
+    auto const target
+        = sensitivity_curve_target_t{antiderivative_t{.gain = {}, .mean_failure = failure, .derivative_failure = {}}};
+    expect_exception_and_reuse(target, {left}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, gain_child_midpoint_exception_preserves_destination)
+{
+    // With no interior knots, the initial transfer samples are at 0, 128, and 256.
+    // The jet at 64 is only sampled when the production refiner bisects that initial interval.
+    auto const failure = exception_t{131, 64.0};
+    auto const target = gain_curve_target_t{
+        curve_t{.gain = {.cubic_coefficient = 0.25}, .scalar_failure = {}, .jet_failure = failure}};
+    expect_exception_and_reuse(target, {}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_child_midpoint_exception_preserves_destination)
+{
+    auto const failure = exception_t{137, 192.0};
+    auto const target = sensitivity_curve_target_t{
+        antiderivative_t{.gain = {.cubic_coefficient = 0.25}, .mean_failure = {}, .derivative_failure = failure}};
+    expect_exception_and_reuse(target, {}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, gain_child_residual_exception_preserves_destination)
+{
+    // The first interior residual node of [0, 128] is distinct from the parent nodes and the transfer knots.
+    auto const half = policy_t::domain_end_fixed >> 1;
+    auto const node = to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(half));
+    auto const failure = exception_t{139, from_fixed<scalar_t>(node)};
+    auto const target = gain_curve_target_t{
+        curve_t{.gain = {.cubic_coefficient = 0.25}, .scalar_failure = failure, .jet_failure = {}}};
+    expect_exception_and_reuse(target, {}, failure);
+}
+
+TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_child_residual_exception_preserves_destination)
+{
+    auto const half = policy_t::domain_end_fixed >> 1;
+    auto const node = to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(half));
+    auto const failure = exception_t{149, from_fixed<scalar_t>(node)};
+    auto const target = sensitivity_curve_target_t{
+        antiderivative_t{.gain = {.cubic_coefficient = 0.25}, .mean_failure = failure, .derivative_failure = {}}};
+    expect_exception_and_reuse(target, {}, failure);
 }
 
 struct required_quantization_refinement_test_t : Test

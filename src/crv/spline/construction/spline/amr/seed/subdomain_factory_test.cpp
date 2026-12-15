@@ -6,6 +6,7 @@
 #include "subdomain_factory.hpp"
 #include <crv/spline/construction/segment/amr/interval.hpp>
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 
 namespace crv::spline::seed {
 namespace {
@@ -51,6 +52,41 @@ TEST(spline_seed_subdomain_factory_test, permits_adjacent_representable_endpoint
     EXPECT_EQ(actual.left_x, left);
     EXPECT_EQ(actual.midpoint_x, left);
     EXPECT_EQ(actual.right_x, right);
+}
+
+struct spline_seed_subdomain_exception_test_t : Test
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{89};
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(jet_t, transfer, (jet_t), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+    x_t const left{1};
+    x_t const right{5};
+    function_sample_t const left_sample = sample(jet_t{1.0, 1.0});
+};
+
+TEST_F(spline_seed_subdomain_exception_test_t, first_new_sample_propagates_exception)
+{
+    EXPECT_CALL(mock_target, transfer(jet_t{3.0, 1.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut_t{}(mock_target, left_sample, left, right); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(spline_seed_subdomain_exception_test_t, second_new_sample_propagates_exception)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_target, transfer(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{3.0, 1.0}));
+    EXPECT_CALL(mock_target, transfer(jet_t{5.0, 1.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut_t{}(mock_target, left_sample, left, right); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 } // namespace

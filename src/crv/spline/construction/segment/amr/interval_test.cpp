@@ -252,7 +252,7 @@ struct spline_interval_factory_test_t : Test
         MOCK_METHOD(residual_t, call,
             (sample_target_function_t sample_target_function, approximant_t approximant, x_t left_x, x_t midpoint_x,
                 x_t right_x),
-            (const, noexcept));
+            (const));
     };
     StrictMock<mock_residual_estimator_t> mock_residual_estimator;
 
@@ -260,7 +260,7 @@ struct spline_interval_factory_test_t : Test
     {
         mock_residual_estimator_t* mock = nullptr;
         auto operator()(sample_target_function_t sample_target_function, approximant_t approximant, x_t left_x,
-            x_t midpoint_x, x_t right_x) const noexcept -> residual_t
+            x_t midpoint_x, x_t right_x) const -> residual_t
         {
             return mock->call(sample_target_function, approximant, left_x, midpoint_x, right_x);
         }
@@ -388,6 +388,33 @@ TEST_F(spline_interval_factory_test_t, runtime_safe_interior_negative_slope_meas
     };
     ASSERT_TRUE(actual);
     EXPECT_EQ(expected, *actual);
+}
+
+TEST_F(spline_interval_factory_test_t, residual_exception_propagates_after_acceptance)
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{101};
+
+    auto local_left_y = left.y;
+    auto local_right_y = right.y;
+    local_left_y.df *= width;
+    local_right_y.df *= width;
+
+    InSequence sequence;
+    EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
+    EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(local_cubic));
+    EXPECT_CALL(mock_segment_validator, call(segment, width_fixed, left_x)).WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, width_fixed, left_x))
+        .WillOnce(Return(right_gain_slope));
+    EXPECT_CALL(mock_residual_estimator,
+        call(sample_target_function, approximant_t{.segment = segment, .x0 = left_x}, left_x, midpoint_x, right_x))
+        .WillOnce(Throw(failure));
+
+    EXPECT_THAT([&] { static_cast<void>(sut(sample_target_function, subdomain)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
 
 TEST_F(spline_interval_factory_test_t, runtime_unsafe_final_segment_skips_endpoint_acceptance_and_residual)

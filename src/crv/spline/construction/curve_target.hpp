@@ -26,14 +26,14 @@ template <typename t_curve_t> struct gain_curve_target_t
 
     curve_t curve;
 
-    template <typename value_t> constexpr auto gain(value_t x) const noexcept -> value_t { return curve(x); }
+    template <typename value_t> constexpr auto gain(value_t x) const -> value_t { return curve(x); }
 
-    template <std::floating_point scalar_t> constexpr auto transfer(scalar_t x) const noexcept -> scalar_t
+    template <std::floating_point scalar_t> constexpr auto transfer(scalar_t x) const -> scalar_t
     {
         return x * curve(x);
     }
 
-    template <std::floating_point scalar_t> constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+    template <std::floating_point scalar_t> constexpr auto transfer(jet_t<scalar_t> x) const -> jet_t<scalar_t>
     {
         auto const primal_x = primal(x);
 
@@ -71,9 +71,9 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
 
     antiderivative_t antiderivative;
 
-    constexpr auto gain(scalar_t x) const noexcept -> scalar_t { return antiderivative.mean_integrand(x); }
-    constexpr auto transfer(scalar_t x) const noexcept -> scalar_t { return x * gain(x); }
-    constexpr auto transfer(jet_t x) const noexcept -> jet_t
+    constexpr auto gain(scalar_t x) const -> scalar_t { return antiderivative.mean_integrand(x); }
+    constexpr auto transfer(scalar_t x) const -> scalar_t { return x * gain(x); }
+    constexpr auto transfer(jet_t x) const -> jet_t
     {
         auto const primal_x = primal(x);
         auto const effective_gain = gain(primal_x);

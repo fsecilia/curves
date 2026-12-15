@@ -39,7 +39,7 @@ template <std::floating_point t_scalar_t> struct function_sample_t<jet_t<t_scala
 
 /// samples the transfer view explicitly for Hermite knot construction
 template <typename target_t, std::floating_point scalar_t>
-constexpr auto sample_transfer(target_t const& target, scalar_t x) noexcept -> function_sample_t<scalar_t>
+constexpr auto sample_transfer(target_t const& target, scalar_t x) -> function_sample_t<scalar_t>
 {
     auto const result = function_sample_t<scalar_t>{.x = x, .y = target.transfer(x)};
 
@@ -50,7 +50,7 @@ constexpr auto sample_transfer(target_t const& target, scalar_t x) noexcept -> f
 }
 
 template <typename target_t, std::floating_point scalar_t>
-constexpr auto sample_transfer(target_t const& target, jet_t<scalar_t> x) noexcept -> function_sample_t<jet_t<scalar_t>>
+constexpr auto sample_transfer(target_t const& target, jet_t<scalar_t> x) -> function_sample_t<jet_t<scalar_t>>
 {
     auto const result = function_sample_t<jet_t<scalar_t>>{.x = x.f, .y = target.transfer(x)};
 

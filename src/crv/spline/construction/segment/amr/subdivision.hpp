@@ -33,7 +33,7 @@ template <typename t_subdivision_t, typename bisector_t, typename interval_facto
     [[no_unique_address]] bisector_t bisect;
     interval_factory_t create_interval;
 
-    constexpr auto operator()(auto const& target, interval_t const& interval) const noexcept -> result_t
+    constexpr auto operator()(auto const& target, interval_t const& interval) const -> result_t
     {
         auto const child_domains = bisect(target, interval.subdomain);
 

@@ -43,15 +43,15 @@ struct residual_estimator_t
     weight_function_t apply_weight;
 
     template <is_fixed x_t>
-    constexpr auto operator()(
-        auto const& target, auto const& approximant, x_t left, x_t midpoint, x_t right) const noexcept -> residual_t
+    constexpr auto operator()(auto const& target, auto const& approximant, x_t left, x_t midpoint, x_t right) const
+        -> residual_t
     {
         auto const width_fixed = right - left;
         auto const interval_width = from_fixed<scalar_t>(width_fixed);
 
         // sample nodes and track largest scale/error
         auto max_residual = residual_t{};
-        auto const sample = [&](x_t domain_node) noexcept {
+        auto const sample = [&](x_t domain_node) {
             // measure target/approximant gain error
             auto const approximation = approximant(domain_node);
             auto const target_gain = target.gain(from_fixed<scalar_t>(domain_node));
