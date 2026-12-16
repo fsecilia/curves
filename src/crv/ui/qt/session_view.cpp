@@ -14,7 +14,6 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
-#include <exception>
 #include <format>
 #include <string>
 #include <system_error>
@@ -103,7 +102,7 @@ static auto evaluation_error_message(evaluation_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("The shaped curve is invalid at input {}: {}", error.coordinate, reason));
     }
-    std::terminate();
+    std::unreachable();
 }
 
 static auto critical_point_name(shaping::critical_point_origin_t origin) -> std::string
@@ -116,7 +115,7 @@ static auto critical_point_name(shaping::critical_point_origin_t origin) -> std:
         case structural: return CRV_TR("Shaping critical point");
         case transformed: return CRV_TR("Transformed critical point");
     }
-    std::terminate();
+    std::unreachable();
 }
 
 static auto critical_point_error_message(critical_point_error_t const& error) -> QString
@@ -131,7 +130,7 @@ static auto critical_point_error_message(critical_point_error_t const& error) ->
         case negative_infinity:
             return QString::fromStdString(CRV_TR("{} at index {} is negative infinity.", name, error.index));
     }
-    std::terminate();
+    std::unreachable();
 }
 
 static auto partition_error_message(partition_error_t const& error) -> QString
@@ -155,7 +154,7 @@ static auto partition_error_message(partition_error_t const& error) -> QString
                 CRV_TR("Could not integrate the sensitivity curve: critical point {} at index {} is out of order.",
                     error.coordinate, error.index));
     }
-    std::terminate();
+    std::unreachable();
 }
 
 static auto gain_error_message(gain_error_t const& error) -> QString

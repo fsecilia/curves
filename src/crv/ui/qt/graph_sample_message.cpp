@@ -5,7 +5,7 @@
 
 #include "graph_sample_message.hpp"
 #include <crv/i18n.hpp>
-#include <stdexcept>
+#include <utility>
 
 namespace crv::qt {
 
@@ -18,7 +18,7 @@ auto graph_sample_reason_message(ui::graph_sample_error_t reason) -> std::string
         case nonfinite_primal: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite value.");
         case nonfinite_tangent: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite derivative.");
     }
-    throw std::logic_error{"unknown graph sample error"};
+    std::unreachable();
 }
 
 } // namespace crv::qt

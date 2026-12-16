@@ -13,8 +13,8 @@
 #include <iomanip>
 #include <limits>
 #include <ostream>
-#include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace crv::accuracy {
 
@@ -32,7 +32,7 @@ inline auto error_name(spline::spline_construction_error_reason_t reason) -> std
         case locator_not_representable: return "locator_not_representable";
         case tangent_not_representable: return "tangent_not_representable";
     }
-    throw std::logic_error{"unknown spline construction error"};
+    std::unreachable();
 }
 
 // reports an explicit construction failure separately from an evaluation exception

@@ -5,7 +5,7 @@
 
 #include "curve_evaluation_message.hpp"
 #include <crv/i18n.hpp>
-#include <stdexcept>
+#include <utility>
 
 namespace crv::qt {
 
@@ -23,7 +23,7 @@ auto curve_evaluation_reason_message(shaping::curve_evaluation_error_t reason) -
         case nonfinite_input_tangent: return CRV_TR_C("CurveEvaluation", "Nonfinite input tangent.");
         case input_outside_domain: return CRV_TR_C("CurveEvaluation", "The input is outside the curve's domain.");
     }
-    throw std::logic_error{"unknown curve evaluation error"};
+    std::unreachable();
 }
 
 } // namespace crv::qt

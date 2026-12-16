@@ -102,5 +102,31 @@ TEST_F(curve_accuracy_boundary_test_t, reports_rejected_seed_partition_coordinat
         diagnostics.str(), "Spline construction failed: invalid_seed_partition; interval [131072 (2), 65536 (1)]\n");
 }
 
+struct spline_error_name_case_t
+{
+    spline::spline_construction_error_reason_t reason;
+    char const* name;
+};
+
+struct spline_error_name_test_t : TestWithParam<spline_error_name_case_t>
+{};
+
+TEST_P(spline_error_name_test_t, names_reason)
+{
+    EXPECT_EQ(error_name(GetParam().reason), GetParam().name);
+}
+
+spline_error_name_case_t const spline_error_name_cases[] = {
+    {spline::spline_construction_error_reason_t::invalid_seed_partition, "invalid_seed_partition"},
+    {spline::spline_construction_error_reason_t::segment_budget_exhausted, "segment_budget_exhausted"},
+    {spline::spline_construction_error_reason_t::minimum_interval_width, "minimum_interval_width"},
+    {spline::spline_construction_error_reason_t::gain_anchor_not_representable, "gain_anchor_not_representable"},
+    {spline::spline_construction_error_reason_t::segment_not_representable, "segment_not_representable"},
+    {spline::spline_construction_error_reason_t::locator_not_representable, "locator_not_representable"},
+    {spline::spline_construction_error_reason_t::tangent_not_representable, "tangent_not_representable"},
+};
+INSTANTIATE_TEST_SUITE_P(reasons, spline_error_name_test_t, ValuesIn(spline_error_name_cases),
+    test_name_generator_t<spline_error_name_case_t>{});
+
 } // namespace
 } // namespace crv::accuracy
