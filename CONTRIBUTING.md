@@ -240,6 +240,10 @@ Keep comments and documentation concrete and readable, aiming for a grade 10–1
 exists and what assumptions it depends on. Preserve technical detail; improve the explanation rather than removing
 important information.
 
+## Enum dispatch
+
+Validate external enum values at admission. Use exhaustive switches without a default for trusted enums. Where control flow requires it, follow the switch with std::unreachable(). Rely on compiler warnings to detect missing cases.
+
 ## Failure handling
 
 Fail loudly rather than returning a plausible but incorrect result. Preserve errors as they cross component boundaries
