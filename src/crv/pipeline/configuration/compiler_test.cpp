@@ -5,11 +5,14 @@
 
 #include "compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/quadrature/rules.hpp>
+#include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <variant>
+#include <vector>
 
 namespace crv::pipeline::configuration {
 namespace {
@@ -176,25 +179,55 @@ TEST_F(pipeline_compiler_test_t, synchronous_runtime_spline_keeps_quantized_sync
     EXPECT_EQ(result->gain.segment_locator.locate(sync_speed).origin, sync_speed);
 }
 
-// Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. The
-// first gain sample after the endpoints lands there.
-TEST_F(pipeline_compiler_test_t, nan_at_interior_gain_sample_is_reported_and_compiler_recovers)
+// Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
+// case puts that midpoint on a different kind of production sample.
+struct smooth_gain_nan_case_t
 {
-    using scalar_t = float_t;
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
-    static constexpr auto midpoint = scalar_t{128};
+    char const* name;
+    model::curve_interpretation_t interpretation;
+    float_t lower_gain;
+    float_t midpoint;
+};
 
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-    auto& smooth_gain = std::get<2>(profile.curves.configs).specific;
-    auto const valid = smooth_gain;
-    smooth_gain.g_t.value(512.0);
-    smooth_gain.g_f.value(std::nextafter(scalar_t{512}, std::numeric_limits<scalar_t>::infinity()));
-    smooth_gain.v_50.value(midpoint);
-    smooth_gain.elasticity.value(1.0);
-    if (std::log(smooth_gain.g_f.value()) != std::log(smooth_gain.g_t.value()))
+auto smooth_gain_nan_cases() -> std::vector<smooth_gain_nan_case_t>
+{
+    using policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
+    auto const end = float_t{policy_t::domain_end};
+    auto const middle = end / 2;
+    auto const quadrature_node = middle + middle * quadrature::rules::gauss_kronrod_t<float_t>::abscissas[0];
+    auto const residual_node = from_fixed<float_t>(to_fixed<policy_t::x_t>(policy_t::node_generator_t{}()[0] * end));
+
+    return {
+        {"domain_end", model::curve_interpretation_t::gain, 512.0, end},
+        {"gain_midpoint", model::curve_interpretation_t::gain, 512.0, middle},
+        {"sensitivity_midpoint", model::curve_interpretation_t::sensitivity, 512.0, middle},
+        {"quadrature_sample", model::curve_interpretation_t::sensitivity, 512.0, quadrature_node},
+        {"residual_sample", model::curve_interpretation_t::gain, 12.0, residual_node},
+    };
+}
+
+struct pipeline_compiler_smooth_gain_nan_test_t : pipeline_compiler_test_t, WithParamInterface<smooth_gain_nan_case_t>
+{};
+
+TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recovers)
+{
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<float_t>;
+
+    auto const& test_case = GetParam();
+    auto const upper_gain = std::nextafter(test_case.lower_gain, std::numeric_limits<float_t>::infinity());
+    if (std::log(upper_gain) != std::log(test_case.lower_gain))
     {
         GTEST_SKIP() << "this math library distinguishes the logarithms, so the curve has no NaN";
     }
+
+    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    auto& config = std::get<2>(profile.curves.configs);
+    auto const valid = config.specific;
+    config.interpretation.value(test_case.interpretation);
+    config.specific.g_t.value(test_case.lower_gain);
+    config.specific.g_f.value(upper_gain);
+    config.specific.v_50.value(test_case.midpoint);
+    config.specific.elasticity.value(1.0);
 
     auto const result = sut(device, profile);
 
@@ -205,12 +238,15 @@ TEST_F(pipeline_compiler_test_t, nan_at_interior_gain_sample_is_reported_and_com
         (evaluation_exception_t{
             .reason = shaping::curve_evaluation_error_t::nan,
             .operation = shaping::curve_evaluation_operation_t::evaluation,
-            .coordinate = midpoint,
+            .coordinate = test_case.midpoint,
         }));
 
-    smooth_gain = valid;
+    config.specific = valid;
     EXPECT_TRUE(sut(device, profile));
 }
+
+INSTANTIATE_TEST_SUITE_P(samples, pipeline_compiler_smooth_gain_nan_test_t, ValuesIn(smooth_gain_nan_cases()),
+    test_name_generator_t<smooth_gain_nan_case_t>{});
 
 } // namespace
 } // namespace crv::pipeline::configuration

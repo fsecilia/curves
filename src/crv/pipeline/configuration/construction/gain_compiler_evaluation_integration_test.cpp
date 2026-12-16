@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+
+/// \file
+/// \brief drives invalid curve results through the production gain compiler
+///
+/// Every stage here is the production one except the curve. The curve is synthetic, so each failure happens at a chosen
+/// sample and does not depend on how a math library rounds.
+///
+/// \copyright Copyright (C) 2026 Frank Secilia
+
+#include "gain_compiler.hpp"
+#include <crv/math/fixed/float_conversions.hpp>
+#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/rules.hpp>
+#include <crv/spline/construction/curve_target.hpp>
+#include <crv/spline/default_spline_policy.hpp>
+#include <crv/spline/spline_factory.hpp>
+#include <crv/test/test.hpp>
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+#include <vector>
+
+namespace crv::pipeline::configuration::construction {
+namespace {
+
+using scalar_t = float_t;
+using jet_t = crv::jet_t<scalar_t>;
+using reason_t = shaping::curve_evaluation_error_t;
+using operation_t = shaping::curve_evaluation_operation_t;
+using interpretation_t = model::curve_interpretation_t;
+
+constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+
+// gentle line that returns one wrong scalar and one wrong tangent
+struct synthetic_evaluator_t
+{
+    using scalar_t = construction::scalar_t;
+
+    static constexpr auto nowhere = scalar_t{-1};
+    static constexpr auto slope = scalar_t{1} / scalar_t{512};
+
+    scalar_t scalar_defect_input = nowhere;
+    scalar_t scalar_defect{};
+    scalar_t tangent_defect_input = nowhere;
+    scalar_t tangent_defect{};
+    bool all_tangents_defective = false;
+
+    auto operator()(scalar_t x) const -> scalar_t
+    {
+        return x == scalar_defect_input ? scalar_defect : scalar_t{1} + slope * x;
+    }
+
+    auto operator()(jet_t x) const -> jet_t
+    {
+        auto const is_defective = all_tangents_defective || primal(x) == tangent_defect_input;
+        return {(*this)(primal(x)), is_defective ? tangent_defect : slope * tangent(x)};
+    }
+
+    auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, max_value}; }
+    auto critical_points() const -> std::vector<scalar_t> { return {}; }
+};
+
+struct gain_compiler_synthetic_curve_test_t : Test
+{
+    using spline_policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+    using x_t = spline_policy_t::x_t;
+    using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using antiderivative_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
+    using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
+    using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
+
+    // replaces the registered curve, then shapes the synthetic one as production does
+    struct synthetic_curve_builder_t
+    {
+        using error_t = common_output_builder_t::error_t;
+
+        synthetic_evaluator_t const* evaluator;
+        common_output_builder_t shape_curve{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
+
+        auto operator()(auto const&, model::common_curve_config_t const& config, scalar_t domain_end) const
+        {
+            return shape_curve(shaping::curve_evaluator_t{*evaluator}, config, domain_end);
+        }
+    };
+
+    using sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using error_t = sut_t::error_t;
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+
+    static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
+    static constexpr auto midpoint = domain_end / scalar_t{2};
+
+    // first quadrature sample over the whole domain
+    static auto quadrature_node() -> scalar_t
+    {
+        return midpoint + midpoint * quadrature::rules::gauss_kronrod_t<scalar_t>::abscissas[0];
+    }
+
+    // first residual sample over the whole domain, as rounded by the fixed-point input format
+    static auto residual_node() -> scalar_t
+    {
+        return from_fixed<scalar_t>(to_fixed<x_t>(spline_policy_t::node_generator_t{}()[0] * domain_end));
+    }
+
+    using gain_bytes_t = std::array<std::byte, sizeof(pipeline_t::gain_t)>;
+    static_assert(std::is_trivially_copyable_v<pipeline_t::gain_t>);
+
+    auto snapshot_gain() const -> gain_bytes_t
+    {
+        auto bytes = gain_bytes_t{};
+        std::memcpy(bytes.data(), &gain, bytes.size());
+        return bytes;
+    }
+
+    auto compile(interpretation_t interpretation) -> sut_t::result_t
+    {
+        auto& config = std::get<0>(curves.configs);
+        config.interpretation.value(interpretation);
+        config.common = common;
+        return sut(gain, curves);
+    }
+
+    synthetic_evaluator_t evaluator;
+    model::common_curve_config_t common;
+    model::curves_t curves;
+    pipeline_t::gain_t gain{};
+
+    sut_t const sut{
+        .shape_curve = {.evaluator = &evaluator},
+        .build_critical_points = {},
+        .build_gain_target = {},
+        .build_sensitivity_target = {
+            .build_antiderivative = {},
+            .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
+            .depth_limit = spline_policy_t::sensitivity_depth_limit,
+        },
+        .build_spline = {.create_generator = {}},
+    };
+};
+
+struct evaluation_failure_case_t
+{
+    char const* name;
+    interpretation_t interpretation;
+    synthetic_evaluator_t evaluator;
+    scalar_t scale;
+    reason_t reason;
+    operation_t operation;
+    scalar_t coordinate;
+};
+
+auto evaluation_failure_cases() -> std::vector<evaluation_failure_case_t>
+{
+    using fixture_t = gain_compiler_synthetic_curve_test_t;
+    auto const scalar_defect = [](scalar_t input, scalar_t output) {
+        return synthetic_evaluator_t{.scalar_defect_input = input, .scalar_defect = output};
+    };
+    auto const tangent_defect = [](scalar_t input, scalar_t output) {
+        return synthetic_evaluator_t{.tangent_defect_input = input, .tangent_defect = output};
+    };
+    auto const gain = interpretation_t::gain;
+    auto const sensitivity = interpretation_t::sensitivity;
+    auto const end = fixture_t::domain_end;
+    auto const middle = fixture_t::midpoint;
+    auto const residual = fixture_t::residual_node();
+    auto const quadrature = fixture_t::quadrature_node();
+    auto const evaluation = operation_t::evaluation;
+    auto const validation = operation_t::output_validation;
+
+    return {
+        {"gain_nan_at_domain_end", gain, scalar_defect(end, nan_value), 1.0, reason_t::nan, evaluation, end},
+        {"gain_nan_at_residual_sample", gain, scalar_defect(residual, nan_value), 1.0, reason_t::nan, evaluation,
+            residual},
+        {"gain_negative_at_residual_sample", gain, scalar_defect(residual, -0.5), 1.0, reason_t::negative_finite_result,
+            evaluation, residual},
+        {"gain_overflow_at_residual_sample", gain, scalar_defect(residual, inf_value), 1.0,
+            reason_t::positive_infinite_primal, validation, residual},
+        {"gain_scale_overflow_at_residual_sample", gain, scalar_defect(residual, max_value), 2.0,
+            reason_t::positive_infinite_primal, validation, residual},
+        {"gain_nan_primal_at_jet_sample", gain, scalar_defect(middle, nan_value), 1.0, reason_t::nan, evaluation,
+            middle},
+        {"gain_infinite_derivative", gain, tangent_defect(middle, inf_value), 1.0, reason_t::nonfinite_derivative,
+            evaluation, middle},
+        {"gain_scale_overflow_in_derivative", gain, tangent_defect(middle, max_value), 2.0,
+            reason_t::nonfinite_derivative, validation, middle},
+        {"sensitivity_nan_at_domain_end", sensitivity, scalar_defect(end, nan_value), 1.0, reason_t::nan, evaluation,
+            end},
+        {"sensitivity_nan_at_quadrature_sample", sensitivity, scalar_defect(quadrature, nan_value), 1.0, reason_t::nan,
+            evaluation, quadrature},
+        {"sensitivity_negative_at_quadrature_sample", sensitivity, scalar_defect(quadrature, -0.5), 1.0,
+            reason_t::negative_finite_result, evaluation, quadrature},
+        {"sensitivity_overflow_at_quadrature_sample", sensitivity, scalar_defect(quadrature, inf_value), 1.0,
+            reason_t::positive_infinite_primal, validation, quadrature},
+        {"sensitivity_scale_overflow_at_quadrature_sample", sensitivity, scalar_defect(quadrature, max_value), 2.0,
+            reason_t::positive_infinite_primal, validation, quadrature},
+    };
+}
+
+struct gain_compiler_evaluation_failure_test_t : gain_compiler_synthetic_curve_test_t,
+                                                 WithParamInterface<evaluation_failure_case_t>
+{
+    auto SetUp() -> void override
+    {
+        // compile once, so the failing run has published data it could damage
+        ASSERT_TRUE(compile(GetParam().interpretation));
+        evaluator = GetParam().evaluator;
+        common.scale.output.value(GetParam().scale);
+    }
+};
+
+TEST_P(gain_compiler_evaluation_failure_test_t, reports_reason_operation_and_coordinate)
+{
+    auto const expected = error_t{.detail = evaluation_exception_t{
+                                      .reason = GetParam().reason,
+                                      .operation = GetParam().operation,
+                                      .coordinate = GetParam().coordinate,
+                                  }};
+
+    EXPECT_EQ(compile(GetParam().interpretation), (sut_t::result_t{std::unexpected{expected}}));
+}
+
+TEST_P(gain_compiler_evaluation_failure_test_t, preserves_published_gain_and_recovers)
+{
+    auto const published = snapshot_gain();
+
+    ASSERT_FALSE(compile(GetParam().interpretation));
+    EXPECT_EQ(snapshot_gain(), published);
+
+    evaluator = {};
+    common = {};
+    EXPECT_TRUE(compile(GetParam().interpretation));
+    EXPECT_EQ(snapshot_gain(), published);
+}
+
+INSTANTIATE_TEST_SUITE_P(samples, gain_compiler_evaluation_failure_test_t, ValuesIn(evaluation_failure_cases()),
+    test_name_generator_t<evaluation_failure_case_t>{});
+
+struct gain_compiler_endpoint_overflow_test_t : gain_compiler_synthetic_curve_test_t,
+                                                WithParamInterface<interpretation_t>
+{};
+
+TEST_P(gain_compiler_endpoint_overflow_test_t, domain_end_overflow_remains_a_shaping_error)
+{
+    evaluator.scalar_defect_input = domain_end;
+    evaluator.scalar_defect = inf_value;
+
+    auto const expected
+        = error_t{.detail = shaping::construction::common_output_error_t::scaled_domain_end_not_representable};
+    EXPECT_EQ(compile(GetParam()), (sut_t::result_t{std::unexpected{expected}}));
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_endpoint_overflow_test_t,
+    Values(interpretation_t::gain, interpretation_t::sensitivity));
+
+// the transfer derivative at zero is G(0), so a curve with a vertical tangent there is still usable
+TEST_F(gain_compiler_synthetic_curve_test_t, gain_does_not_request_derivative_at_origin)
+{
+    evaluator.tangent_defect_input = 0.0;
+    evaluator.tangent_defect = inf_value;
+    EXPECT_TRUE(compile(interpretation_t::gain));
+}
+
+TEST_F(gain_compiler_synthetic_curve_test_t, sensitivity_never_requests_authored_derivative)
+{
+    evaluator.all_tangents_defective = true;
+    evaluator.tangent_defect = nan_value;
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+}
+
+} // namespace
+} // namespace crv::pipeline::configuration::construction
