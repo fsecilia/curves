@@ -49,7 +49,7 @@ struct curves_test_t
         curve_config.sync_speed.value(0.75);
         auto const curve = model::curves::create_composed_curve<reference_float_t>(curve_config);
         auto const target = spline::gain_curve_target_t{curve};
-        auto const ref_impl = [&target](auto x) { return target.transfer(x); };
+        auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
         auto approx_impl = impl_t{};
         spline_factory_t{}(approx_impl, target, reference_float_t{1e-10}).value();
