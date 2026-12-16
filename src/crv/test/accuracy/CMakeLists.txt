@@ -6,6 +6,7 @@
 if (TARGET float128)
     add_executable(accuracy_curves
         accuracy_test_runner.hpp
+        curve_accuracy_boundary.hpp
         curves.cpp
     )
     target_link_libraries(accuracy_curves PRIVATE lib float128)

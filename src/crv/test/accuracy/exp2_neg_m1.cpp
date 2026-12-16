@@ -8,6 +8,7 @@
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 
 namespace crv {
 namespace {
@@ -32,7 +33,7 @@ struct rexp2_m1_test_t
         auto const ref_impl = [](reference_t const& x) { return std::exp2(-x) - static_cast<reference_t>(1.0); };
 
         auto const runner
-            = accuracy_test_runner_t<decltype(approx_impl), decltype(ref_impl), error_metrics_t>{approx_impl, ref_impl};
+            = accuracy_test_runner_t<impl_t, decltype(ref_impl), error_metrics_t>{approx_impl, ref_impl, std::cout};
 
         auto const iterations = 10'000'000ull;
         auto const coarse_step = in_t::literal(max_val / iterations);

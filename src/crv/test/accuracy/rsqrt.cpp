@@ -8,6 +8,7 @@
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 
 namespace crv {
 namespace {
@@ -36,7 +37,7 @@ struct rsqrt_test_t
         };
 
         auto const runner
-            = accuracy_test_runner_t<decltype(approx_impl), decltype(ref_impl), error_metrics_t>{approx_impl, ref_impl};
+            = accuracy_test_runner_t<impl_t, decltype(ref_impl), error_metrics_t>{approx_impl, ref_impl, std::cout};
 
         auto const max_val = crv::max<typename in_t::value_t>();
         auto const min_val = 1ull; // Domain is (0, max], so start at 1

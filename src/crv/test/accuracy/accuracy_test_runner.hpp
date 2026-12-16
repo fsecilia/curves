@@ -3,6 +3,8 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
+#pragma once
+
 #include <crv/lib.hpp>
 #include <crv/math/compensated_accumulator.hpp>
 #include <crv/math/error_metrics.hpp>
@@ -13,7 +15,7 @@
 #include <crv/ranges.hpp>
 #include <crv/test/float128/float128.hpp>
 #include <chrono>
-#include <iostream>
+#include <ostream>
 #include <random>
 #include <sstream>
 #include <string_view>
@@ -38,6 +40,7 @@ template <typename approximation_t, typename reference_t, typename metrics_t> st
 {
     approximation_t approximation;
     reference_t reference;
+    std::ostream& output;
 
     using value_t = metrics_t::value_t;
     using clock_t = std::chrono::steady_clock;
@@ -69,8 +72,8 @@ private:
     auto run_sweep(sweep_range_t<in_t> const& range, std::string_view label, step_func_t&& get_step) const -> void
     {
         auto const clear_line = "\r\033[2K";
-        std::cout << "[" << range.min.value << " (" << range.min << "), " << range.max.value << " (" << range.max
-                  << ")], " << label << std::endl;
+        output << "[" << range.min.value << " (" << range.min << "), " << range.max.value << " (" << range.max << ")], "
+               << label << std::endl;
 
         metrics_t metrics;
 
@@ -86,7 +89,8 @@ private:
             for (auto iteration = 0; iteration < iterations_between_time_checks && x_fixed < range.max; ++iteration)
             {
                 auto const x_real = from_fixed<value_t>(x_fixed);
-                metrics.sample(x_fixed, approximation(x_fixed), reference(x_real));
+                auto const expected = reference(x_real);
+                metrics.sample(x_fixed, approximation(x_fixed), expected);
 
                 auto const step_val = get_step();
 
@@ -109,11 +113,11 @@ private:
                     remaining = std::chrono::duration_cast<std::chrono::seconds>(elapsed * (total / completed - 1));
                 }
 
-                std::cout << clear_line << 100 * completed / total << "% (" << remaining.count() << "s remaining)"
-                          << std::flush;
+                output << clear_line << 100 * completed / total << "% (" << remaining.count() << "s remaining)"
+                       << std::flush;
             }
         }
-        std::cout << clear_line << metrics << "\n" << std::endl;
+        output << clear_line << metrics << "\n" << std::endl;
     }
 };
 

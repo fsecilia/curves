@@ -391,6 +391,8 @@ set(regression_test_files
     spline/spline_test.cpp
     spline/tangent_extension_test.cpp
     spline/validator_test.cpp
+    test/accuracy/curve_accuracy_boundary_integration_test.cpp
+    test/accuracy/curve_accuracy_boundary_test.cpp
     traits_test.cpp
     tuple_test.cpp
     variant_test.cpp

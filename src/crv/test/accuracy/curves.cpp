@@ -12,8 +12,10 @@
 #include <crv/spline/spline.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
+#include <crv/test/accuracy/curve_accuracy_boundary.hpp>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 
 namespace crv {
 namespace {
@@ -38,7 +40,10 @@ struct curves_test_t
         auto operator()(in_t x) const noexcept -> out_t { return spline->evaluate(x, hint); }
     };
 
-    auto operator()() -> void
+    std::ostream& output;
+    std::ostream& diagnostics;
+
+    auto operator()(accuracy::curve_accuracy_context_t<reference_float_t>& context) const -> int
     {
         using range_t = sweep_range_t<in_t>;
 
@@ -48,15 +53,20 @@ struct curves_test_t
         curve_config.smooth.value(0.25);
         curve_config.sync_speed.value(0.75);
         auto const curve = model::curves::create_composed_curve<reference_float_t>(curve_config);
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const evaluate = [&curve, &context](auto x) { return context.evaluate(curve, x); };
+        auto const target = spline::gain_curve_target_t{evaluate};
         auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
         auto approx_impl = impl_t{};
-        spline_factory_t{}(approx_impl, target, reference_float_t{1e-10}).value();
+        context.operation = "spline construction";
+        auto const construction = spline_factory_t{}(approx_impl, target, reference_float_t{1e-10});
+        if (!construction) return accuracy::report_construction_failure(diagnostics, construction.error());
+
+        context.operation = "reference sampling";
 
         auto const approximation = approximation_t{.spline = &approx_impl};
-        auto const runner = accuracy_test_runner_t<decltype(approximation), decltype(ref_impl), error_metrics_t>{
-            approximation, ref_impl};
+        auto const runner = accuracy_test_runner_t<approximation_t, decltype(ref_impl), error_metrics_t>{
+            approximation, ref_impl, output};
 
         auto const min = in_t{};
         auto const max = in_t{spline_policy_t::domain_end};
@@ -88,13 +98,13 @@ struct curves_test_t
         range_t fuzzed_ranges[] = {{min, max, in_t::literal(coarse_step.value * 2)}};
 
         for (auto const& range : fuzzed_ranges) { runner.run_fuzzed(range); }
+        return EXIT_SUCCESS;
     }
 };
 
 auto main(int, char*[]) -> int
 {
-    curves_test_t{}();
-    return EXIT_SUCCESS;
+    return accuracy::curve_accuracy_boundary_t<reference_float_t>{std::cerr}(curves_test_t{std::cout, std::cerr});
 }
 
 } // namespace
