@@ -80,5 +80,17 @@ TEST_F(curve_accuracy_boundary_test_t, explicit_spline_failure_remains_distinct)
         diagnostics.str(), "Spline construction failed: minimum_interval_width; interval [65536 (1), 131072 (2)]\n");
 }
 
+TEST_F(curve_accuracy_boundary_test_t, reports_rejected_seed_partition_coordinates)
+{
+    using fixed_t = crv::fixed_t<int64_t, 16>;
+    using construction_reason_t = spline::spline_construction_error_reason_t;
+    auto const error = spline::spline_construction_error_t<fixed_t>{
+        construction_reason_t::invalid_seed_partition, fixed_t{2}, fixed_t{1}};
+
+    EXPECT_EQ(report_construction_failure(diagnostics, error), EXIT_FAILURE);
+    EXPECT_EQ(
+        diagnostics.str(), "Spline construction failed: invalid_seed_partition; interval [131072 (2), 65536 (1)]\n");
+}
+
 } // namespace
 } // namespace crv::accuracy

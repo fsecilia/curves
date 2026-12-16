@@ -160,6 +160,9 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)
                 {
+                    case reason_t::invalid_seed_partition:
+                        return QString::fromStdString(CRV_TR(
+                            "Could not build the acceleration curve: a critical point is out of order or out of range."));
                     case reason_t::segment_budget_exhausted:
                         return QString::fromStdString(
                             CRV_TR("Could not build the acceleration curve: segment budget exhausted."));

@@ -9,6 +9,7 @@
 #include <crv/spline/construction/spline/amr/seed/subdomain_factory.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
+#include <gmock/gmock.h>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -131,33 +132,73 @@ TEST_F(spline_refinement_pool_seeder_test_t, permits_supplied_knots_one_raw_unit
     EXPECT_EQ(workspace.refinement_pool[1].width(), x_t::literal(1));
 }
 
+TEST_F(spline_refinement_pool_seeder_test_t, seeds_whole_domain_without_knots)
+{
+    ASSERT_TRUE(sut(typestate_t{workspace}, target, {}));
+    ASSERT_EQ(workspace.refinement_pool.size(), 1u);
+    EXPECT_EQ(workspace.refinement_pool.front().left_x, x_t{0});
+    EXPECT_EQ(workspace.refinement_pool.front().right_x, sut_t::domain_end);
+}
+
+struct seed_admission_case_t
+{
+    using x_t = spline_refinement_pool_seeder_test_t::x_t;
+
+    char const* name;
+    std::vector<x_t> critical_points;
+    spline_construction_error_t<x_t> error;
+};
+
+// raw positions in [0, 4096], with a budget of 3 segments
+auto seed_admission_cases() -> std::vector<seed_admission_case_t>
+{
+    using enum spline_construction_error_reason_t;
+    using x_t = seed_admission_case_t::x_t;
+    auto const at = [](int_t raw) { return x_t::literal(raw); };
+
+    return {
+        {"duplicate", {at(101), at(101)}, {invalid_seed_partition, at(101), at(101)}},
+        {"reversed", {at(101), at(100)}, {invalid_seed_partition, at(101), at(100)}},
+        {"negative", {at(-1)}, {invalid_seed_partition, at(0), at(-1)}},
+        {"origin", {at(0)}, {invalid_seed_partition, at(0), at(0)}},
+        {"domain_end", {at(4096)}, {invalid_seed_partition, at(0), at(4096)}},
+        {"beyond_domain_end", {at(4097)}, {invalid_seed_partition, at(0), at(4097)}},
+        {"invalid_after_valid", {at(100), at(4096)}, {invalid_seed_partition, at(100), at(4096)}},
+        {"one_interval_over_budget", {at(100), at(101), at(102)}, {segment_budget_exhausted, at(0), at(4096)}},
+        {"malformed_before_over_budget", {at(100), at(101), at(102), at(102)},
+            {invalid_seed_partition, at(102), at(102)}},
+    };
+}
+
+struct spline_seed_admission_test_t : spline_refinement_pool_seeder_test_t, WithParamInterface<seed_admission_case_t>
+{
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(jet_t, transfer, (jet_t), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+};
+
+// the strict target also proves that no sample is taken
+TEST_P(spline_seed_admission_test_t, rejects_partition_before_sampling)
+{
+    auto const result = sut(typestate_t{workspace}, mock_target, GetParam().critical_points);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+}
+
+TEST_P(spline_seed_admission_test_t, rejected_partition_leaves_pool_empty)
+{
+    ASSERT_FALSE(sut(typestate_t{workspace}, mock_target, GetParam().critical_points));
+    EXPECT_TRUE(workspace.refinement_pool.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(partitions, spline_seed_admission_test_t, ValuesIn(seed_admission_cases()),
+    test_name_generator_t<seed_admission_case_t>{});
+
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
-
-TEST_F(spline_refinement_pool_seeder_test_t, critical_points_must_be_unique)
-{
-    auto const critical_points = critical_points_t{x_t::literal(101), x_t::literal(101)};
-    EXPECT_DEBUG_DEATH(static_cast<void>(sut(typestate_t{workspace}, target, critical_points)), "unique");
-}
-
-TEST_F(spline_refinement_pool_seeder_test_t, critical_points_must_be_monotonically_increasing)
-{
-    auto const critical_points = critical_points_t{x_t::literal(101), x_t::literal(100)};
-    EXPECT_DEBUG_DEATH(
-        static_cast<void>(sut(typestate_t{workspace}, target, critical_points)), "monotonically increasing");
-}
-
-TEST_F(spline_refinement_pool_seeder_test_t, critical_points_must_be_inside_domain)
-{
-    EXPECT_DEBUG_DEATH(
-        static_cast<void>(sut(typestate_t{workspace}, target, critical_points_t{x_t{0}})), "in \\(0, domain_end\\)");
-}
-
-TEST_F(spline_refinement_pool_seeder_test_t, critical_point_partitioning_must_fit_segment_budget)
-{
-    auto const critical_points = critical_points_t{x_t::literal(100), x_t::literal(101), x_t::literal(102)};
-    EXPECT_DEBUG_DEATH(
-        static_cast<void>(sut(typestate_t{workspace}, target, critical_points)), "exceeded segment budget");
-}
 
 TEST_F(spline_refinement_pool_seeder_test_t, refinement_pool_must_be_empty)
 {

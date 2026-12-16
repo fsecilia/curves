@@ -13,6 +13,11 @@ namespace crv::spline {
 
 enum class spline_construction_error_reason_t
 {
+    // Seed knots are not strictly increasing inside the open domain. left is the previous knot, or the origin, and
+    // right is the rejected knot, so left >= right is expected here.
+    invalid_seed_partition,
+
+    // left and right span the whole domain when the seed partition alone needs too many segments
     segment_budget_exhausted,
     minimum_interval_width,
     gain_anchor_not_representable,
@@ -21,6 +26,7 @@ enum class spline_construction_error_reason_t
     tangent_not_representable,
 };
 
+/// identifies the interval that could not be built
 template <is_fixed t_x_t> struct spline_construction_error_t
 {
     using x_t = t_x_t;

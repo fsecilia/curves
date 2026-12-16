@@ -9,7 +9,10 @@
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
+#include <cassert>
+#include <cstddef>
 #include <expected>
 #include <vector>
 
@@ -17,7 +20,9 @@ namespace crv::spline {
 
 /// seeds one initial interval directly between each pair of supplied knots
 ///
-/// Supplied knot positions are exact fixed-point geometry. They are not aligned to min_width.
+/// Supplied knot positions are exact fixed-point geometry. They are not aligned to min_width, and one fixed quantum is
+/// a valid interval width. The whole partition is admitted before the target is sampled, so a rejected partition leaves
+/// the pool empty.
 template <typename typestate_t, typename subdomain_factory_t, typename interval_factory_t, int_t max_segment_count,
     int_t log2_domain_end>
 struct refinement_pool_seeder_t
@@ -37,19 +42,20 @@ struct refinement_pool_seeder_t
 
     static constexpr auto domain_end = x_t{1} << log2_domain_end;
 
+    static_assert(max_segment_count > 0);
+    static_assert(x_t{0} < domain_end);
+
     constexpr auto operator()(typestate_t&& state, auto const& target, critical_points_t const& critical_points) const
         -> result_t
     {
-        assert(std::ranges::adjacent_find(critical_points, std::greater_equal{}) == critical_points.end()
-            && "critical points must be unique and strictly monotonically increasing");
-        assert((critical_points.empty() || (critical_points.front() > x_t{0} && critical_points.back() < domain_end))
-            && "all critical points must be in (0, domain_end)");
-        assert(int_cast<int_t>(critical_points.size()) + 1 <= max_segment_count
-            && "critical point partitioning exceeded segment budget");
-
         auto& workspace = state.workspace;
         auto& refinement_pool = workspace.refinement_pool;
         assert(refinement_pool.empty());
+
+        if (auto const admitted = admit_partition(critical_points); !admitted)
+        {
+            return std::unexpected{admitted.error()};
+        }
 
         auto left_x = x_t{0};
         auto left_sample = sample_transfer(target, jet_t{from_fixed<scalar_t>(left_x), scalar_t{1}});
@@ -69,6 +75,32 @@ struct refinement_pool_seeder_t
     }
 
 private:
+    /// requires strictly increasing knots in (0, domain_end) whose intervals fit the segment budget
+    ///
+    /// Geometry is checked first because a segment count only means something for a valid partition.
+    static constexpr auto admit_partition(critical_points_t const& critical_points) -> std::expected<void, error_t>
+    {
+        using enum spline_construction_error_reason_t;
+
+        auto left = x_t{0};
+        for (auto const right : critical_points)
+        {
+            if (!(left < right && right < domain_end))
+            {
+                return std::unexpected{error_t{.reason = invalid_seed_partition, .left = left, .right = right}};
+            }
+            left = right;
+        }
+
+        // n knots form n + 1 intervals
+        if (critical_points.size() >= static_cast<std::size_t>(max_segment_count))
+        {
+            return std::unexpected{error_t{.reason = segment_budget_exhausted, .left = x_t{0}, .right = domain_end}};
+        }
+
+        return {};
+    }
+
     constexpr auto seed_interval(auto const& target, function_sample_t const& left_sample, x_t left_x, x_t right_x,
         auto& refinement_pool) const -> std::expected<function_sample_t, error_t>
     {

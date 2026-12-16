@@ -422,6 +422,131 @@ TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_ga
     expect_published(retry_target, retry_points);
 }
 
+struct spline_generator_seed_admission_integration_test_t : spline_generator_reuse_integration_test_t
+{
+    static constexpr auto max_segment_count = int_t{policy_t::max_segment_count};
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(scalar_t, gain, (scalar_t), (const));
+        MOCK_METHOD(jet_t<scalar_t>, transfer, (jet_t<scalar_t>), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+
+    policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+
+    // splits the start of the domain into intervals of width 1/2, giving interval_count intervals in total
+    static auto partition(int_t interval_count) -> critical_points_t
+    {
+        auto result = critical_points_t{};
+        for (auto i = int_t{1}; i < interval_count; ++i) result.push_back(x_t{i} >> 1);
+        return result;
+    }
+
+    // fails one request on a used generator, then checks the destination and the next request
+    auto expect_rejected(critical_points_t const& points, error_t const& error) -> void
+    {
+        ASSERT_TRUE(generator(spline, initial_target, initial_points));
+        auto const original = spline;
+
+        auto const result = generator(spline, mock_target, points);
+
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), error);
+        EXPECT_EQ(spline, original);
+        ASSERT_TRUE(generator(spline, retry_target, retry_points));
+        expect_published(retry_target, retry_points);
+    }
+};
+
+TEST_F(spline_generator_seed_admission_integration_test_t, admits_exactly_the_segment_budget)
+{
+    auto const points = partition(max_segment_count);
+    ASSERT_TRUE(generator(spline, initial_target, points));
+    expect_published(initial_target, points);
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, counts_segments_after_normalization)
+{
+    auto const points = partition(max_segment_count);
+    auto raw_points = points;
+    raw_points.insert(raw_points.end(), points.rbegin(), points.rend());
+
+    ASSERT_TRUE(generator(spline, initial_target, raw_points));
+    expect_published(initial_target, points);
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, one_segment_over_budget_preserves_destination)
+{
+    expect_rejected(partition(max_segment_count + 1),
+        {.reason = spline_construction_error_reason_t::segment_budget_exhausted,
+            .left = x_t{0},
+            .right = policy_t::domain_end_fixed});
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, knot_at_domain_end_preserves_destination)
+{
+    expect_rejected({policy_t::domain_end_fixed, x_t{3}},
+        {.reason = spline_construction_error_reason_t::invalid_seed_partition,
+            .left = x_t{3},
+            .right = policy_t::domain_end_fixed});
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, negative_knot_preserves_destination)
+{
+    expect_rejected({x_t{3}, x_t{-1}},
+        {.reason = spline_construction_error_reason_t::invalid_seed_partition, .left = x_t{0}, .right = x_t{-1}});
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, admits_interval_narrower_than_the_optional_minimum)
+{
+    auto const points = critical_points_t{x_t{1} >> 1, (x_t{1} >> 1) + (x_t{1} >> 20)};
+    ASSERT_TRUE(generator(spline, initial_target, points));
+    expect_published(initial_target, points);
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, admits_one_quantum_interval)
+{
+    auto const points = critical_points_t{x_t{1} >> 1, (x_t{1} >> 1) + x_t::literal(1)};
+    ASSERT_TRUE(generator(spline, initial_target, points));
+    expect_published(initial_target, points);
+}
+
+// These fixed knots round to the same hosted scalar. The seeder must still keep both.
+TEST_F(spline_generator_seed_admission_integration_test_t, admits_distinct_knots_with_equal_hosted_scalars)
+{
+    auto const points = critical_points_t{x_t{4}, x_t{4} + x_t::literal(1)};
+    ASSERT_EQ(from_fixed<scalar_t>(points[0]), from_fixed<scalar_t>(points[1]));
+    ASSERT_TRUE(generator(spline, initial_target, points));
+    expect_published(initial_target, points);
+}
+
+TEST_F(spline_generator_seed_admission_integration_test_t, one_quantum_seed_without_safe_encoding_fails_explicitly)
+{
+    // only the domain end has a slope too large to encode
+    struct steep_endpoint_target_t
+    {
+        scalar_t value;
+
+        auto gain(scalar_t) const noexcept -> scalar_t { return value; }
+        auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+        {
+            auto const is_endpoint = x.f == scalar_t{policy_t::domain_end};
+            return {value * x.f, is_endpoint ? std::ldexp(x.df, 67) : value * x.df};
+        }
+    };
+    auto const left = policy_t::domain_end_fixed - x_t::literal(1);
+
+    auto const result = generator(spline, steep_endpoint_target_t{2}, {left});
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{.reason = spline_construction_error_reason_t::minimum_interval_width,
+            .left = left,
+            .right = policy_t::domain_end_fixed}));
+}
+
 struct spline_generator_seeding_exception_integration_test_t : spline_generator_reuse_integration_test_t
 {
     using subdomain_t = policy_t::subdomain_t;

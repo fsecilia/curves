@@ -42,6 +42,7 @@ inline auto error_name(spline::spline_construction_error_reason_t reason) -> std
     using enum spline::spline_construction_error_reason_t;
     switch (reason)
     {
+        case invalid_seed_partition: return "invalid_seed_partition";
         case segment_budget_exhausted: return "segment_budget_exhausted";
         case minimum_interval_width: return "minimum_interval_width";
         case gain_anchor_not_representable: return "gain_anchor_not_representable";

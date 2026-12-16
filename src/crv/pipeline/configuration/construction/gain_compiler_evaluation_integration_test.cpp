@@ -34,7 +34,7 @@ constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
 constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
 constexpr auto max_value = std::numeric_limits<scalar_t>::max();
 
-// gentle line that returns one wrong scalar and one wrong tangent
+// gentle line that returns one wrong scalar, one wrong tangent, and chosen critical points
 struct synthetic_evaluator_t
 {
     using scalar_t = construction::scalar_t;
@@ -47,6 +47,7 @@ struct synthetic_evaluator_t
     scalar_t tangent_defect_input = nowhere;
     scalar_t tangent_defect{};
     bool all_tangents_defective = false;
+    std::vector<scalar_t> knots{};
 
     auto operator()(scalar_t x) const -> scalar_t
     {
@@ -60,7 +61,7 @@ struct synthetic_evaluator_t
     }
 
     auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, max_value}; }
-    auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    auto critical_points() const -> std::vector<scalar_t> { return knots; }
 };
 
 struct gain_compiler_synthetic_curve_test_t : Test
@@ -246,6 +247,47 @@ TEST_P(gain_compiler_endpoint_overflow_test_t, domain_end_overflow_remains_a_sha
 
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_endpoint_overflow_test_t,
     Values(interpretation_t::gain, interpretation_t::sensitivity));
+
+struct gain_compiler_seed_budget_test_t : gain_compiler_synthetic_curve_test_t, WithParamInterface<interpretation_t>
+{
+    // places knots 1/2 apart from the origin; the last of interval_count intervals covers the rest of the domain
+    static auto knots(int_t interval_count) -> std::vector<scalar_t>
+    {
+        auto result = std::vector<scalar_t>{};
+        for (auto i = int_t{1}; i < interval_count; ++i) result.push_back(static_cast<scalar_t>(i) / 2);
+        return result;
+    }
+
+    static constexpr auto budget = int_t{spline_policy_t::max_segment_count};
+};
+
+TEST_P(gain_compiler_seed_budget_test_t, partition_at_budget_compiles)
+{
+    evaluator.knots = knots(budget);
+    EXPECT_TRUE(compile(GetParam()));
+}
+
+TEST_P(gain_compiler_seed_budget_test_t, partition_over_budget_preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(GetParam()));
+    auto const published = gain;
+
+    evaluator.knots = knots(budget + 1);
+    auto const expected = error_t{.detail = spline::spline_construction_error_t<x_t>{
+                                      .reason = spline::spline_construction_error_reason_t::segment_budget_exhausted,
+                                      .left = x_t{0},
+                                      .right = spline_policy_t::domain_end_fixed,
+                                  }};
+    EXPECT_EQ(compile(GetParam()), (sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator.knots = {};
+    EXPECT_TRUE(compile(GetParam()));
+    EXPECT_EQ(gain, published);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    interpretations, gain_compiler_seed_budget_test_t, Values(interpretation_t::gain, interpretation_t::sensitivity));
 
 // the transfer derivative at zero is G(0), so a curve with a vertical tangent there is still usable
 TEST_F(gain_compiler_synthetic_curve_test_t, gain_does_not_request_derivative_at_origin)

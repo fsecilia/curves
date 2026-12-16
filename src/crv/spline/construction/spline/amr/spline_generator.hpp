@@ -42,6 +42,10 @@ public:
           assemble_{std::move(assemble)}, workspace_{std::move(workspace)}
     {}
 
+    /// builds spline from target, with a knot at each critical point
+    ///
+    /// Critical points may be unsorted and may repeat. After that normalization, a point outside the open domain or a
+    /// partition beyond the segment budget is an error. The spline is unchanged on failure.
     template <typename target_t>
     constexpr auto operator()(auto& spline, target_t&& target, critical_points_t critical_points) -> result_t
     {

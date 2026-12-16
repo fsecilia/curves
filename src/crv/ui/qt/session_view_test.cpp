@@ -81,6 +81,39 @@ TEST_P(session_view_critical_point_message_test_t, reports_reason_and_original_i
 
 INSTANTIATE_TEST_SUITE_P(errors, session_view_critical_point_message_test_t, ValuesIn(critical_point_message_cases));
 
+struct seed_message_case_t
+{
+    spline::spline_construction_error_reason_t reason;
+    char const* message;
+};
+
+seed_message_case_t const seed_message_cases[] = {
+    {spline::spline_construction_error_reason_t::invalid_seed_partition,
+        "Could not build the acceleration curve: a critical point is out of order or out of range."},
+    {spline::spline_construction_error_reason_t::segment_budget_exhausted,
+        "Could not build the acceleration curve: segment budget exhausted."},
+};
+
+struct session_view_seed_message_test_t : TestWithParam<seed_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_seed_message_test_t, reports_reason)
+{
+    auto const error = compiler_error_t{
+        gain_error_t{.detail = spline_error_t{.reason = GetParam().reason, .left = {}, .right = {}}}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_seed_message_test_t, ValuesIn(seed_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 
