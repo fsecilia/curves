@@ -7,6 +7,7 @@
 #include <crv/model/curves/power_law.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
@@ -157,11 +158,11 @@ TEST(input_affine_curve_integration_test_t, rejects_nonfinite_critical_point)
 {
     auto const sut = construct_sut(2.0, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::infinity()});
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
-        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+        throws_diagnostic<critical_point_error_t>(critical_point_error_t{
             .reason = critical_point_error_reason_t::positive_infinity,
             .origin = critical_point_origin_t::nested,
             .index = 1,
-        })));
+        }));
 }
 
 TEST(input_affine_power_law_integration_test_t, propagates_power_law_input_domain_not_output_frontier)

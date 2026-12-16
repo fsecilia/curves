@@ -7,6 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/diagnostic_exception.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/traits.hpp>
@@ -21,7 +22,10 @@
 #include <cstddef>
 #include <exception>
 #include <expected>
+#include <format>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -36,7 +40,7 @@ enum class domain_end_error_reason_t : uint8_t
     rounds_to_zero,
 };
 
-// reports a domain end that cannot bound both the scalar and the fixed partition
+// describes a domain end that cannot bound both the scalar and the fixed partition
 template <std::floating_point scalar_t> struct domain_end_error_t
 {
     domain_end_error_reason_t reason;
@@ -44,6 +48,31 @@ template <std::floating_point scalar_t> struct domain_end_error_t
 
     constexpr auto operator==(domain_end_error_t const&) const noexcept -> bool = default;
 };
+
+// reports a rejected domain end to the builder's hosted callers
+template <std::floating_point scalar_t>
+using domain_end_exception_t = diagnostic_exception_t<domain_end_error_t<scalar_t>>;
+
+// names the reason in untranslated diagnostics
+constexpr auto error_name(domain_end_error_reason_t reason) -> std::string_view
+{
+    using enum domain_end_error_reason_t;
+    switch (reason)
+    {
+        case not_finite: return "not_finite";
+        case not_positive: return "not_positive";
+        case not_representable: return "not_representable";
+        case rounds_to_zero: return "rounds_to_zero";
+    }
+    std::unreachable();
+}
+
+// supplies what() for domain_end_exception_t
+template <std::floating_point scalar_t>
+auto diagnostic_message(domain_end_error_t<scalar_t> const& diagnostic) -> std::string
+{
+    return std::format("domain end {} rejected: {}", diagnostic.domain_end, error_name(diagnostic.reason));
+}
 
 // builds scalar integration and fixed spline partitions from finite critical points
 //
@@ -93,7 +122,8 @@ private:
     {
         using enum domain_end_error_reason_t;
         auto const reject = [domain_end](domain_end_error_reason_t reason) {
-            throw domain_end_error_t<scalar_t>{.reason = reason, .domain_end = domain_end};
+            throw domain_end_exception_t<scalar_t>{
+                domain_end_error_t<scalar_t>{.reason = reason, .domain_end = domain_end}};
         };
 
         if (!std::isfinite(domain_end)) reject(not_finite);
@@ -118,7 +148,7 @@ template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> 
 {
     using detail_t = std::variant<shaping_error_t, sensitivity_refinement_error_t<scalar_t>,
         spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
-        shaping::curve_evaluation_exception_t<scalar_t>, quadrature::partition_error_t<scalar_t>>;
+        shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>>;
 
     detail_t detail;
 
@@ -164,17 +194,17 @@ struct gain_compiler_t
             tuple::visit_at(curves.configs, curve_index,
                 [&](auto const& curve_config) { result = compile_curve(gain, curve_config); });
         }
-        catch (shaping::critical_point_error_t const& error)
+        catch (shaping::critical_point_exception_t const& exception)
         {
-            return std::unexpected{error_t{.detail = error}};
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
-        catch (shaping::curve_evaluation_exception_t<scalar_t> const& error)
+        catch (shaping::curve_evaluation_exception_t<scalar_t> const& exception)
         {
-            return std::unexpected{error_t{.detail = error}};
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
-        catch (quadrature::partition_error_t<scalar_t> const& error)
+        catch (quadrature::partition_exception_t<scalar_t> const& exception)
         {
-            return std::unexpected{error_t{.detail = error}};
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
         return result;
     }

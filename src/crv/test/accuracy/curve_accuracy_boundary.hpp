@@ -18,24 +18,6 @@
 
 namespace crv::accuracy {
 
-// preserves the evaluator's diagnostic vocabulary in command-line output
-inline auto error_name(shaping::curve_evaluation_error_t reason) -> std::string_view
-{
-    using enum shaping::curve_evaluation_error_t;
-    switch (reason)
-    {
-        case negative_finite_result: return "negative_finite_result";
-        case negative_infinity: return "negative_infinity";
-        case nan: return "nan";
-        case unexpected_positive_infinity: return "unexpected_positive_infinity";
-        case positive_infinite_primal: return "positive_infinite_primal";
-        case nonfinite_derivative: return "nonfinite_derivative";
-        case nonfinite_input_tangent: return "nonfinite_input_tangent";
-        case input_outside_domain: return "input_outside_domain";
-    }
-    throw std::logic_error{"unknown curve evaluation error"};
-}
-
 // identifies explicit spline construction failures by their reason code
 inline auto error_name(spline::spline_construction_error_reason_t reason) -> std::string_view
 {
@@ -74,10 +56,12 @@ template <typename scalar_t> struct curve_accuracy_boundary_t
         {
             return run();
         }
-        catch (shaping::curve_evaluation_exception_t<scalar_t> const& error)
+        catch (shaping::curve_evaluation_exception_t<scalar_t> const& exception)
         {
-            diagnostics << "Curve accuracy run aborted: " << error_name(error.reason) << "; sample input "
-                        << std::setprecision(std::numeric_limits<scalar_t>::max_digits10) << error.coordinate << '\n';
+            auto const& diagnostic = exception.diagnostic();
+            diagnostics << "Curve accuracy run aborted: " << error_name(diagnostic.reason) << "; sample input "
+                        << std::setprecision(std::numeric_limits<scalar_t>::max_digits10) << diagnostic.coordinate
+                        << '\n';
             return EXIT_FAILURE;
         }
     }

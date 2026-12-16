@@ -6,6 +6,7 @@
 #include "input_affine_curve.hpp"
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/domain.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
@@ -198,7 +199,8 @@ struct shaping_input_affine_curve_nonfinite_point_test_t : shaping_input_affine_
     auto expect_error(critical_point_origin_t origin, std::size_t index) -> void
     {
         auto const expected = critical_point_error_t{.reason = GetParam().reason, .origin = origin, .index = index};
-        EXPECT_THAT([this] { static_cast<void>(sut.critical_points()); }, Throws<critical_point_error_t>(Eq(expected)));
+        EXPECT_THAT(
+            [this] { static_cast<void>(sut.critical_points()); }, throws_diagnostic<critical_point_error_t>(expected));
     }
 };
 

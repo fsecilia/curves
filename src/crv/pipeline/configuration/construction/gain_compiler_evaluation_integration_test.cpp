@@ -91,7 +91,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
         spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
     using error_t = sut_t::error_t;
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
     static constexpr auto midpoint = domain_end / scalar_t{2};
@@ -206,7 +206,7 @@ struct gain_compiler_evaluation_failure_test_t : gain_compiler_synthetic_curve_t
 
 TEST_P(gain_compiler_evaluation_failure_test_t, reports_reason_operation_and_coordinate)
 {
-    auto const expected = error_t{.detail = evaluation_exception_t{
+    auto const expected = error_t{.detail = evaluation_diagnostic_t{
                                       .reason = GetParam().reason,
                                       .operation = GetParam().operation,
                                       .coordinate = GetParam().coordinate,

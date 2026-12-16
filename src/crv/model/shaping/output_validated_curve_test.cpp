@@ -4,8 +4,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "output_validated_curve.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <exception>
 #include <gmock/gmock.h>
 #include <limits>
 
@@ -48,7 +50,7 @@ struct output_validated_curve_test_t : Test
     };
 
     using sut_t = output_validated_curve_t<curve_t>;
-    using exception_t = sut_t::exception_t;
+    using diagnostic_t = sut_t::diagnostic_t;
 
     static_assert(is_curve<sut_t, scalar_t>);
 
@@ -59,7 +61,7 @@ struct output_validated_curve_test_t : Test
     static constexpr auto input = scalar_t{3};
     static constexpr auto jet_input = jet_t{input, 5.0};
 
-    static auto failure(curve_evaluation_error_t reason) -> exception_t
+    static auto failure(curve_evaluation_error_t reason) -> diagnostic_t
     {
         return {.reason = reason, .operation = curve_evaluation_operation_t::output_validation, .coordinate = input};
     }
@@ -124,19 +126,21 @@ struct rejected_primal_test_t : output_validated_curve_test_t, WithParamInterfac
 TEST_P(rejected_primal_test_t, scalar_reports_reason_and_input)
 {
     EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Return(GetParam().output));
-    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, Throws<exception_t>(Eq(failure(GetParam().reason))));
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, throws_diagnostic<diagnostic_t>(failure(GetParam().reason)));
 }
 
 TEST_P(rejected_primal_test_t, jet_reports_reason_and_input)
 {
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Return(jet_t{GetParam().output, 11.0}));
-    EXPECT_THAT([&] { static_cast<void>(sut(jet_input)); }, Throws<exception_t>(Eq(failure(GetParam().reason))));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(jet_input)); }, throws_diagnostic<diagnostic_t>(failure(GetParam().reason)));
 }
 
 TEST_P(rejected_primal_test_t, jet_reports_primal_before_tangent)
 {
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Return(jet_t{GetParam().output, nan_value}));
-    EXPECT_THAT([&] { static_cast<void>(sut(jet_input)); }, Throws<exception_t>(Eq(failure(GetParam().reason))));
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(jet_input)); }, throws_diagnostic<diagnostic_t>(failure(GetParam().reason)));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -150,7 +154,7 @@ TEST_P(rejected_tangent_test_t, finite_primal_reports_nonfinite_derivative)
 {
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Return(jet_t{7.0, GetParam()}));
     EXPECT_THAT([&] { static_cast<void>(sut(jet_input)); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::nonfinite_derivative))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::nonfinite_derivative)));
 }
 
 INSTANTIATE_TEST_SUITE_P(tangents, rejected_tangent_test_t,
@@ -162,7 +166,14 @@ TEST_F(output_validated_curve_test_t, zero_tolerance_rejects_smallest_negative_o
     auto const strict = sut_t{curve_t{&mock_curve}, 0.0};
     EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Return(-std::numeric_limits<scalar_t>::denorm_min()));
     EXPECT_THAT([&] { static_cast<void>(strict(input)); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::negative_finite_result))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::negative_finite_result)));
+}
+
+TEST_F(output_validated_curve_test_t, failure_describes_itself_through_standard_base)
+{
+    EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Return(inf_value));
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); },
+        ThrowsMessage<std::exception>("curve output_validation failed: positive_infinite_primal at input 3"));
 }
 
 TEST_F(output_validated_curve_test_t, forwards_nested_domain)
@@ -193,13 +204,13 @@ TEST_F(output_validated_curve_test_t, propagates_nested_jet_failure_unchanged)
 
 TEST_F(output_validated_curve_test_t, preserves_nested_evaluation_diagnostic)
 {
-    auto const nested = exception_t{
+    auto const nested = diagnostic_t{
         .reason = curve_evaluation_error_t::nan,
         .operation = curve_evaluation_operation_t::evaluation,
         .coordinate = 2.0,
     };
-    EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Throw(nested));
-    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, Throws<exception_t>(Eq(nested)));
+    EXPECT_CALL(mock_curve, scalar(input)).WillOnce(throw_diagnostic_t{nested});
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, throws_diagnostic<diagnostic_t>(nested));
 }
 
 } // namespace

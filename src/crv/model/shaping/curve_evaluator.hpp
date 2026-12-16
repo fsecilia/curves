@@ -6,10 +6,14 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/diagnostic_exception.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/domain.hpp>
 #include <cmath>
 #include <concepts>
+#include <format>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,11 +40,11 @@ enum class curve_evaluation_operation_t : uint8_t
     output_validation, // final check of the shaped output
 };
 
-/// reports a hard authored evaluation failure to hosted consumers
+/// describes a hard authored evaluation failure
 ///
-/// The coordinate travels with the failure because quadrature and residual nodes are unknown to the code that catches
-/// it. Handlers match on the exact scalar type, so throw and catch the precision used by the evaluated curve.
-template <std::floating_point t_scalar_t> struct curve_evaluation_exception_t final
+/// The coordinate travels with the failure because quadrature and residual nodes are unknown to the code that handles
+/// it.
+template <std::floating_point t_scalar_t> struct curve_evaluation_diagnostic_t
 {
     using scalar_t = t_scalar_t;
 
@@ -48,8 +52,53 @@ template <std::floating_point t_scalar_t> struct curve_evaluation_exception_t fi
     curve_evaluation_operation_t operation;
     scalar_t coordinate; // input presented to the operation
 
-    constexpr auto operator==(curve_evaluation_exception_t const&) const noexcept -> bool = default;
+    constexpr auto operator==(curve_evaluation_diagnostic_t const&) const noexcept -> bool = default;
 };
+
+/// reports a hard authored evaluation failure to hosted consumers
+///
+/// Handlers match on the exact scalar type, so throw and catch the precision used by the evaluated curve.
+template <std::floating_point scalar_t>
+using curve_evaluation_exception_t = diagnostic_exception_t<curve_evaluation_diagnostic_t<scalar_t>>;
+
+/// names the reason in untranslated diagnostics
+constexpr auto error_name(curve_evaluation_error_t reason) -> std::string_view
+{
+    using enum curve_evaluation_error_t;
+    switch (reason)
+    {
+        case negative_finite_result: return "negative_finite_result";
+        case negative_infinity: return "negative_infinity";
+        case nan: return "nan";
+        case unexpected_positive_infinity: return "unexpected_positive_infinity";
+        case positive_infinite_primal: return "positive_infinite_primal";
+        case nonfinite_derivative: return "nonfinite_derivative";
+        case nonfinite_input_tangent: return "nonfinite_input_tangent";
+        case input_outside_domain: return "input_outside_domain";
+    }
+    std::unreachable();
+}
+
+/// names the operation in untranslated diagnostics
+constexpr auto operation_name(curve_evaluation_operation_t operation) -> std::string_view
+{
+    using enum curve_evaluation_operation_t;
+    switch (operation)
+    {
+        case evaluation: return "evaluation";
+        case limiter: return "limiter";
+        case output_validation: return "output_validation";
+    }
+    std::unreachable();
+}
+
+/// supplies what() for curve_evaluation_exception_t
+template <std::floating_point scalar_t>
+auto diagnostic_message(curve_evaluation_diagnostic_t<scalar_t> const& diagnostic) -> std::string
+{
+    return std::format("curve {} failed: {} at input {}", operation_name(diagnostic.operation),
+        error_name(diagnostic.reason), diagnostic.coordinate);
+}
 
 /// evaluates an authored curve and reports invalid input or output by throwing exception_t
 ///
@@ -64,6 +113,7 @@ public:
     using evaluator_t = t_evaluator_t;
     using scalar_t = evaluator_t::scalar_t;
     using jet_t = crv::jet_t<scalar_t>;
+    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
     using exception_t = curve_evaluation_exception_t<scalar_t>;
 
     constexpr explicit curve_evaluator_t(evaluator_t evaluator) noexcept : evaluator_{std::move(evaluator)} {}
@@ -122,11 +172,11 @@ private:
 
     [[noreturn]] static auto reject(curve_evaluation_error_t reason, scalar_t input) -> void
     {
-        throw exception_t{
+        throw exception_t{diagnostic_t{
             .reason = reason,
             .operation = curve_evaluation_operation_t::evaluation,
             .coordinate = input,
-        };
+        }};
     }
 
     evaluator_t evaluator_;

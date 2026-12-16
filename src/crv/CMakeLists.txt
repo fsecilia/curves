@@ -14,6 +14,7 @@
 set(lib_files
     bit.hpp
     concepts.hpp
+    diagnostic_exception.hpp
     i18n.cpp
     i18n.hpp
     io/unique_fd.hpp
@@ -219,6 +220,7 @@ set(regression_test_files
     bit_test.cpp
     bitwise_enum_test.cpp
     concepts_test.cpp
+    diagnostic_exception_test.cpp
     i18n_test.cpp
     io/unique_fd_integration_test.cpp
     io/unique_fd_test.cpp

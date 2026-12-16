@@ -6,14 +6,33 @@
 #include "curve_evaluator.hpp"
 #include <crv/model/curves/concepts.hpp>
 #include <crv/model/curves/power_law.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <concepts>
+#include <exception>
 #include <gmock/gmock.h>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace crv::shaping {
 namespace {
+
+static_assert(std::derived_from<curve_evaluation_exception_t<float_t>, std::runtime_error>);
+
+static_assert(error_name(curve_evaluation_error_t::negative_finite_result) == "negative_finite_result");
+static_assert(error_name(curve_evaluation_error_t::negative_infinity) == "negative_infinity");
+static_assert(error_name(curve_evaluation_error_t::nan) == "nan");
+static_assert(error_name(curve_evaluation_error_t::unexpected_positive_infinity) == "unexpected_positive_infinity");
+static_assert(error_name(curve_evaluation_error_t::positive_infinite_primal) == "positive_infinite_primal");
+static_assert(error_name(curve_evaluation_error_t::nonfinite_derivative) == "nonfinite_derivative");
+static_assert(error_name(curve_evaluation_error_t::nonfinite_input_tangent) == "nonfinite_input_tangent");
+static_assert(error_name(curve_evaluation_error_t::input_outside_domain) == "input_outside_domain");
+
+static_assert(operation_name(curve_evaluation_operation_t::evaluation) == "evaluation");
+static_assert(operation_name(curve_evaluation_operation_t::limiter) == "limiter");
+static_assert(operation_name(curve_evaluation_operation_t::output_validation) == "output_validation");
 
 struct curve_evaluator_test_t : Test
 {
@@ -46,6 +65,7 @@ struct curve_evaluator_test_t : Test
 
     using curve_evaluator_t = shaping::curve_evaluator_t<evaluator_t>;
 
+    using diagnostic_t = curve_evaluator_t::diagnostic_t;
     using exception_t = curve_evaluator_t::exception_t;
 
     static_assert(is_curve<curve_evaluator_t, scalar_t>);
@@ -56,7 +76,7 @@ struct curve_evaluator_test_t : Test
     static constexpr auto jet_input = jet_t{input, 5.0};
     static constexpr auto domain = input_domain_t{2.0, 7.0};
 
-    static auto failure(curve_evaluation_error_t reason, scalar_t coordinate = input) -> exception_t
+    static auto failure(curve_evaluation_error_t reason, scalar_t coordinate = input) -> diagnostic_t
     {
         return {.reason = reason, .operation = curve_evaluation_operation_t::evaluation, .coordinate = coordinate};
     }
@@ -141,32 +161,33 @@ INSTANTIATE_TEST_SUITE_P(boundaries, domain_boundary_test_t,
 struct outside_domain_test_t : curve_evaluator_test_t, WithParamInterface<curve_evaluator_test_t::scalar_t>
 {
     // compares the coordinate separately, because NaN does not equal itself
-    static auto is_domain_failure() -> Matcher<exception_t const&>
+    static auto is_domain_failure() -> Matcher<diagnostic_t const&>
     {
-        return AllOf(Field(&exception_t::reason, curve_evaluation_error_t::input_outside_domain),
-            Field(&exception_t::operation, curve_evaluation_operation_t::evaluation),
-            Field(&exception_t::coordinate, NanSensitiveDoubleEq(GetParam())));
+        return AllOf(Field(&diagnostic_t::reason, curve_evaluation_error_t::input_outside_domain),
+            Field(&diagnostic_t::operation, curve_evaluation_operation_t::evaluation),
+            Field(&diagnostic_t::coordinate, NanSensitiveDoubleEq(GetParam())));
     }
 };
 
 TEST_P(outside_domain_test_t, scalar_is_rejected_without_evaluating)
 {
     expect_domain();
-    EXPECT_THAT([&] { static_cast<void>(curve_evaluator(GetParam())); }, Throws<exception_t>(is_domain_failure()));
+    EXPECT_THAT(
+        [&] { static_cast<void>(curve_evaluator(GetParam())); }, throws_diagnostic<diagnostic_t>(is_domain_failure()));
 }
 
 TEST_P(outside_domain_test_t, jet_is_rejected_without_evaluating)
 {
     expect_domain();
-    EXPECT_THAT(
-        [&] { static_cast<void>(curve_evaluator(jet_t{GetParam(), 1.0})); }, Throws<exception_t>(is_domain_failure()));
+    EXPECT_THAT([&] { static_cast<void>(curve_evaluator(jet_t{GetParam(), 1.0})); },
+        throws_diagnostic<diagnostic_t>(is_domain_failure()));
 }
 
 TEST_P(outside_domain_test_t, jet_reports_domain_before_input_tangent)
 {
     expect_domain();
     EXPECT_THAT([&] { static_cast<void>(curve_evaluator(jet_t{GetParam(), nan_value})); },
-        Throws<exception_t>(is_domain_failure()));
+        throws_diagnostic<diagnostic_t>(is_domain_failure()));
 }
 
 INSTANTIATE_TEST_SUITE_P(inputs, outside_domain_test_t,
@@ -181,7 +202,7 @@ TEST_P(nonfinite_input_tangent_test_t, is_rejected_without_evaluating)
 {
     expect_domain();
     EXPECT_THAT([&] { static_cast<void>(curve_evaluator(jet_t{input, GetParam()})); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::nonfinite_input_tangent))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::nonfinite_input_tangent)));
 }
 
 INSTANTIATE_TEST_SUITE_P(tangents, nonfinite_input_tangent_test_t,
@@ -209,7 +230,8 @@ TEST_P(scalar_failure_test_t, reports_reason_and_input)
 {
     expect_domain();
     EXPECT_CALL(mock_evaluator, scalar(input)).WillOnce(Return(GetParam().output));
-    EXPECT_THAT([&] { static_cast<void>(curve_evaluator(input)); }, Throws<exception_t>(Eq(failure(GetParam().error))));
+    EXPECT_THAT(
+        [&] { static_cast<void>(curve_evaluator(input)); }, throws_diagnostic<diagnostic_t>(failure(GetParam().error)));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -230,7 +252,8 @@ TEST_P(jet_failure_test_t, reports_reason_and_input)
     auto const& test = GetParam();
     expect_domain();
     EXPECT_CALL(mock_evaluator, jet(jet_input)).WillOnce(Return(test.output));
-    EXPECT_THAT([&] { static_cast<void>(curve_evaluator(jet_input)); }, Throws<exception_t>(Eq(failure(test.error))));
+    EXPECT_THAT(
+        [&] { static_cast<void>(curve_evaluator(jet_input)); }, throws_diagnostic<diagnostic_t>(failure(test.error)));
 }
 
 INSTANTIATE_TEST_SUITE_P(output, jet_failure_test_t,
@@ -260,6 +283,14 @@ INSTANTIATE_TEST_SUITE_P(primal_precedence, jet_failure_test_t,
             {curve_evaluator_test_t::inf_value, curve_evaluator_test_t::nan_value},
             curve_evaluation_error_t::positive_infinite_primal}),
     test_name_generator_t<jet_failure_t>{});
+
+TEST_F(curve_evaluator_test_t, failure_describes_itself_through_standard_base)
+{
+    expect_domain();
+    EXPECT_CALL(mock_evaluator, scalar(input)).WillOnce(Return(nan_value));
+    EXPECT_THAT([&] { static_cast<void>(curve_evaluator(input)); },
+        ThrowsMessage<std::exception>("curve evaluation failed: nan at input 3"));
+}
 
 TEST_F(curve_evaluator_test_t, recovers_after_failure)
 {
@@ -301,9 +332,9 @@ struct curve_evaluator_power_law_integration_test_t : Test
     using evaluator_t = power_law_t::evaluator_t<scalar_t>;
     using params_t = power_law_t::params_t<scalar_t>;
 
-    using exception_t = curve_evaluation_exception_t<scalar_t>;
+    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
 
-    static auto failure(curve_evaluation_error_t reason, scalar_t coordinate) -> exception_t
+    static auto failure(curve_evaluation_error_t reason, scalar_t coordinate) -> diagnostic_t
     {
         return {.reason = reason, .operation = curve_evaluation_operation_t::evaluation, .coordinate = coordinate};
     }
@@ -323,7 +354,7 @@ struct singular_power_law_jet_test_t : curve_evaluator_power_law_integration_tes
 TEST_P(singular_power_law_jet_test_t, origin_has_nonfinite_derivative)
 {
     EXPECT_THAT([&] { static_cast<void>(curve(jet_t{0.0, GetParam()})); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::nonfinite_derivative, 0.0))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::nonfinite_derivative, 0.0)));
 }
 
 INSTANTIATE_TEST_SUITE_P(origin, singular_power_law_jet_test_t, Values(1.0, -1.0, 0.0));
@@ -343,14 +374,14 @@ TEST_F(curve_evaluator_power_law_integration_test_t, overflowing_jet_is_rejected
 {
     auto const overflowing_curve = curve_evaluator_t{evaluator_t{params_t{.unit_speed = 1.0, .power = 1024.0}}};
     EXPECT_THAT([&] { static_cast<void>(overflowing_curve(jet_t{4.0, 1.0})); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::positive_infinite_primal, 4.0))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::positive_infinite_primal, 4.0)));
 }
 
 // the power law itself asserts on negative input, so the domain check has to come first
 TEST_F(curve_evaluator_power_law_integration_test_t, negative_input_is_a_domain_failure)
 {
     EXPECT_THAT([&] { static_cast<void>(curve(scalar_t{-1})); },
-        Throws<exception_t>(Eq(failure(curve_evaluation_error_t::input_outside_domain, -1.0))));
+        throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::input_outside_domain, -1.0)));
 }
 
 } // namespace

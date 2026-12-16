@@ -7,6 +7,7 @@ option(BUILD_ANALYSIS_TESTS "build named performance and accuracy tests" OFF)
 
 if (BUILD_TESTING)
     add_library(testing
+        diagnostic_exception.hpp
         mock_callable.hpp
         test.cpp
         test.hpp

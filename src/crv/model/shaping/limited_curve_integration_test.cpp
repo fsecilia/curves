@@ -8,6 +8,7 @@
 #include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
 #include <crv/model/shaping/transitions/smoothstep.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
@@ -135,15 +136,15 @@ TEST_F(shaping_limited_curve_power_law_integration_test_t, lower_limiter_hides_s
 
 TEST_F(shaping_limited_curve_power_law_integration_test_t, lower_limiter_reports_overflowing_jet)
 {
-    using exception_t = curve_evaluation_exception_t<scalar_t>;
+    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
     auto const sut = limited_curve_t{construct_lower(0.25, 0.1), curve_evaluator_t{construct_power_law(1024.0)}};
     EXPECT_EQ(sut(scalar_t{4}), std::numeric_limits<scalar_t>::infinity());
     EXPECT_THAT([&] { static_cast<void>(sut(jet_t{4.0, 1.0})); },
-        Throws<exception_t>(Eq(exception_t{
+        throws_diagnostic<diagnostic_t>(diagnostic_t{
             .reason = curve_evaluation_error_t::positive_infinite_primal,
             .operation = curve_evaluation_operation_t::evaluation,
             .coordinate = 4.0,
-        })));
+        }));
 }
 
 TEST_F(shaping_limited_curve_power_law_integration_test_t, zero_upper_can_skip_power_law_domain_entirely)

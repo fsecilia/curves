@@ -201,7 +201,7 @@ struct session_view_evaluation_message_test_t : TestWithParam<evaluation_message
 {
     using compiler_error_t = pipeline::configuration::compiler_t::error_t;
     using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<float_t>;
+    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<float_t>;
 
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
@@ -210,7 +210,7 @@ struct session_view_evaluation_message_test_t : TestWithParam<evaluation_message
 TEST_P(session_view_evaluation_message_test_t, reports_operation_coordinate_and_reason)
 {
     auto const& test_case = GetParam();
-    auto const error = compiler_error_t{gain_error_t{.detail = evaluation_exception_t{
+    auto const error = compiler_error_t{gain_error_t{.detail = evaluation_diagnostic_t{
                                                          .reason = test_case.reason,
                                                          .operation = test_case.operation,
                                                          .coordinate = 2.5,

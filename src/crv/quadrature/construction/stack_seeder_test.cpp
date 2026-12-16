@@ -7,6 +7,7 @@
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <gmock/gmock.h>
 #include <initializer_list>
 #include <limits>
@@ -157,9 +158,9 @@ struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
         {
             sut.seed(stack, integral, end, global_tolerance, critical_points);
         }
-        catch (error_t const& error)
+        catch (partition_exception_t<scalar_t> const& exception)
         {
-            return error;
+            return exception.diagnostic();
         }
         return std::nullopt;
     }
@@ -228,6 +229,14 @@ TEST_P(quadrature_stack_seeder_invalid_partition_test_t, leaves_stack_empty)
 
 INSTANTIATE_TEST_SUITE_P(partitions, quadrature_stack_seeder_invalid_partition_test_t,
     ValuesIn(invalid_partition_cases), test_name_generator_t<invalid_partition_case_t>{});
+
+TEST_F(quadrature_stack_seeder_admission_test_t, rejection_describes_itself_through_standard_base)
+{
+    auto const critical_points = std::vector<scalar_t>{2.0, 9.5};
+    EXPECT_THAT([&] { sut.seed(stack, integral, scalar_t{8}, global_tolerance, critical_points); },
+        ThrowsMessage<std::exception>(
+            "quadrature partition rejected: critical_point_outside_domain; critical point 9.5 at index 1"));
+}
 
 TEST_F(quadrature_stack_seeder_admission_test_t, reports_rejected_domain_end)
 {

@@ -47,7 +47,8 @@ public:
     ///
     /// A finite point without a representable inverse is omitted.
     ///
-    /// \throws critical_point_error_t before any inverse if a nested point is not finite, or for a nonfinite inverse
+    /// \throws critical_point_exception_t before any inverse if a nested point is not finite, or for a nonfinite
+    /// inverse
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t>
     {
         auto const nested_points = curve_.critical_points();

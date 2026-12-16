@@ -211,7 +211,7 @@ struct pipeline_compiler_smooth_gain_nan_test_t : pipeline_compiler_test_t, With
 
 TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recovers)
 {
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<float_t>;
+    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<float_t>;
 
     auto const& test_case = GetParam();
     auto const upper_gain = std::nextafter(test_case.lower_gain, std::numeric_limits<float_t>::infinity());
@@ -233,9 +233,9 @@ TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recov
 
     ASSERT_FALSE(result);
     auto const& error = std::get<1>(result.error()).detail;
-    ASSERT_TRUE(std::holds_alternative<evaluation_exception_t>(error));
-    EXPECT_EQ(std::get<evaluation_exception_t>(error),
-        (evaluation_exception_t{
+    ASSERT_TRUE(std::holds_alternative<evaluation_diagnostic_t>(error));
+    EXPECT_EQ(std::get<evaluation_diagnostic_t>(error),
+        (evaluation_diagnostic_t{
             .reason = shaping::curve_evaluation_error_t::nan,
             .operation = shaping::curve_evaluation_operation_t::evaluation,
             .coordinate = test_case.midpoint,

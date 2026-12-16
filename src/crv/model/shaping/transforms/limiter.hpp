@@ -106,6 +106,7 @@ class limiter_t
     using construction_result_t = std::expected<limiter_t, construction_error_t>;
 
 public:
+    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
     using exception_t = curve_evaluation_exception_t<scalar_t>;
 
     [[nodiscard]] static auto construct(scalar_t bound, scalar_t delta_y, transition_t transition)
@@ -276,11 +277,11 @@ private:
 
     [[noreturn]] static auto reject(curve_evaluation_error_t reason, scalar_t input) -> void
     {
-        throw exception_t{
+        throw exception_t{diagnostic_t{
             .reason = reason,
             .operation = curve_evaluation_operation_t::limiter,
             .coordinate = input,
-        };
+        }};
     }
 
     [[nodiscard]] static auto derive_half_width(scalar_t bound, scalar_t delta_y, scalar_t half_integral) noexcept

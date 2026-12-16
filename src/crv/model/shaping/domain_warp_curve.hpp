@@ -47,8 +47,8 @@ public:
     ///
     /// A finite point without a reachable representable preimage is omitted.
     ///
-    /// \throws critical_point_error_t before any preimage search if a structural or nested point is not finite, or for
-    /// a nonfinite preimage
+    /// \throws critical_point_exception_t before any preimage search if a structural or nested point is not finite, or
+    /// for a nonfinite preimage
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t>
     {
         auto result = transform_.critical_points();

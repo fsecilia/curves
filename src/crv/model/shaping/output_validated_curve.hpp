@@ -34,6 +34,7 @@ public:
     using nested_curve_t = t_nested_curve_t;
     using scalar_t = nested_curve_t::scalar_t;
     using jet_t = crv::jet_t<scalar_t>;
+    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
     using exception_t = curve_evaluation_exception_t<scalar_t>;
 
     constexpr output_validated_curve_t(nested_curve_t curve, scalar_t negative_tolerance) noexcept
@@ -79,11 +80,11 @@ private:
 
     [[noreturn]] static auto reject(curve_evaluation_error_t reason, scalar_t input) -> void
     {
-        throw exception_t{
+        throw exception_t{diagnostic_t{
             .reason = reason,
             .operation = curve_evaluation_operation_t::output_validation,
             .coordinate = input,
-        };
+        }};
     }
 
     nested_curve_t curve_;

@@ -10,6 +10,7 @@
 #include <crv/pipeline/configuration/construction/gain_compiler_test_fixture.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/ui/qt/session_model.hpp>
 #include <limits>
 
@@ -203,9 +204,9 @@ INSTANTIATE_TEST_SUITE_P(points, gain_compiler_integration_test_t, ValuesIn(admi
 struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_fixture_t,
                                                      WithParamInterface<model::curve_interpretation_t>
 {
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
-    static constexpr auto failure = evaluation_exception_t{
+    static constexpr auto failure = evaluation_diagnostic_t{
         .reason = shaping::curve_evaluation_error_t::nan,
         .operation = shaping::curve_evaluation_operation_t::evaluation,
         .coordinate = 2.5,
@@ -226,7 +227,7 @@ struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_f
     auto expect_evaluation_failure() -> void
     {
         expect_target();
-        EXPECT_CALL(mock_spline_factory, call).WillOnce(Throw(failure));
+        EXPECT_CALL(mock_spline_factory, call).WillOnce(throw_diagnostic_t{failure});
     }
 };
 
@@ -268,7 +269,7 @@ struct gain_compiler_partition_integration_test_t : gain_compiler_integration_fi
     auto expect_partition_failure() -> void
     {
         EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
-        EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Throw(failure));
+        EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
     }
 };
 

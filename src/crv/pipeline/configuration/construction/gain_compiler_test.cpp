@@ -9,8 +9,11 @@
 #include <crv/pipeline/configuration/construction/gain_compiler_test_fixture.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <concepts>
+#include <exception>
 #include <expected>
 #include <gmock/gmock.h>
 #include <limits>
@@ -102,9 +105,9 @@ TEST_P(invalid_critical_point_test_t, rejects_nonfinite_coordinate_before_filter
         static_cast<void>(sut(mock_curve, domain_end));
         FAIL() << "Expected a critical point admission error";
     }
-    catch (shaping::critical_point_error_t const& error)
+    catch (shaping::critical_point_exception_t const& exception)
     {
-        EXPECT_EQ(error, test_case.error);
+        EXPECT_EQ(exception.diagnostic(), test_case.error);
     }
 }
 
@@ -162,7 +165,8 @@ struct invalid_domain_end_test_t : critical_point_sequence_test_t, WithParamInte
 TEST_P(invalid_domain_end_test_t, rejects_domain_end_before_enumerating_points)
 {
     EXPECT_THAT([this] { static_cast<void>(sut(mock_curve, GetParam().domain_end)); },
-        Throws<domain_end_error_t<scalar_t>>(Field(&domain_end_error_t<scalar_t>::reason, GetParam().reason)));
+        throws_diagnostic<domain_end_error_t<scalar_t>>(
+            Field(&domain_end_error_t<scalar_t>::reason, GetParam().reason)));
 }
 
 INSTANTIATE_TEST_SUITE_P(domain_ends, invalid_domain_end_test_t, ValuesIn(invalid_domain_end_cases),
@@ -171,8 +175,21 @@ INSTANTIATE_TEST_SUITE_P(domain_ends, invalid_domain_end_test_t, ValuesIn(invali
 TEST_F(critical_point_sequence_test_t, domain_end_error_preserves_rejected_value)
 {
     EXPECT_THAT([this] { static_cast<void>(sut(mock_curve, -3.5)); },
-        Throws<domain_end_error_t<scalar_t>>(Field(&domain_end_error_t<scalar_t>::domain_end, -3.5)));
+        throws_diagnostic<domain_end_error_t<scalar_t>>(Field(&domain_end_error_t<scalar_t>::domain_end, -3.5)));
 }
+
+TEST_F(critical_point_sequence_test_t, domain_end_error_describes_itself_through_standard_base)
+{
+    EXPECT_THAT([this] { static_cast<void>(sut(mock_curve, -3.5)); },
+        ThrowsMessage<std::exception>("domain end -3.5 rejected: not_positive"));
+}
+
+static_assert(std::derived_from<domain_end_exception_t<scalar_t>, std::runtime_error>);
+
+static_assert(error_name(domain_end_error_reason_t::not_finite) == "not_finite");
+static_assert(error_name(domain_end_error_reason_t::not_positive) == "not_positive");
+static_assert(error_name(domain_end_error_reason_t::not_representable) == "not_representable");
+static_assert(error_name(domain_end_error_reason_t::rounds_to_zero) == "rounds_to_zero");
 
 struct valid_domain_end_case_t
 {
@@ -326,7 +343,7 @@ TEST_F(gain_compiler_test_t, quadrature_partition_failure_is_preserved)
         .reason = quadrature::partition_error_reason_t::critical_points_not_increasing, .index = 4, .coordinate = 2.5};
     EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
-    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Throw(failure));
+    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = failure}}}));
 }
@@ -341,7 +358,7 @@ TEST_P(gain_compiler_admission_test_t, translates_only_the_critical_point_error)
         shaping::critical_point_error_reason_t::negative_infinity, shaping::critical_point_origin_t::nested, 3};
     auto sequence = InSequence{};
     EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
-    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Throw(error));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
 }
@@ -350,17 +367,29 @@ TEST_P(gain_compiler_admission_test_t, unrelated_exception_propagates)
 {
     std::get<0>(curves.configs).interpretation.value(GetParam());
     EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
-    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Throw(std::logic_error{"unrelated failure"}));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
 
     try
     {
         static_cast<void>(sut(gain, curves));
         FAIL() << "Expected the unrelated exception";
     }
-    catch (std::logic_error const& error)
+    catch (std::runtime_error const& error)
     {
         EXPECT_STREQ(error.what(), "unrelated failure");
     }
+}
+
+// the production policy proves its domain end valid, so this failure has no compilation error
+TEST_P(gain_compiler_admission_test_t, domain_end_error_propagates)
+{
+    std::get<0>(curves.configs).interpretation.value(GetParam());
+    auto const error
+        = domain_end_error_t<scalar_t>{.reason = domain_end_error_reason_t::not_positive, .domain_end = -3.5};
+    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<domain_end_error_t<scalar_t>>(error));
 }
 
 model::curve_interpretation_t const interpretations[]
@@ -391,18 +420,18 @@ compilation_failure_case_t const compilation_failure_cases[] = {
 
 struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface<compilation_failure_case_t>
 {
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
     auto SetUp() -> void override { std::get<0>(curves.configs).interpretation.value(GetParam().interpretation); }
 
     // succeeds through every stage before the failing one, which throws
-    template <typename exception_t> auto expect_failure(exception_t const& exception) -> void
+    template <typename action_t> auto expect_failure(action_t const& action) -> void
     {
         auto const [interpretation, stage] = GetParam();
         auto sequence = InSequence{};
         if (stage == compilation_stage_t::shaping)
         {
-            EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Throw(exception));
+            EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(action);
             return;
         }
         EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
@@ -411,33 +440,48 @@ struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface
         auto const is_gain = interpretation == model::curve_interpretation_t::gain;
         if (stage == compilation_stage_t::target)
         {
-            if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Throw(exception));
-            else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Throw(exception));
+            if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(action);
+            else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(action);
             return;
         }
         if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
         else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
-        EXPECT_CALL(mock_spline_factory, call).WillOnce(Throw(exception));
+        EXPECT_CALL(mock_spline_factory, call).WillOnce(action);
     }
 };
 
 TEST_P(gain_compiler_exception_test_t, evaluation_failure_is_translated)
 {
-    auto const error = evaluation_exception_t{
+    auto const error = evaluation_diagnostic_t{
         .reason = shaping::curve_evaluation_error_t::nonfinite_derivative,
         .operation = shaping::curve_evaluation_operation_t::output_validation,
         .coordinate = 2.5,
     };
-    expect_failure(error);
+    expect_failure(throw_diagnostic_t{error});
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
 }
 
 TEST_P(gain_compiler_exception_test_t, unrelated_exception_propagates)
 {
-    expect_failure(std::logic_error{"unrelated failure"});
+    expect_failure(Throw(std::runtime_error{"unrelated failure"}));
 
-    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::logic_error>("unrelated failure"));
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
+}
+
+// the compiler handles only the precision that it evaluates
+TEST_P(gain_compiler_exception_test_t, evaluation_failure_in_another_precision_propagates)
+{
+    using other_diagnostic_t = shaping::curve_evaluation_diagnostic_t<float32_t>;
+    static_assert(!std::same_as<other_diagnostic_t, evaluation_diagnostic_t>);
+    auto const error = other_diagnostic_t{
+        .reason = shaping::curve_evaluation_error_t::nan,
+        .operation = shaping::curve_evaluation_operation_t::evaluation,
+        .coordinate = 2.5f,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
 }
 
 INSTANTIATE_TEST_SUITE_P(stages, gain_compiler_exception_test_t, ValuesIn(compilation_failure_cases));

@@ -4,9 +4,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "curve_accuracy_boundary.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <sstream>
+#include <stdexcept>
 
 namespace crv::accuracy {
 namespace {
@@ -15,9 +17,9 @@ struct curve_accuracy_boundary_test_t : Test
 {
     using scalar_t = float_t;
     using reason_t = shaping::curve_evaluation_error_t;
-    using exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+    using diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
-    static auto evaluation_failure(reason_t reason, scalar_t coordinate) -> exception_t
+    static auto evaluation_failure(reason_t reason, scalar_t coordinate) -> diagnostic_t
     {
         return {
             .reason = reason,
@@ -61,11 +63,19 @@ TEST_F(curve_accuracy_boundary_test_t, reports_reason_and_full_precision_coordin
 {
     auto const coordinate = scalar_t{1} / scalar_t{3};
     EXPECT_CALL(mock_run, call())
-        .WillOnce(Throw(evaluation_failure(reason_t::unexpected_positive_infinity, coordinate)));
+        .WillOnce(throw_diagnostic_t{evaluation_failure(reason_t::unexpected_positive_infinity, coordinate)});
 
     EXPECT_EQ(boundary(run), EXIT_FAILURE);
     EXPECT_EQ(diagnostics.str(),
         "Curve accuracy run aborted: unexpected_positive_infinity; sample input 0.33333333333333331\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, unrelated_runtime_error_propagates_without_a_report)
+{
+    EXPECT_CALL(mock_run, call()).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
+
+    EXPECT_THAT([&] { boundary(run); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
+    EXPECT_TRUE(diagnostics.str().empty());
 }
 
 TEST_F(curve_accuracy_boundary_test_t, explicit_spline_failure_remains_distinct)

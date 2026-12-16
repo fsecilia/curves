@@ -33,7 +33,7 @@ public:
     /// (0, domain_end). Any positive width is valid, including segments between adjacent representable scalars.
     ///
     /// \pre stack.empty()
-    /// \throws partition_error_t<scalar_t> if the partition is invalid
+    /// \throws partition_exception_t<scalar_t> if the partition is invalid
     auto seed(auto& stack, quadrature::is_integral<scalar_t> auto const& integral, scalar_t domain_end,
         scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
@@ -89,7 +89,8 @@ private:
 
     [[noreturn]] static auto reject(partition_error_reason_t reason, std::size_t index, scalar_t coordinate) -> void
     {
-        throw partition_error_t<scalar_t>{.reason = reason, .index = index, .coordinate = coordinate};
+        throw partition_exception_t<scalar_t>{
+            partition_error_t<scalar_t>{.reason = reason, .index = index, .coordinate = coordinate}};
     }
 };
 

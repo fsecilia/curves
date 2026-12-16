@@ -15,6 +15,7 @@
 #include <crv/model/shaping/transitions/continuity.hpp>
 #include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
@@ -87,11 +88,11 @@ TEST_F(domain_warp_critical_point_integration_test_t, rejects_nonfinite_point_af
 {
     auto const sut = construct({3.0, 5.0, nan_value});
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
-        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+        throws_diagnostic<critical_point_error_t>(critical_point_error_t{
             .reason = critical_point_error_reason_t::nan,
             .origin = critical_point_origin_t::nested,
             .index = 2,
-        })));
+        }));
 }
 
 TEST_F(domain_warp_critical_point_integration_test_t, outer_wrapper_preserves_inner_diagnostic)
@@ -100,11 +101,11 @@ TEST_F(domain_warp_critical_point_integration_test_t, outer_wrapper_preserves_in
     auto const sut = input_affine_curve_t<affine_t, warped_curve_t>{
         affine_t::construct(2.0, 1.0).value(), construct({3.0, nan_value})};
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
-        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+        throws_diagnostic<critical_point_error_t>(critical_point_error_t{
             .reason = critical_point_error_reason_t::nan,
             .origin = critical_point_origin_t::nested,
             .index = 1,
-        })));
+        }));
 }
 
 TEST(domain_warp_power_law_integration_test_t, exact_hold_avoids_fractional_power_law_singular_jet)

@@ -83,7 +83,8 @@ public:
 
     /// integrates over [0, domain_end], with a segment boundary at each critical point
     ///
-    /// \throws partition_error_t<scalar_t> before evaluating the integrand if the domain or critical points are invalid
+    /// \throws partition_exception_t<scalar_t> before evaluating the integrand if the domain or critical points are
+    /// invalid
     template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
         requires detail::quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>
     [[nodiscard]] auto operator()(integrand_t integrand, scalar_t domain_end, scalar_t tolerance,

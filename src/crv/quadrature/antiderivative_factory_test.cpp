@@ -9,6 +9,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/math/limits.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
@@ -376,8 +377,8 @@ TEST_F(quadrature_exception_integration_test_t, rejects_invalid_partition_withou
     using error_t = partition_error_t<scalar_t>;
     auto const invalid_points = std::array{scalar_t{2}, scalar_t{4}, domain_end};
     EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, domain_end, tolerance, invalid_points)); },
-        Throws<error_t>(Eq(error_t{
-            .reason = partition_error_reason_t::critical_point_outside_domain, .index = 2, .coordinate = domain_end})));
+        throws_diagnostic<error_t>(error_t{
+            .reason = partition_error_reason_t::critical_point_outside_domain, .index = 2, .coordinate = domain_end}));
     EXPECT_EQ(state.calls, 0);
 
     expect_valid(build(5.0).antiderivative, 5.0);
@@ -387,7 +388,7 @@ TEST_F(quadrature_exception_integration_test_t, rejects_invalid_domain_end_witho
 {
     using error_t = partition_error_t<scalar_t>;
     EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, scalar_t{0}, tolerance)); },
-        Throws<error_t>(Field(&error_t::reason, partition_error_reason_t::domain_end_not_positive)));
+        throws_diagnostic<error_t>(Field(&error_t::reason, partition_error_reason_t::domain_end_not_positive)));
     EXPECT_EQ(state.calls, 0);
 }
 

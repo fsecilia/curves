@@ -7,10 +7,15 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/diagnostic_exception.hpp>
 #include <crv/ranges.hpp>
 #include <concepts>
 #include <cstddef>
+#include <format>
 #include <ranges>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace crv::quadrature {
 
@@ -27,7 +32,7 @@ enum class partition_error_reason_t : uint8_t
     critical_points_not_increasing, // equal to or below the previous point
 };
 
-/// reports a partition rejected before integration
+/// describes a partition rejected before integration
 ///
 /// The coordinate is the converted scalar that quadrature would have used. For a critical point, index is its
 /// zero-based position in the supplied range. The domain end has no index, so index is zero for its reasons.
@@ -39,5 +44,46 @@ template <std::floating_point scalar_t> struct partition_error_t
 
     constexpr auto operator==(partition_error_t const&) const noexcept -> bool = default;
 };
+
+/// reports a rejected partition to hosted consumers
+///
+/// Handlers match on the exact scalar type.
+template <std::floating_point scalar_t>
+using partition_exception_t = diagnostic_exception_t<partition_error_t<scalar_t>>;
+
+/// names the reason in untranslated diagnostics
+constexpr auto error_name(partition_error_reason_t reason) -> std::string_view
+{
+    using enum partition_error_reason_t;
+    switch (reason)
+    {
+        case domain_end_not_finite: return "domain_end_not_finite";
+        case domain_end_not_positive: return "domain_end_not_positive";
+        case critical_point_not_finite: return "critical_point_not_finite";
+        case critical_point_outside_domain: return "critical_point_outside_domain";
+        case critical_points_not_increasing: return "critical_points_not_increasing";
+    }
+    std::unreachable();
+}
+
+/// supplies what() for partition_exception_t
+template <std::floating_point scalar_t>
+auto diagnostic_message(partition_error_t<scalar_t> const& diagnostic) -> std::string
+{
+    using enum partition_error_reason_t;
+    switch (diagnostic.reason)
+    {
+        case domain_end_not_finite:
+        case domain_end_not_positive:
+            return std::format("quadrature partition rejected: {}; domain end {}", error_name(diagnostic.reason),
+                diagnostic.coordinate);
+        case critical_point_not_finite:
+        case critical_point_outside_domain:
+        case critical_points_not_increasing:
+            return std::format("quadrature partition rejected: {}; critical point {} at index {}",
+                error_name(diagnostic.reason), diagnostic.coordinate, diagnostic.index);
+    }
+    std::unreachable();
+}
 
 } // namespace crv::quadrature
