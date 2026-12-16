@@ -21,6 +21,7 @@ auto curve_evaluation_reason_message(shaping::curve_evaluation_error_t reason) -
         case positive_infinite_primal: return CRV_TR_C("CurveEvaluation", "Positive infinite primal value.");
         case nonfinite_derivative: return CRV_TR_C("CurveEvaluation", "Nonfinite derivative.");
         case nonfinite_input_tangent: return CRV_TR_C("CurveEvaluation", "Nonfinite input tangent.");
+        case input_outside_domain: return CRV_TR_C("CurveEvaluation", "The input is outside the curve's domain.");
     }
     throw std::logic_error{"unknown curve evaluation error"};
 }

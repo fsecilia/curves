@@ -120,8 +120,8 @@ private:
                 coordinate = x;
                 auto const y = curve(jet_t<scalar_t>{x, scalar_t{1}});
 
-                // The legacy unchecked evaluator can still return nonfinite jets. This is a graph admission
-                // check, not a diagnosis of the arithmetic that produced them. Revisit once jets are checked.
+                // Composed curves report invalid results by throwing. These checks cover curves that do not, since
+                // a nonfinite point must never reach the plot.
                 if (!std::isfinite(primal(y)))
                 {
                     return std::unexpected{failure_t{graph_sample_error_t::nonfinite_primal, x}};

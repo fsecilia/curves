@@ -131,11 +131,11 @@ TEST_F(model_curves_power_law_test_t, input_domain_accepts_large_finite_input_ev
     EXPECT_FALSE(std::isfinite(sut(input)));
 }
 
-TEST_F(model_curves_power_law_test_t, checked_evaluation_exposes_scalar_frontier)
+TEST_F(model_curves_power_law_test_t, evaluation_exposes_scalar_frontier)
 {
     auto const sut = curve_t{evaluator_t{power_law_t::params_t<real_t>{1.0, 256.0}}};
     auto const input = std::numeric_limits<real_t>::max();
-    EXPECT_EQ(sut.try_evaluate(input), std::numeric_limits<real_t>::infinity());
+    EXPECT_EQ(sut(input), std::numeric_limits<real_t>::infinity());
 }
 
 TEST_F(model_curves_power_law_test_t, input_domain_rejects_nonfinite_input)

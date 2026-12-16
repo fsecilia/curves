@@ -38,7 +38,7 @@ TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its
     EXPECT_DOUBLE_EQ(plot.derivative_points.front().y, 0.2);
 }
 
-TEST_F(graph_sampler_integration_test_t, rejects_nonfinite_legacy_log_normal_preview_and_recovers_after_edit)
+TEST_F(graph_sampler_integration_test_t, reports_invalid_log_normal_preview_and_recovers_after_edit)
 {
     auto config = model::curves::log_normal_t::config_t{};
     sampler.update(model::curves::create_composed_curve<scalar_t>(config), 0.0, 3.0, 3);
@@ -51,7 +51,7 @@ TEST_F(graph_sampler_integration_test_t, rejects_nonfinite_legacy_log_normal_pre
     ASSERT_TRUE(sampler.result());
     ASSERT_FALSE(sampler.result()->has_value());
     EXPECT_EQ(
-        sampler.result()->error(), (graph_sample_failure_t<scalar_t>{graph_sample_error_t::nonfinite_primal, 0.5}));
+        sampler.result()->error(), (graph_sample_failure_t<scalar_t>{shaping::curve_evaluation_error_t::nan, 0.5}));
 
     ASSERT_FALSE(config.max_accel.value(0.2));
     sampler.update(model::curves::create_composed_curve<scalar_t>(config), 0.0, 3.0, 3);

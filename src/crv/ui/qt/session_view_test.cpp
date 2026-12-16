@@ -112,6 +112,8 @@ evaluation_message_case_t const evaluation_reason_message_cases[] = {
         "Curve evaluation failed at input 2.5: Nonfinite derivative."},
     {evaluation_error_t::nonfinite_input_tangent, evaluation_operation_t::evaluation,
         "Curve evaluation failed at input 2.5: Nonfinite input tangent."},
+    {evaluation_error_t::input_outside_domain, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: The input is outside the curve's domain."},
 };
 
 struct session_view_evaluation_message_test_t : TestWithParam<evaluation_message_case_t>

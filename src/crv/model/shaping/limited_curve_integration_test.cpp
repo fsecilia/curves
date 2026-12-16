@@ -4,11 +4,14 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/model/curves/power_law.hpp>
+#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
 #include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::shaping {
 namespace {
@@ -112,6 +115,35 @@ TEST_F(shaping_limited_curve_power_law_integration_test_t, upper_limiter_reaches
     auto const input = unit_speed * std::pow(curve_output, scalar_t{1} / power);
     auto const sut = limited_curve_t{limiter, construct_power_law(power, unit_speed)};
     EXPECT_EQ(sut(input), bound);
+}
+
+TEST_F(shaping_limited_curve_power_law_integration_test_t, upper_limiter_flattens_overflowing_curve)
+{
+    auto const bound = scalar_t{4};
+    auto const sut = limited_curve_t{construct_upper(bound, 0.5), curve_evaluator_t{construct_power_law(1024.0)}};
+    EXPECT_EQ(sut(scalar_t{4}), bound);
+    EXPECT_EQ(sut(jet_t{4.0, 1.0}), (jet_t{bound, 0.0}));
+}
+
+TEST_F(shaping_limited_curve_power_law_integration_test_t, lower_limiter_hides_singular_derivative_only_on_plateau)
+{
+    auto const curve = curve_evaluator_t{construct_power_law(0.5)};
+    auto const sut = limited_curve_t{construct_lower(0.25, 0.1), curve};
+    EXPECT_THROW(static_cast<void>(curve(jet_t{0.0, 1.0})), curve_evaluation_exception_t<scalar_t>);
+    EXPECT_EQ(sut(jet_t{0.0, 1.0}), (jet_t{0.25, 0.0}));
+}
+
+TEST_F(shaping_limited_curve_power_law_integration_test_t, lower_limiter_reports_overflowing_jet)
+{
+    using exception_t = curve_evaluation_exception_t<scalar_t>;
+    auto const sut = limited_curve_t{construct_lower(0.25, 0.1), curve_evaluator_t{construct_power_law(1024.0)}};
+    EXPECT_EQ(sut(scalar_t{4}), std::numeric_limits<scalar_t>::infinity());
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{4.0, 1.0})); },
+        Throws<exception_t>(Eq(exception_t{
+            .reason = curve_evaluation_error_t::positive_infinite_primal,
+            .operation = curve_evaluation_operation_t::evaluation,
+            .coordinate = 4.0,
+        })));
 }
 
 TEST_F(shaping_limited_curve_power_law_integration_test_t, zero_upper_can_skip_power_law_domain_entirely)

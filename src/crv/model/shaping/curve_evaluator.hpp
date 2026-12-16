@@ -8,10 +8,8 @@
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/domain.hpp>
-#include <cassert>
 #include <cmath>
 #include <concepts>
-#include <expected>
 #include <utility>
 #include <vector>
 
@@ -23,10 +21,11 @@ enum class curve_evaluation_error_t : uint8_t
     negative_finite_result,
     negative_infinity,
     nan,
-    unexpected_positive_infinity, // transform arithmetic overflow without sanctioned overflow evidence
-    positive_infinite_primal,
+    unexpected_positive_infinity, // overflow in limiter arithmetic, not in the curve
+    positive_infinite_primal, // overflow where a finite value is required
     nonfinite_derivative,
     nonfinite_input_tangent,
+    input_outside_domain, // includes nonfinite input
 };
 
 /// identifies the operation that rejected an authored evaluation
@@ -52,7 +51,11 @@ template <std::floating_point t_scalar_t> struct curve_evaluation_exception_t fi
     constexpr auto operator==(curve_evaluation_exception_t const&) const noexcept -> bool = default;
 };
 
-/// provides trusted and checked curve evaluation
+/// evaluates an authored curve and reports invalid input or output by throwing exception_t
+///
+/// Checks run in a fixed order: input domain, input tangent, output primal, output tangent. The first two run before
+/// the curve is evaluated. The reason describes the value that was rejected, not the arithmetic that caused it.
+/// Exceptions from the curve itself propagate unchanged.
 template <typename t_evaluator_t>
     requires std::floating_point<typename t_evaluator_t::scalar_t>
 class curve_evaluator_t
@@ -60,25 +63,39 @@ class curve_evaluator_t
 public:
     using evaluator_t = t_evaluator_t;
     using scalar_t = evaluator_t::scalar_t;
-    using result_t = std::expected<scalar_t, curve_evaluation_error_t>;
     using jet_t = crv::jet_t<scalar_t>;
-    using jet_result_t = std::expected<jet_t, curve_evaluation_error_t>;
+    using exception_t = curve_evaluation_exception_t<scalar_t>;
 
     constexpr explicit curve_evaluator_t(evaluator_t evaluator) noexcept : evaluator_{std::move(evaluator)} {}
 
-    /// evaluates a curve with known scalar validity
-    [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
+    /// evaluates a nonnegative scalar
+    ///
+    /// Positive infinity is a valid result. It means the computed output overflowed, which an upper limiter can still
+    /// turn into a finite plateau. A caller that needs a finite value must check for it.
+    [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t
     {
+        validate_domain(input);
         auto const output = evaluator_(input);
-        assert(std::isfinite(output));
-        assert(output >= scalar_t{0});
+        validate_nonnegative(output, input);
         return output;
     }
 
-    /// forwards nonscalar evaluation to the mathematical evaluator
-    template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t
+    /// evaluates a finite nonnegative primal and a finite tangent
+    ///
+    /// An overflowed primal is rejected here, because it has no usable derivative.
+    [[nodiscard]] auto operator()(jet_t input) const -> jet_t
     {
-        return evaluator_(input);
+        using enum curve_evaluation_error_t;
+
+        auto const coordinate = primal(input);
+        validate_domain(coordinate);
+        if (!std::isfinite(tangent(input))) reject(nonfinite_input_tangent, coordinate);
+
+        auto const output = evaluator_(input);
+        validate_nonnegative(primal(output), coordinate);
+        if (!std::isfinite(primal(output))) reject(positive_infinite_primal, coordinate);
+        if (!std::isfinite(tangent(output))) reject(nonfinite_derivative, coordinate);
+        return output;
     }
 
     /// forwards the evaluator input domain
@@ -90,46 +107,28 @@ public:
     /// forwards evaluator critical points
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return evaluator_.critical_points(); }
 
-    /// evaluates and classifies scalar validity during construction
-    [[nodiscard]] auto try_evaluate(scalar_t input) const noexcept -> result_t
-    {
-        auto const output = evaluator_(input);
-
-        if (std::isfinite(output))
-        {
-            if (output < scalar_t{0}) return std::unexpected{curve_evaluation_error_t::negative_finite_result};
-            return output;
-        }
-
-        if (std::isnan(output)) return std::unexpected{curve_evaluation_error_t::nan};
-        if (output < scalar_t{0}) return std::unexpected{curve_evaluation_error_t::negative_infinity};
-
-        return output;
-    }
-
-    /// evaluates a first-order jet with finite tangent and a finite nonnegative primal
-    ///
-    /// The input coordinate must belong to the evaluator's input domain. Rejects a nonfinite input tangent before
-    /// evaluation, then classifies the output primal before the output tangent. Scalar overflow evidence is not a
-    /// valid differentiated result.
-    [[nodiscard]] auto try_evaluate(jet_t input) const noexcept -> jet_result_t
-    {
-        if (!std::isfinite(tangent(input))) return std::unexpected{curve_evaluation_error_t::nonfinite_input_tangent};
-
-        auto const output = evaluator_(input);
-        auto const value = primal(output);
-        if (std::isnan(value)) return std::unexpected{curve_evaluation_error_t::nan};
-        if (!std::isfinite(value))
-        {
-            if (value < scalar_t{0}) return std::unexpected{curve_evaluation_error_t::negative_infinity};
-            return std::unexpected{curve_evaluation_error_t::positive_infinite_primal};
-        }
-        if (value < scalar_t{0}) return std::unexpected{curve_evaluation_error_t::negative_finite_result};
-        if (!std::isfinite(tangent(output))) return std::unexpected{curve_evaluation_error_t::nonfinite_derivative};
-        return output;
-    }
-
 private:
+    auto validate_domain(scalar_t input) const -> void
+    {
+        if (!input_domain().contains(input)) reject(curve_evaluation_error_t::input_outside_domain, input);
+    }
+
+    static auto validate_nonnegative(scalar_t output, scalar_t input) -> void
+    {
+        using enum curve_evaluation_error_t;
+        if (std::isnan(output)) reject(nan, input);
+        if (output < scalar_t{0}) reject(std::isinf(output) ? negative_infinity : negative_finite_result, input);
+    }
+
+    [[noreturn]] static auto reject(curve_evaluation_error_t reason, scalar_t input) -> void
+    {
+        throw exception_t{
+            .reason = reason,
+            .operation = curve_evaluation_operation_t::evaluation,
+            .coordinate = input,
+        };
+    }
+
     evaluator_t evaluator_;
 };
 

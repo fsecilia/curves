@@ -31,6 +31,7 @@ inline auto error_name(shaping::curve_evaluation_error_t reason) -> std::string_
         case positive_infinite_primal: return "positive_infinite_primal";
         case nonfinite_derivative: return "nonfinite_derivative";
         case nonfinite_input_tangent: return "nonfinite_input_tangent";
+        case input_outside_domain: return "input_outside_domain";
     }
     throw std::logic_error{"unknown curve evaluation error"};
 }
