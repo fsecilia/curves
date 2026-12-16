@@ -80,7 +80,7 @@ struct curves_test_t
             {min, dense_range, dense_step},
             {sync_speed - dense_range / 2, sync_speed + dense_range / 2, dense_step},
             {half - dense_range / 2, half + dense_range / 2, dense_step},
-            {max - dense_range, dense_range, dense_step},
+            {max - dense_range, max, dense_step},
         };
 
         for (auto const& range : uniform_ranges) { runner.run_uniform(range); }
