@@ -8,6 +8,7 @@
 #include <crv/model/domain.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -177,6 +178,47 @@ TEST_F(shaping_input_affine_curve_test_t, propagates_critical_point_inverse_fail
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
+
+struct input_affine_nonfinite_point_case_t
+{
+    char const* name;
+    float_t point;
+    critical_point_error_reason_t reason;
+};
+
+input_affine_nonfinite_point_case_t const input_affine_nonfinite_point_cases[] = {
+    {"nan", std::numeric_limits<float_t>::quiet_NaN(), critical_point_error_reason_t::nan},
+    {"positive_infinity", std::numeric_limits<float_t>::infinity(), critical_point_error_reason_t::positive_infinity},
+    {"negative_infinity", -std::numeric_limits<float_t>::infinity(), critical_point_error_reason_t::negative_infinity},
+};
+
+struct shaping_input_affine_curve_nonfinite_point_test_t : shaping_input_affine_curve_test_t,
+                                                           WithParamInterface<input_affine_nonfinite_point_case_t>
+{
+    auto expect_error(critical_point_origin_t origin, std::size_t index) -> void
+    {
+        auto const expected = critical_point_error_t{.reason = GetParam().reason, .origin = origin, .index = index};
+        EXPECT_THAT([this] { static_cast<void>(sut.critical_points()); }, Throws<critical_point_error_t>(Eq(expected)));
+    }
+};
+
+// the strict transform also proves that the valid earlier points are not mapped
+TEST_P(shaping_input_affine_curve_nonfinite_point_test_t, rejects_nested_point_before_transforming)
+{
+    EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{2.0, 6.0, GetParam().point, 8.0}));
+    expect_error(critical_point_origin_t::nested, 2);
+}
+
+TEST_P(shaping_input_affine_curve_nonfinite_point_test_t, rejects_transformed_point_with_nested_index)
+{
+    EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{2.0, 6.0}));
+    EXPECT_CALL(mock_transform, inverse(2.0)).WillOnce(Return(std::nullopt));
+    EXPECT_CALL(mock_transform, inverse(6.0)).WillOnce(Return(GetParam().point));
+    expect_error(critical_point_origin_t::transformed, 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(points, shaping_input_affine_curve_nonfinite_point_test_t,
+    ValuesIn(input_affine_nonfinite_point_cases), test_name_generator_t<input_affine_nonfinite_point_case_t>{});
 
 TEST(shaping_input_affine_domain_test_t, stores_completed_transform_preimage)
 {

@@ -9,8 +9,9 @@
 #include <crv/math/scalar_traits.hpp>
 #include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
+#include <crv/model/shaping/critical_point_error.hpp>
 #include <cassert>
-#include <cmath>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -43,16 +44,26 @@ public:
     }
 
     /// structural warp points plus reachable nested critical-point preimages
+    ///
+    /// A finite point without a reachable representable preimage is omitted.
+    ///
+    /// \throws critical_point_error_t before any preimage search if a structural or nested point is not finite, or for
+    /// a nonfinite preimage
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t>
     {
         auto result = transform_.critical_points();
+        require_finite_critical_points(result, critical_point_origin_t::structural);
         auto const nested_points = curve_.critical_points();
+        require_finite_critical_points(nested_points, critical_point_origin_t::nested);
         result.reserve(result.size() + nested_points.size());
 
-        for (auto const point : nested_points)
+        for (auto index = std::size_t{}; index < nested_points.size(); ++index)
         {
-            assert(std::isfinite(point) && "domain_warp_curve_t: nested critical point must be finite");
-            if (auto const preimage = transform_.try_preimage_critical_point(point)) result.push_back(*preimage);
+            auto const preimage = transform_.try_preimage_critical_point(nested_points[index]);
+            if (!preimage) continue;
+
+            require_finite_critical_point(*preimage, critical_point_origin_t::transformed, index);
+            result.push_back(*preimage);
         }
         return result;
     }

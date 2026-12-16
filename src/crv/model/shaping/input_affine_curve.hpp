@@ -9,8 +9,9 @@
 #include <crv/math/scalar_traits.hpp>
 #include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
+#include <crv/model/shaping/critical_point_error.hpp>
 #include <cassert>
-#include <cmath>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -43,15 +44,24 @@ public:
     }
 
     /// nested critical points inverse-transformed into this curve's input coordinate
+    ///
+    /// A finite point without a representable inverse is omitted.
+    ///
+    /// \throws critical_point_error_t before any inverse if a nested point is not finite, or for a nonfinite inverse
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t>
     {
         auto const nested_points = curve_.critical_points();
+        require_finite_critical_points(nested_points, critical_point_origin_t::nested);
+
         auto result = std::vector<scalar_t>{};
         result.reserve(nested_points.size());
-        for (auto const point : nested_points)
+        for (auto index = std::size_t{}; index < nested_points.size(); ++index)
         {
-            assert(std::isfinite(point) && "input_affine_curve_t: nested critical point must be finite");
-            if (auto const transformed = transform_.try_inverse(point)) result.push_back(*transformed);
+            auto const transformed = transform_.try_inverse(nested_points[index]);
+            if (!transformed) continue;
+
+            require_finite_critical_point(*transformed, critical_point_origin_t::transformed, index);
+            result.push_back(*transformed);
         }
         return result;
     }

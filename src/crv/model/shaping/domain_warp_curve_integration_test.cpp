@@ -57,6 +57,56 @@ using identity_warp_curve_t = domain_warp_curve_t<warp_t, identity_curve_t>;
     return {construct_warp(2.0, 4.0), identity_curve_t{nested_domain}};
 }
 
+struct domain_warp_critical_point_integration_test_t : Test
+{
+    struct curve_t : identity_curve_t
+    {
+        std::vector<scalar_t> points;
+        auto critical_points() const -> std::vector<scalar_t> { return points; }
+    };
+    using warped_curve_t = domain_warp_curve_t<warp_t, curve_t>;
+
+    static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+
+    // holds to 2 and releases at 6, where the output is 2 and the permanent lag is 4
+    static auto construct(std::vector<scalar_t> points) -> warped_curve_t
+    {
+        return {construct_warp(2.0, 4.0), curve_t{{}, std::move(points)}};
+    }
+};
+
+// points at or below zero are never reached alone, and the preimage of the largest scalar is not representable
+TEST_F(domain_warp_critical_point_integration_test_t, keeps_order_and_omits_finite_points_without_preimage)
+{
+    auto const sut = construct({3.0, -1.0, 2.0, 0.0, max_value, 5.0});
+    EXPECT_EQ(sut.critical_points(), (std::vector<scalar_t>{2.0, 6.0, 7.0, 6.0, 9.0}));
+}
+
+TEST_F(domain_warp_critical_point_integration_test_t, rejects_nonfinite_point_after_valid_points)
+{
+    auto const sut = construct({3.0, 5.0, nan_value});
+    EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
+        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+            .reason = critical_point_error_reason_t::nan,
+            .origin = critical_point_origin_t::nested,
+            .index = 2,
+        })));
+}
+
+TEST_F(domain_warp_critical_point_integration_test_t, outer_wrapper_preserves_inner_diagnostic)
+{
+    using affine_t = transforms::input_affine_t<scalar_t>;
+    auto const sut = input_affine_curve_t<affine_t, warped_curve_t>{
+        affine_t::construct(2.0, 1.0).value(), construct({3.0, nan_value})};
+    EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
+        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+            .reason = critical_point_error_reason_t::nan,
+            .origin = critical_point_origin_t::nested,
+            .index = 1,
+        })));
+}
+
 TEST(domain_warp_power_law_integration_test_t, exact_hold_avoids_fractional_power_law_singular_jet)
 {
     auto const raw = power_law_evaluator_t{power_law_t::params_t<scalar_t>{1.0, 0.5}};

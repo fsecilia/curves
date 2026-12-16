@@ -9,6 +9,7 @@
 #include <crv/model/shaping/transforms/input_affine.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -143,6 +144,24 @@ TEST(input_affine_curve_integration_test_t, inverse_maps_multiple_critical_point
 {
     auto const sut = construct_sut(2.0, 1.0, input_domain_t::full(), {2.0, 6.0});
     EXPECT_EQ(sut.critical_points(), (std::vector<scalar_t>{2.0, 4.0}));
+}
+
+// halving the input scale doubles the preimage, which the largest scalar cannot represent
+TEST(input_affine_curve_integration_test_t, omits_finite_critical_point_without_representable_inverse)
+{
+    auto const sut = construct_sut(0.5, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::max(), 6.0});
+    EXPECT_EQ(sut.critical_points(), (std::vector<scalar_t>{5.0, 13.0}));
+}
+
+TEST(input_affine_curve_integration_test_t, rejects_nonfinite_critical_point)
+{
+    auto const sut = construct_sut(2.0, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::infinity()});
+    EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
+        Throws<critical_point_error_t>(Eq(critical_point_error_t{
+            .reason = critical_point_error_reason_t::positive_infinity,
+            .origin = critical_point_origin_t::nested,
+            .index = 1,
+        })));
 }
 
 TEST(input_affine_power_law_integration_test_t, propagates_power_law_input_domain_not_output_frontier)

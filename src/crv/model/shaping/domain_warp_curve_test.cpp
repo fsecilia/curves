@@ -8,6 +8,7 @@
 #include <crv/model/domain.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -168,6 +169,55 @@ TEST_F(shaping_domain_warp_curve_test_t, propagates_critical_point_inverse_failu
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
+
+struct domain_warp_nonfinite_point_case_t
+{
+    char const* name;
+    float_t point;
+    critical_point_error_reason_t reason;
+};
+
+domain_warp_nonfinite_point_case_t const domain_warp_nonfinite_point_cases[] = {
+    {"nan", std::numeric_limits<float_t>::quiet_NaN(), critical_point_error_reason_t::nan},
+    {"positive_infinity", std::numeric_limits<float_t>::infinity(), critical_point_error_reason_t::positive_infinity},
+    {"negative_infinity", -std::numeric_limits<float_t>::infinity(), critical_point_error_reason_t::negative_infinity},
+};
+
+struct shaping_domain_warp_curve_nonfinite_point_test_t : shaping_domain_warp_curve_test_t,
+                                                          WithParamInterface<domain_warp_nonfinite_point_case_t>
+{
+    auto expect_error(critical_point_origin_t origin, std::size_t index) -> void
+    {
+        auto const expected = critical_point_error_t{.reason = GetParam().reason, .origin = origin, .index = index};
+        EXPECT_THAT([this] { static_cast<void>(sut.critical_points()); }, Throws<critical_point_error_t>(Eq(expected)));
+    }
+};
+
+TEST_P(shaping_domain_warp_curve_nonfinite_point_test_t, rejects_structural_point_before_enumerating_nested_points)
+{
+    EXPECT_CALL(mock_transform, critical_points()).WillOnce(Return(std::vector<scalar_t>{2.0, GetParam().point}));
+    expect_error(critical_point_origin_t::structural, 1);
+}
+
+// the strict transform also proves that no preimage search starts
+TEST_P(shaping_domain_warp_curve_nonfinite_point_test_t, rejects_nested_point_before_searching)
+{
+    EXPECT_CALL(mock_transform, critical_points()).WillOnce(Return(std::vector<scalar_t>{2.0}));
+    EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{3.0, 5.0, GetParam().point}));
+    expect_error(critical_point_origin_t::nested, 2);
+}
+
+TEST_P(shaping_domain_warp_curve_nonfinite_point_test_t, rejects_preimage_with_nested_index)
+{
+    EXPECT_CALL(mock_transform, critical_points()).WillOnce(Return(std::vector<scalar_t>{2.0}));
+    EXPECT_CALL(mock_curve, critical_points()).WillOnce(Return(std::vector<scalar_t>{-1.0, 3.0}));
+    EXPECT_CALL(mock_transform, preimage_point(-1.0)).WillOnce(Return(std::nullopt));
+    EXPECT_CALL(mock_transform, preimage_point(3.0)).WillOnce(Return(GetParam().point));
+    expect_error(critical_point_origin_t::transformed, 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(points, shaping_domain_warp_curve_nonfinite_point_test_t,
+    ValuesIn(domain_warp_nonfinite_point_cases), test_name_generator_t<domain_warp_nonfinite_point_case_t>{});
 
 TEST(shaping_domain_warp_domain_test_t, stores_completed_transform_preimage)
 {
