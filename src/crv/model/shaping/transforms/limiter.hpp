@@ -106,6 +106,8 @@ class limiter_t
     using construction_result_t = std::expected<limiter_t, construction_error_t>;
 
 public:
+    using exception_t = curve_evaluation_exception_t<scalar_t>;
+
     [[nodiscard]] static auto construct(scalar_t bound, scalar_t delta_y, transition_t transition)
         -> construction_result_t
     {
@@ -216,6 +218,13 @@ public:
         return {limited, tangent(output) * multiplier};
     }
 
+    /// limits a curve evaluated at input
+    ///
+    /// The curve must return a nonnegative result. Positive infinity means the curve overflowed. That lies beyond the
+    /// finite support, so an upper limiter returns its bound and a lower limiter passes the infinity on.
+    ///
+    /// Throws exception_t if the transition arithmetic gives a nonfinite result. Exceptions from the curve and from the
+    /// transition propagate unchanged. An upper limiter with a zero bound never evaluates the curve.
     template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const -> scalar_t
     {
         if (!support_)
@@ -223,40 +232,19 @@ public:
             if constexpr (side == limiter_side_t::upper) return bound_;
             return curve(input);
         }
-        return (*this)(curve(input));
-    }
 
-    /// applies the limiter to a checked scalar result, preserving errors and sanctioned overflow
-    ///
-    /// The input must belong to the nested curve's semantic domain. A successful nested result must be finite and
-    /// nonnegative or be positive infinity denoting overflow of the actual curve output, not an intermediate result.
-    /// Exceptions from the nested curve or transition propagate unchanged.
-    template <typename curve_t>
-    [[nodiscard]] auto try_apply(curve_t const& curve, scalar_t input) const
-        -> std::expected<scalar_t, curve_evaluation_error_t>
-    {
-        if constexpr (side == limiter_side_t::upper)
-        {
-            if (!support_) return bound_;
-        }
+        auto const output = curve(input);
+        auto const limited = (*this)(output);
 
-        auto const output = curve.try_evaluate(input);
-        if (!output || !support_) return output;
-
-        // sanctioned positive overflow lies beyond the finite upper support
-        if (*output == std::numeric_limits<scalar_t>::infinity())
-        {
-            if constexpr (side == limiter_side_t::upper) return bound_;
-            return output;
-        }
-
-        auto const limited = (*this)(*output);
-        // a finite input cannot legitimately overflow within the constructed support
-        if (std::isnan(limited)) return std::unexpected{curve_evaluation_error_t::nan};
-        if (!std::isfinite(limited)) return std::unexpected{curve_evaluation_error_t::unexpected_positive_infinity};
+        // the curve's own overflow is the only infinity that may pass
+        if (output != std::numeric_limits<scalar_t>::infinity()) validate_primal(limited, input);
         return limited;
     }
 
+    /// limits a curve and its derivative evaluated at input
+    ///
+    /// The curve must return a finite jet. Its scalar result decides the region first, so a plateau never requests a
+    /// derivative, which may not exist there. Failures are reported as they are for scalars.
     template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const -> jet_t
     {
         if (!support_)
@@ -267,7 +255,11 @@ public:
 
         auto const curve_value = curve(primal(input));
         if (classify(curve_value) == region_t::plateau) return jet_t{bound_};
-        return (*this)(curve(input));
+
+        auto const limited = (*this)(curve(input));
+        validate_primal(primal(limited), primal(input));
+        if (!std::isfinite(tangent(limited))) reject(curve_evaluation_error_t::nonfinite_derivative, primal(input));
+        return limited;
     }
 
 private:
@@ -275,6 +267,21 @@ private:
         scalar_t upper) noexcept
         : bound_{bound}, support_{std::move(support)}, lower_{lower}, upper_{upper}, transition_{std::move(transition)}
     {}
+
+    static auto validate_primal(scalar_t limited, scalar_t input) -> void
+    {
+        if (std::isnan(limited)) reject(curve_evaluation_error_t::nan, input);
+        if (!std::isfinite(limited)) reject(curve_evaluation_error_t::unexpected_positive_infinity, input);
+    }
+
+    [[noreturn]] static auto reject(curve_evaluation_error_t reason, scalar_t input) -> void
+    {
+        throw exception_t{
+            .reason = reason,
+            .operation = curve_evaluation_operation_t::limiter,
+            .coordinate = input,
+        };
+    }
 
     [[nodiscard]] static auto derive_half_width(scalar_t bound, scalar_t delta_y, scalar_t half_integral) noexcept
         -> scalar_t
@@ -301,7 +308,7 @@ private:
 
     [[nodiscard]] auto classify(scalar_t output) const noexcept -> region_t
     {
-        assert(std::isfinite(output) && output >= scalar_t{0} && "limiter_t: output must be finite and nonnegative");
+        assert(output >= scalar_t{0} && "limiter_t: output must be nonnegative");
         if (!support_)
         {
             if constexpr (side == limiter_side_t::upper) return region_t::plateau;
