@@ -3,7 +3,7 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
-#include "admitted_output_curve.hpp"
+#include "output_validated_curve.hpp"
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
@@ -12,7 +12,7 @@
 namespace crv::shaping {
 namespace {
 
-struct admitted_output_curve_test_t : Test
+struct output_validated_curve_test_t : Test
 {
     struct foreign_exception_t
     {
@@ -38,7 +38,7 @@ struct admitted_output_curve_test_t : Test
 
     struct curve_t
     {
-        using scalar_t = admitted_output_curve_test_t::scalar_t;
+        using scalar_t = output_validated_curve_test_t::scalar_t;
         mock_curve_t* mock;
 
         [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
@@ -47,7 +47,7 @@ struct admitted_output_curve_test_t : Test
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
-    using sut_t = admitted_output_curve_t<curve_t>;
+    using sut_t = output_validated_curve_t<curve_t>;
     using exception_t = sut_t::exception_t;
 
     static_assert(is_curve<sut_t, scalar_t>);
@@ -61,63 +61,64 @@ struct admitted_output_curve_test_t : Test
 
     static auto failure(curve_evaluation_error_t reason) -> exception_t
     {
-        return {.reason = reason, .operation = curve_evaluation_operation_t::output_admission, .coordinate = input};
+        return {.reason = reason, .operation = curve_evaluation_operation_t::output_validation, .coordinate = input};
     }
 
     sut_t sut{curve_t{&mock_curve}, tolerance};
 };
 
-struct admitted_scalar_test_t : admitted_output_curve_test_t, WithParamInterface<admitted_output_curve_test_t::scalar_t>
+struct accepted_scalar_test_t : output_validated_curve_test_t,
+                                WithParamInterface<output_validated_curve_test_t::scalar_t>
 {};
 
-TEST_P(admitted_scalar_test_t, returns_scalar_unchanged)
+TEST_P(accepted_scalar_test_t, returns_scalar_unchanged)
 {
     EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Return(GetParam()));
     EXPECT_EQ(sut(input), GetParam());
 }
 
-TEST_P(admitted_scalar_test_t, returns_jet_unchanged)
+TEST_P(accepted_scalar_test_t, returns_jet_unchanged)
 {
     auto const output = jet_t{GetParam(), 11.0};
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Return(output));
     EXPECT_EQ(sut(jet_input), output);
 }
 
-INSTANTIATE_TEST_SUITE_P(outputs, admitted_scalar_test_t,
-    Values(7.0, 0.0, admitted_output_curve_test_t::max_value, -0.125, -admitted_output_curve_test_t::tolerance));
+INSTANTIATE_TEST_SUITE_P(outputs, accepted_scalar_test_t,
+    Values(7.0, 0.0, output_validated_curve_test_t::max_value, -0.125, -output_validated_curve_test_t::tolerance));
 
-struct admitted_tangent_test_t : admitted_output_curve_test_t,
-                                 WithParamInterface<admitted_output_curve_test_t::scalar_t>
+struct accepted_tangent_test_t : output_validated_curve_test_t,
+                                 WithParamInterface<output_validated_curve_test_t::scalar_t>
 {};
 
-TEST_P(admitted_tangent_test_t, returns_finite_tangent_unchanged)
+TEST_P(accepted_tangent_test_t, returns_finite_tangent_unchanged)
 {
     auto const output = jet_t{7.0, GetParam()};
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Return(output));
     EXPECT_EQ(sut(jet_input), output);
 }
 
-INSTANTIATE_TEST_SUITE_P(tangents, admitted_tangent_test_t,
-    Values(0.0, -11.0, admitted_output_curve_test_t::max_value, -admitted_output_curve_test_t::max_value));
+INSTANTIATE_TEST_SUITE_P(tangents, accepted_tangent_test_t,
+    Values(0.0, -11.0, output_validated_curve_test_t::max_value, -output_validated_curve_test_t::max_value));
 
 struct rejected_primal_case_t
 {
     char const* name;
-    admitted_output_curve_test_t::scalar_t output;
+    output_validated_curve_test_t::scalar_t output;
     curve_evaluation_error_t reason;
 };
 
 rejected_primal_case_t const rejected_primal_cases[] = {
     {"just_beyond_tolerance",
-        std::nextafter(-admitted_output_curve_test_t::tolerance, -admitted_output_curve_test_t::inf_value),
+        std::nextafter(-output_validated_curve_test_t::tolerance, -output_validated_curve_test_t::inf_value),
         curve_evaluation_error_t::negative_finite_result},
-    {"lowest", -admitted_output_curve_test_t::max_value, curve_evaluation_error_t::negative_finite_result},
-    {"negative_infinity", -admitted_output_curve_test_t::inf_value, curve_evaluation_error_t::negative_infinity},
-    {"positive_infinity", admitted_output_curve_test_t::inf_value, curve_evaluation_error_t::positive_infinite_primal},
-    {"nan", admitted_output_curve_test_t::nan_value, curve_evaluation_error_t::nan},
+    {"lowest", -output_validated_curve_test_t::max_value, curve_evaluation_error_t::negative_finite_result},
+    {"negative_infinity", -output_validated_curve_test_t::inf_value, curve_evaluation_error_t::negative_infinity},
+    {"positive_infinity", output_validated_curve_test_t::inf_value, curve_evaluation_error_t::positive_infinite_primal},
+    {"nan", output_validated_curve_test_t::nan_value, curve_evaluation_error_t::nan},
 };
 
-struct rejected_primal_test_t : admitted_output_curve_test_t, WithParamInterface<rejected_primal_case_t>
+struct rejected_primal_test_t : output_validated_curve_test_t, WithParamInterface<rejected_primal_case_t>
 {};
 
 TEST_P(rejected_primal_test_t, scalar_reports_reason_and_input)
@@ -141,8 +142,8 @@ TEST_P(rejected_primal_test_t, jet_reports_primal_before_tangent)
 INSTANTIATE_TEST_SUITE_P(
     outputs, rejected_primal_test_t, ValuesIn(rejected_primal_cases), test_name_generator_t<rejected_primal_case_t>{});
 
-struct rejected_tangent_test_t : admitted_output_curve_test_t,
-                                 WithParamInterface<admitted_output_curve_test_t::scalar_t>
+struct rejected_tangent_test_t : output_validated_curve_test_t,
+                                 WithParamInterface<output_validated_curve_test_t::scalar_t>
 {};
 
 TEST_P(rejected_tangent_test_t, finite_primal_reports_nonfinite_derivative)
@@ -153,10 +154,10 @@ TEST_P(rejected_tangent_test_t, finite_primal_reports_nonfinite_derivative)
 }
 
 INSTANTIATE_TEST_SUITE_P(tangents, rejected_tangent_test_t,
-    Values(admitted_output_curve_test_t::inf_value, -admitted_output_curve_test_t::inf_value,
-        admitted_output_curve_test_t::nan_value));
+    Values(output_validated_curve_test_t::inf_value, -output_validated_curve_test_t::inf_value,
+        output_validated_curve_test_t::nan_value));
 
-TEST_F(admitted_output_curve_test_t, zero_tolerance_rejects_smallest_negative_output)
+TEST_F(output_validated_curve_test_t, zero_tolerance_rejects_smallest_negative_output)
 {
     auto const strict = sut_t{curve_t{&mock_curve}, 0.0};
     EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Return(-std::numeric_limits<scalar_t>::denorm_min()));
@@ -164,33 +165,33 @@ TEST_F(admitted_output_curve_test_t, zero_tolerance_rejects_smallest_negative_ou
         Throws<exception_t>(Eq(failure(curve_evaluation_error_t::negative_finite_result))));
 }
 
-TEST_F(admitted_output_curve_test_t, forwards_nested_domain)
+TEST_F(output_validated_curve_test_t, forwards_nested_domain)
 {
     auto const domain = input_domain_t{13.0, 17.0};
     EXPECT_CALL(mock_curve, input_domain).WillOnce(Return(domain));
     EXPECT_EQ(sut.input_domain(), domain);
 }
 
-TEST_F(admitted_output_curve_test_t, forwards_nested_critical_points)
+TEST_F(output_validated_curve_test_t, forwards_nested_critical_points)
 {
     auto const points = std::vector<scalar_t>{2.0, 5.0};
     EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(points));
     EXPECT_EQ(sut.critical_points(), points);
 }
 
-TEST_F(admitted_output_curve_test_t, propagates_nested_scalar_failure_unchanged)
+TEST_F(output_validated_curve_test_t, propagates_nested_scalar_failure_unchanged)
 {
     EXPECT_CALL(mock_curve, scalar(input)).WillOnce(Throw(foreign_failure));
     EXPECT_THAT([&] { static_cast<void>(sut(input)); }, Throws<foreign_exception_t>(Eq(foreign_failure)));
 }
 
-TEST_F(admitted_output_curve_test_t, propagates_nested_jet_failure_unchanged)
+TEST_F(output_validated_curve_test_t, propagates_nested_jet_failure_unchanged)
 {
     EXPECT_CALL(mock_curve, jet(jet_input)).WillOnce(Throw(foreign_failure));
     EXPECT_THAT([&] { static_cast<void>(sut(jet_input)); }, Throws<foreign_exception_t>(Eq(foreign_failure)));
 }
 
-TEST_F(admitted_output_curve_test_t, preserves_nested_evaluation_diagnostic)
+TEST_F(output_validated_curve_test_t, preserves_nested_evaluation_diagnostic)
 {
     auto const nested = exception_t{
         .reason = curve_evaluation_error_t::nan,

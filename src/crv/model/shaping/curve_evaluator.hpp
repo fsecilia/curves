@@ -34,7 +34,7 @@ enum class curve_evaluation_operation_t : uint8_t
 {
     evaluation, // authored curve itself
     limiter, // limiter transition arithmetic
-    output_admission, // final check of the shaped output
+    output_validation, // final check of the shaped output
 };
 
 /// reports a hard authored evaluation failure to hosted consumers

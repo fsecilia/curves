@@ -204,7 +204,7 @@ TEST_F(pipeline_compiler_test_t, nan_at_interior_gain_sample_is_reported_and_com
     EXPECT_EQ(std::get<evaluation_exception_t>(error),
         (evaluation_exception_t{
             .reason = shaping::curve_evaluation_error_t::nan,
-            .operation = shaping::curve_evaluation_operation_t::output_admission,
+            .operation = shaping::curve_evaluation_operation_t::output_validation,
             .coordinate = midpoint,
         }));
 

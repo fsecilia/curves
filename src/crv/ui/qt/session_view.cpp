@@ -94,7 +94,7 @@ static auto evaluation_error_message(evaluation_error_t const& error) -> QString
             return QString::fromStdString(CRV_TR("Curve evaluation failed at input {}: {}", error.coordinate, reason));
         case operation_t::limiter:
             return QString::fromStdString(CRV_TR("Curve limiting failed at input {}: {}", error.coordinate, reason));
-        case operation_t::output_admission:
+        case operation_t::output_validation:
             return QString::fromStdString(
                 CRV_TR("The shaped curve is invalid at input {}: {}", error.coordinate, reason));
     }

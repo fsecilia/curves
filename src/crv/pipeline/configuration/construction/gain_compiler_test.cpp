@@ -320,7 +320,7 @@ TEST_P(gain_compiler_exception_test_t, evaluation_failure_is_translated)
 {
     auto const error = evaluation_exception_t{
         .reason = shaping::curve_evaluation_error_t::nonfinite_derivative,
-        .operation = shaping::curve_evaluation_operation_t::output_admission,
+        .operation = shaping::curve_evaluation_operation_t::output_validation,
         .coordinate = 2.5,
     };
     expect_failure(error);

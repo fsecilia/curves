@@ -170,7 +170,7 @@ TEST_F(common_output_builder_test_t, accepts_negative_relative_offset_when_origi
     EXPECT_TRUE(build());
 }
 
-TEST_F(common_output_builder_test_t, admits_shaped_output_down_to_negative_tolerance)
+TEST_F(common_output_builder_test_t, accepts_shaped_output_down_to_negative_tolerance)
 {
     config.anchor.mode.value(model::anchor_mode_t::fixed);
     config.anchor.height.value(0.0);
@@ -191,7 +191,7 @@ TEST_F(common_output_builder_test_t, shaped_output_below_negative_tolerance_thro
     EXPECT_THAT([&] { static_cast<void>(curve(4.0)); },
         Throws<exception_t>(Eq(exception_t{
             .reason = curve_evaluation_error_t::negative_finite_result,
-            .operation = curve_evaluation_operation_t::output_admission,
+            .operation = curve_evaluation_operation_t::output_validation,
             .coordinate = 4.0,
         })));
 }
@@ -264,9 +264,9 @@ struct common_output_builder_failure_test_t : Test
         .coordinate = domain_end,
     };
 
-    static auto admission_failure(curve_evaluation_error_t reason) -> exception_t
+    static auto validation_failure(curve_evaluation_error_t reason) -> exception_t
     {
-        return {.reason = reason, .operation = curve_evaluation_operation_t::output_admission, .coordinate = midpoint};
+        return {.reason = reason, .operation = curve_evaluation_operation_t::output_validation, .coordinate = midpoint};
     }
 
     model::common_curve_config_t config;
@@ -343,7 +343,7 @@ TEST_P(interior_scalar_failure_test_t, valid_endpoints_do_not_hide_interior_fail
     auto const curve = build_with_valid_endpoints();
     EXPECT_CALL(mock_curve, scalar(midpoint)).WillOnce(Return(GetParam().output));
     EXPECT_THAT(
-        [&] { static_cast<void>(curve(midpoint)); }, Throws<exception_t>(Eq(admission_failure(GetParam().reason))));
+        [&] { static_cast<void>(curve(midpoint)); }, Throws<exception_t>(Eq(validation_failure(GetParam().reason))));
 }
 
 INSTANTIATE_TEST_SUITE_P(outputs, interior_scalar_failure_test_t, ValuesIn(interior_scalar_cases),
@@ -356,7 +356,7 @@ TEST_F(common_output_builder_failure_test_t, finite_jet_primal_does_not_hide_tan
     auto const input = jet_t{midpoint, 1.0};
     EXPECT_CALL(mock_curve, jet(input)).WillOnce(Return(jet_t{3.0, max_value}));
     EXPECT_THAT([&] { static_cast<void>(curve(input)); },
-        Throws<exception_t>(Eq(admission_failure(curve_evaluation_error_t::nonfinite_derivative))));
+        Throws<exception_t>(Eq(validation_failure(curve_evaluation_error_t::nonfinite_derivative))));
 }
 
 } // namespace

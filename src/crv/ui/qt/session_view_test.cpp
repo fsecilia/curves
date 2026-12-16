@@ -95,7 +95,7 @@ evaluation_message_case_t const evaluation_operation_message_cases[] = {
     {evaluation_error_t::nan, evaluation_operation_t::evaluation,
         "Curve evaluation failed at input 2.5: Not a number."},
     {evaluation_error_t::nan, evaluation_operation_t::limiter, "Curve limiting failed at input 2.5: Not a number."},
-    {evaluation_error_t::nan, evaluation_operation_t::output_admission,
+    {evaluation_error_t::nan, evaluation_operation_t::output_validation,
         "The shaped curve is invalid at input 2.5: Not a number."},
 };
 

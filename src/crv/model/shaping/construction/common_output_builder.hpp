@@ -9,9 +9,9 @@
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/concepts.hpp>
-#include <crv/model/shaping/admitted_output_curve.hpp>
 #include <crv/model/shaping/output_positioned_curve.hpp>
 #include <crv/model/shaping/output_scaled_curve.hpp>
+#include <crv/model/shaping/output_validated_curve.hpp>
 #include <crv/model/shaping/transforms/output_position.hpp>
 #include <crv/model/shaping/transforms/output_scale.hpp>
 #include <cassert>
@@ -35,7 +35,7 @@ enum class common_output_error_t : uint8_t
     positioned_origin_negative,
 };
 
-/// builds common output scale, then common positioning, then output admission
+/// builds common output scale, then common positioning, then output validation
 template <std::floating_point t_scalar_t> struct common_output_builder_t
 {
     using scalar_t = t_scalar_t;
@@ -52,7 +52,7 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
 
     template <typename curve_t>
         requires is_curve<curve_t, scalar_t>
-    using shaped_curve_t = admitted_output_curve_t<positioned_curve_t<curve_t>>;
+    using shaped_curve_t = output_validated_curve_t<positioned_curve_t<curve_t>>;
 
     template <typename curve_t>
         requires is_curve<curve_t, scalar_t>

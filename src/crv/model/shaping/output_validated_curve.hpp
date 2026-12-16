@@ -17,18 +17,18 @@
 
 namespace crv::shaping {
 
-/// admits only shaped output that spline construction can use
+/// throws unless shaped output is usable for spline construction
 ///
 /// Shaping is plain arithmetic. A nonfinite value survives a finite scale and translation, so checking once here
 /// catches overflow from any earlier step. The check belongs outside every output transform, because an upper limiter
 /// can still turn an overflowing curve into a finite plateau.
 ///
 /// Positioning a curve at zero can leave its flat floor slightly below zero, because the floor and the origin round
-/// differently. Output down to -negative_tolerance is therefore admitted unchanged. The caller picks a tolerance its
+/// differently. Output down to -negative_tolerance is therefore returned unchanged. The caller picks a tolerance its
 /// consumer cannot resolve.
 template <typename t_nested_curve_t>
     requires is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
-class admitted_output_curve_t
+class output_validated_curve_t
 {
 public:
     using nested_curve_t = t_nested_curve_t;
@@ -36,18 +36,18 @@ public:
     using jet_t = crv::jet_t<scalar_t>;
     using exception_t = curve_evaluation_exception_t<scalar_t>;
 
-    constexpr admitted_output_curve_t(nested_curve_t curve, scalar_t negative_tolerance) noexcept
+    constexpr output_validated_curve_t(nested_curve_t curve, scalar_t negative_tolerance) noexcept
         : curve_{std::move(curve)}, negative_tolerance_{negative_tolerance}
     {
         assert(std::isfinite(negative_tolerance_) && negative_tolerance_ >= scalar_t{0}
-            && "admitted_output_curve_t: tolerance must be finite and nonnegative");
+            && "output_validated_curve_t: tolerance must be finite and nonnegative");
     }
 
     /// evaluates finite output, or throws exception_t
     [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t
     {
         auto const output = curve_(input);
-        admit_primal(output, input);
+        validate_primal(output, input);
         return output;
     }
 
@@ -57,19 +57,19 @@ public:
     [[nodiscard]] auto operator()(jet_t input) const -> jet_t
     {
         auto const output = curve_(input);
-        admit_primal(primal(output), primal(input));
+        validate_primal(primal(output), primal(input));
         if (!std::isfinite(tangent(output))) reject(curve_evaluation_error_t::nonfinite_derivative, primal(input));
         return output;
     }
 
-    /// admission leaves the nested input domain unchanged
+    /// validation leaves the nested input domain unchanged
     [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return curve_.input_domain(); }
 
-    /// admission leaves x-space critical points unchanged
+    /// validation leaves x-space critical points unchanged
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return curve_.critical_points(); }
 
 private:
-    auto admit_primal(scalar_t output, scalar_t input) const -> void
+    auto validate_primal(scalar_t output, scalar_t input) const -> void
     {
         using enum curve_evaluation_error_t;
         if (std::isnan(output)) reject(nan, input);
@@ -81,7 +81,7 @@ private:
     {
         throw exception_t{
             .reason = reason,
-            .operation = curve_evaluation_operation_t::output_admission,
+            .operation = curve_evaluation_operation_t::output_validation,
             .coordinate = input,
         };
     }
