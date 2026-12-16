@@ -5,6 +5,7 @@
 
 #include "output_scale.hpp"
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 #include <limits>
 #include <utility>
 
@@ -56,24 +57,69 @@ TEST(shaping_transforms_output_scale_test_t, rejects_nonfinite_scale)
         std::unexpected{output_scale_error_t::scale_not_finite});
 }
 
-TEST(shaping_transforms_output_scale_test_t, accepts_exact_positive_representability_boundary)
+struct shaping_transforms_output_scale_limits_test_t : Test
 {
-    auto const max = std::numeric_limits<scalar_t>::max();
-    EXPECT_EQ(construct_sut(2.0).try_apply(max / 2.0), max);
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+    static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+    static constexpr auto boundary = max_value / scalar_t{2};
+
+    sut_t const doubling = construct_sut(2.0);
+    sut_t const halving = construct_sut(0.5);
+};
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, reaches_largest_finite_output)
+{
+    EXPECT_EQ(doubling.apply(boundary), max_value);
 }
 
-TEST(shaping_transforms_output_scale_test_t, rejects_positive_output_beyond_representability_boundary)
+TEST_F(shaping_transforms_output_scale_limits_test_t, reaches_lowest_finite_output)
 {
-    auto const max = std::numeric_limits<scalar_t>::max();
-    auto const boundary = max / 2.0;
-    EXPECT_FALSE(construct_sut(2.0).try_apply(std::nextafter(boundary, max)));
+    EXPECT_EQ(doubling.apply(-boundary), -max_value);
 }
 
-TEST(shaping_transforms_output_scale_test_t, rejects_negative_output_beyond_representability_boundary)
+TEST_F(shaping_transforms_output_scale_limits_test_t, positive_overflow_gives_positive_infinity)
 {
-    auto const lowest = std::numeric_limits<scalar_t>::lowest();
-    auto const boundary = lowest / 2.0;
-    EXPECT_FALSE(construct_sut(2.0).try_apply(std::nextafter(boundary, lowest)));
+    EXPECT_EQ(doubling.apply(std::nextafter(boundary, max_value)), inf_value);
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, negative_overflow_gives_negative_infinity)
+{
+    EXPECT_EQ(doubling.apply(std::nextafter(-boundary, -max_value)), -inf_value);
+}
+
+// max / scale rounds up here, so comparing against that quotient would miss the overflow.
+TEST_F(shaping_transforms_output_scale_limits_test_t, overflow_is_visible_when_quotient_boundary_rounds_up)
+{
+    auto const scale = scalar_t{0x1.de3e04415dfd8p+9};
+    auto const output = scalar_t{0x1.1211ff8299ce2p+1014};
+    ASSERT_LE(output, max_value / scale);
+    EXPECT_EQ(construct_sut(scale).apply(output), inf_value);
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, contraction_preserves_positive_infinity)
+{
+    EXPECT_EQ(halving.apply(inf_value), inf_value);
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, contraction_preserves_negative_infinity)
+{
+    EXPECT_EQ(halving.apply(-inf_value), -inf_value);
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, contraction_preserves_nan)
+{
+    EXPECT_THAT(halving.apply(nan_value), IsNan());
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, jet_tangent_overflows_independently_of_primal)
+{
+    EXPECT_EQ(doubling.apply(jet_t{3.0, max_value}), (jet_t{6.0, inf_value}));
+}
+
+TEST_F(shaping_transforms_output_scale_limits_test_t, contraction_preserves_infinite_jet_tangent)
+{
+    EXPECT_EQ(halving.apply(jet_t{3.0, inf_value}), (jet_t{1.5, inf_value}));
 }
 
 } // namespace

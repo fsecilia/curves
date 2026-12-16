@@ -7,6 +7,8 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/test/test.hpp>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <variant>
 
 namespace crv::pipeline::configuration {
@@ -172,6 +174,42 @@ TEST_F(pipeline_compiler_test_t, synchronous_runtime_spline_keeps_quantized_sync
     auto const& synchronous = std::get<0>(profile.curves.configs).specific;
     auto const sync_speed = to_fixed<typename decltype(result->gain)::x_t>(synchronous.sync_speed.value());
     EXPECT_EQ(result->gain.segment_locator.locate(sync_speed).origin, sync_speed);
+}
+
+// Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. The
+// first gain sample after the endpoints lands there.
+TEST_F(pipeline_compiler_test_t, nan_at_interior_gain_sample_is_reported_and_compiler_recovers)
+{
+    using scalar_t = float_t;
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+    static constexpr auto midpoint = scalar_t{128};
+
+    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    auto& smooth_gain = std::get<2>(profile.curves.configs).specific;
+    auto const valid = smooth_gain;
+    smooth_gain.g_t.value(512.0);
+    smooth_gain.g_f.value(std::nextafter(scalar_t{512}, std::numeric_limits<scalar_t>::infinity()));
+    smooth_gain.v_50.value(midpoint);
+    smooth_gain.elasticity.value(1.0);
+    if (std::log(smooth_gain.g_f.value()) != std::log(smooth_gain.g_t.value()))
+    {
+        GTEST_SKIP() << "this math library distinguishes the logarithms, so the curve has no NaN";
+    }
+
+    auto const result = sut(device, profile);
+
+    ASSERT_FALSE(result);
+    auto const& error = std::get<1>(result.error()).detail;
+    ASSERT_TRUE(std::holds_alternative<evaluation_exception_t>(error));
+    EXPECT_EQ(std::get<evaluation_exception_t>(error),
+        (evaluation_exception_t{
+            .reason = shaping::curve_evaluation_error_t::nan,
+            .operation = shaping::curve_evaluation_operation_t::output_admission,
+            .coordinate = midpoint,
+        }));
+
+    smooth_gain = valid;
+    EXPECT_TRUE(sut(device, profile));
 }
 
 } // namespace

@@ -80,11 +80,13 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
         if (!domain.contains(scalar_t{0})) return std::unexpected{error_t::origin_outside_domain};
         if (!domain.contains(domain_end)) return std::unexpected{error_t::domain_end_outside_domain};
 
-        auto const scaled_origin = scale.try_apply(curve(scalar_t{0}));
-        if (!scaled_origin) return std::unexpected{error_t::scaled_origin_not_representable};
+        auto const scaled_origin = scale.apply(curve(scalar_t{0}));
+        if (!std::isfinite(scaled_origin)) return std::unexpected{error_t::scaled_origin_not_representable};
 
-        auto const scaled_domain_end = scale.try_apply(curve(domain_end));
-        if (!scaled_domain_end) return std::unexpected{error_t::scaled_domain_end_not_representable};
+        if (!std::isfinite(scale.apply(curve(domain_end))))
+        {
+            return std::unexpected{error_t::scaled_domain_end_not_representable};
+        }
 
         auto const mode = config.anchor.mode.value();
         auto const height = static_cast<scalar_t>(config.anchor.height.value());
@@ -101,7 +103,7 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
             case model::anchor_mode_t::offset: break;
             case model::anchor_mode_t::fixed:
                 if (height < scalar_t{0}) return std::unexpected{error_t::fixed_anchor_negative};
-                source_level = *scaled_origin;
+                source_level = scaled_origin;
                 break;
         }
 
@@ -109,10 +111,8 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
         assert(position_result.has_value() && "common_output_builder_t: validated positioning levels must construct");
         auto position = std::move(*position_result);
 
-        auto const positioned_origin = position.apply(*scaled_origin);
+        auto const positioned_origin = position.apply(scaled_origin);
         if (positioned_origin < scalar_t{0}) return std::unexpected{error_t::positioned_origin_negative};
-        assert(position.try_apply(*scaled_domain_end).has_value()
-            && "common_output_builder_t: valid positioning must remain representable at domain end");
 
         auto scaled_curve = scaled_curve_t<curve_t>{std::move(scale), std::move(curve)};
         auto positioned_curve = positioned_curve_t<curve_t>{std::move(position), std::move(scaled_curve)};

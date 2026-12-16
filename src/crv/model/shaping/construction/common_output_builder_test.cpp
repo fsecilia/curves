@@ -226,5 +226,138 @@ TEST_F(common_output_builder_test_t, rejects_scale_overflow_at_domain_end)
     EXPECT_EQ(build(curve).error(), common_output_error_t::scaled_domain_end_not_representable);
 }
 
+// controls nested results that a well-behaved curve cannot produce
+struct common_output_builder_failure_test_t : Test
+{
+    using scalar_t = float_t;
+    using jet_t = crv::jet_t<scalar_t>;
+    using input_domain_t = model::input_domain_t<scalar_t>;
+    using exception_t = curve_evaluation_exception_t<scalar_t>;
+
+    struct mock_curve_t
+    {
+        virtual ~mock_curve_t() = default;
+        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, jet, (jet_t), (const));
+    };
+    StrictMock<mock_curve_t> mock_curve;
+
+    struct curve_t
+    {
+        using scalar_t = common_output_builder_failure_test_t::scalar_t;
+        mock_curve_t* mock;
+
+        [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
+        [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
+        [[nodiscard]] auto input_domain() const -> input_domain_t { return input_domain_t::full(); }
+        [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+
+    static constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+    static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto domain_end = scalar_t{10};
+    static constexpr auto midpoint = scalar_t{5};
+    static constexpr auto nested_failure = exception_t{
+        .reason = curve_evaluation_error_t::nan,
+        .operation = curve_evaluation_operation_t::evaluation,
+        .coordinate = domain_end,
+    };
+
+    static auto admission_failure(curve_evaluation_error_t reason) -> exception_t
+    {
+        return {.reason = reason, .operation = curve_evaluation_operation_t::output_admission, .coordinate = midpoint};
+    }
+
+    model::common_curve_config_t config;
+    common_output_builder_t<scalar_t> sut{.negative_output_tolerance = 0.25};
+
+    auto build() { return sut(curve_t{&mock_curve}, config, domain_end); }
+
+    auto build_with_valid_endpoints()
+    {
+        EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Return(1.0));
+        EXPECT_CALL(mock_curve, scalar(domain_end)).WillOnce(Return(2.0));
+        return build().value();
+    }
+};
+
+struct nonfinite_endpoint_test_t : common_output_builder_failure_test_t,
+                                   WithParamInterface<common_output_builder_failure_test_t::scalar_t>
+{};
+
+TEST_P(nonfinite_endpoint_test_t, origin_is_rejected_before_domain_end_is_evaluated)
+{
+    config.scale.output.value(0.5);
+    EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Return(GetParam()));
+    EXPECT_EQ(build().error(), common_output_error_t::scaled_origin_not_representable);
+}
+
+TEST_P(nonfinite_endpoint_test_t, domain_end_is_rejected)
+{
+    config.scale.output.value(0.5);
+    EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_curve, scalar(domain_end)).WillOnce(Return(GetParam()));
+    EXPECT_EQ(build().error(), common_output_error_t::scaled_domain_end_not_representable);
+}
+
+INSTANTIATE_TEST_SUITE_P(outputs, nonfinite_endpoint_test_t,
+    Values(common_output_builder_failure_test_t::inf_value, -common_output_builder_failure_test_t::inf_value,
+        common_output_builder_failure_test_t::nan_value));
+
+TEST_F(common_output_builder_failure_test_t, origin_evaluation_failure_propagates_unchanged)
+{
+    EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Throw(nested_failure));
+    EXPECT_THAT([&] { static_cast<void>(build()); }, Throws<exception_t>(Eq(nested_failure)));
+}
+
+TEST_F(common_output_builder_failure_test_t, domain_end_evaluation_failure_propagates_unchanged)
+{
+    EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_curve, scalar(domain_end)).WillOnce(Throw(nested_failure));
+    EXPECT_THAT([&] { static_cast<void>(build()); }, Throws<exception_t>(Eq(nested_failure)));
+}
+
+struct interior_scalar_case_t
+{
+    char const* name;
+    float_t scale;
+    float_t output;
+    curve_evaluation_error_t reason;
+};
+
+interior_scalar_case_t const interior_scalar_cases[] = {
+    {"nan", 1.0, common_output_builder_failure_test_t::nan_value, curve_evaluation_error_t::nan},
+    {"scale_overflow", 2.0, common_output_builder_failure_test_t::max_value,
+        curve_evaluation_error_t::positive_infinite_primal},
+    {"contracted_nested_overflow", 0.5, common_output_builder_failure_test_t::inf_value,
+        curve_evaluation_error_t::positive_infinite_primal},
+};
+
+struct interior_scalar_failure_test_t : common_output_builder_failure_test_t, WithParamInterface<interior_scalar_case_t>
+{};
+
+TEST_P(interior_scalar_failure_test_t, valid_endpoints_do_not_hide_interior_failure)
+{
+    config.scale.output.value(GetParam().scale);
+    auto const curve = build_with_valid_endpoints();
+    EXPECT_CALL(mock_curve, scalar(midpoint)).WillOnce(Return(GetParam().output));
+    EXPECT_THAT(
+        [&] { static_cast<void>(curve(midpoint)); }, Throws<exception_t>(Eq(admission_failure(GetParam().reason))));
+}
+
+INSTANTIATE_TEST_SUITE_P(outputs, interior_scalar_failure_test_t, ValuesIn(interior_scalar_cases),
+    test_name_generator_t<interior_scalar_case_t>{});
+
+TEST_F(common_output_builder_failure_test_t, finite_jet_primal_does_not_hide_tangent_overflow_from_scale)
+{
+    config.scale.output.value(2.0);
+    auto const curve = build_with_valid_endpoints();
+    auto const input = jet_t{midpoint, 1.0};
+    EXPECT_CALL(mock_curve, jet(input)).WillOnce(Return(jet_t{3.0, max_value}));
+    EXPECT_THAT([&] { static_cast<void>(curve(input)); },
+        Throws<exception_t>(Eq(admission_failure(curve_evaluation_error_t::nonfinite_derivative))));
+}
+
 } // namespace
 } // namespace crv::shaping::construction

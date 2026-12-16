@@ -5,6 +5,7 @@
 
 #include "output_position.hpp"
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 #include <limits>
 #include <utility>
 
@@ -53,16 +54,56 @@ TEST(shaping_transforms_output_position_test_t, rejects_nonfinite_target_level)
         std::unexpected{output_position_error_t::target_level_not_finite});
 }
 
-TEST(shaping_transforms_output_position_test_t, rejects_overflowing_subtraction_even_when_later_addition_could_cancel)
+TEST(shaping_transforms_output_position_test_t, translates_to_negative_output)
 {
-    auto const max = std::numeric_limits<scalar_t>::max();
-    EXPECT_FALSE(construct_sut(-max, -max).try_apply(max));
+    EXPECT_EQ(construct_sut(5.0, 0.0).apply(3.0), -2.0);
 }
 
-TEST(shaping_transforms_output_position_test_t, rejects_overflowing_final_addition)
+struct shaping_transforms_output_position_limits_test_t : Test
 {
-    auto const max = std::numeric_limits<scalar_t>::max();
-    EXPECT_FALSE(construct_sut(0.0, max).try_apply(max));
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+    static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+};
+
+TEST_F(shaping_transforms_output_position_limits_test_t, overflowing_subtraction_stays_infinite_despite_cancellation)
+{
+    EXPECT_EQ(construct_sut(-max_value, -max_value).apply(max_value), inf_value);
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, negative_overflowing_subtraction_stays_infinite)
+{
+    EXPECT_EQ(construct_sut(max_value, max_value).apply(-max_value), -inf_value);
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, overflowing_addition_gives_infinity)
+{
+    EXPECT_EQ(construct_sut(0.0, max_value).apply(max_value), inf_value);
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, preserves_positive_infinity_below_source)
+{
+    EXPECT_EQ(construct_sut(max_value, -max_value).apply(inf_value), inf_value);
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, preserves_negative_infinity)
+{
+    EXPECT_EQ(construct_sut(-max_value, max_value).apply(-inf_value), -inf_value);
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, preserves_nan)
+{
+    EXPECT_THAT(construct_sut(3.0, 7.0).apply(nan_value), IsNan());
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, jet_primal_overflow_leaves_tangent_unchanged)
+{
+    EXPECT_EQ(construct_sut(0.0, max_value).apply(jet_t{max_value, 11.0}), (jet_t{inf_value, 11.0}));
+}
+
+TEST_F(shaping_transforms_output_position_limits_test_t, preserves_infinite_jet_tangent)
+{
+    EXPECT_EQ(construct_sut(3.0, 7.0).apply(jet_t{5.0, inf_value}), (jet_t{9.0, inf_value}));
 }
 
 } // namespace
