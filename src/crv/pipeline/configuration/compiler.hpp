@@ -69,7 +69,7 @@ private:
             .build_output_transform = output_transform_builder_t{},
         },
         .compile_gain = gain_compiler_t{
-            // the spline cannot resolve a dip below zero smaller than its own gain error
+            // the fitted spline may stray from the curve by this much anyway, even below zero
             .shape_curve = common_output_builder_t{
                 .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
             },

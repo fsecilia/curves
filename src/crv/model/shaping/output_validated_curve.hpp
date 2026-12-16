@@ -24,8 +24,8 @@ namespace crv::shaping {
 /// can still turn an overflowing curve into a finite plateau.
 ///
 /// Positioning a curve at zero can leave its flat floor slightly below zero, because the floor and the origin round
-/// differently. Output down to -negative_tolerance is therefore returned unchanged. The caller picks a tolerance its
-/// consumer cannot resolve.
+/// differently. Output down to -negative_tolerance is therefore returned unchanged. The caller picks a tolerance that
+/// is harmless to its consumer.
 template <typename t_nested_curve_t>
     requires is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
 class output_validated_curve_t
