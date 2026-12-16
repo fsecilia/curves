@@ -4,9 +4,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "session_model.hpp"
+#include "session_view.hpp"
 #include <crv/test/test.hpp>
+#include <QString>
 #include <cerrno>
+#include <cmath>
 #include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::qt {
 namespace {
@@ -87,6 +91,54 @@ TEST_F(session_model_integration_test_t, old_driver_bypass_failure_reaches_model
         (sut_t::bypass_result_t{std::unexpected{pipeline::control::error_t{
             .code = pipeline::control::error_code_t::bypass_unsupported, .native_error = ENOTTY}}}));
 }
+
+struct session_model_evaluation_integration_test_t : session_model_integration_test_t,
+                                                     WithParamInterface<model::curve_interpretation_t>
+{
+    static constexpr auto midpoint = float_t{128};
+
+    // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN at its midpoint.
+    auto author_invalid_curve() -> void
+    {
+        auto const lower_gain = float_t{512};
+        auto const upper_gain = std::nextafter(lower_gain, std::numeric_limits<float_t>::infinity());
+        if (std::log(upper_gain) != std::log(lower_gain))
+        {
+            GTEST_SKIP() << "this math library distinguishes the logarithms, so the curve has no NaN";
+        }
+
+        device.dpi.value(800);
+        profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+        auto& config = std::get<2>(profile.curves.configs);
+        config.interpretation.value(GetParam());
+        config.specific.g_t.value(lower_gain);
+        config.specific.g_f.value(upper_gain);
+        config.specific.v_50.value(midpoint);
+        config.specific.elasticity.value(1.0);
+    }
+};
+
+// StrictMock rejects the apply request that a failed compilation must never send.
+TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_corrected_curve_applies)
+{
+    auto const valid_profile = profile;
+    author_invalid_curve();
+    if (IsSkipped()) return;
+
+    auto const failed = sut.apply(device, profile);
+
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(compiler_error_message(std::get<compiler_t::error_t>(failed.error())),
+        QString{"Curve evaluation failed at input 128: Not a number."});
+    Mock::VerifyAndClearExpectations(&mock_io);
+
+    EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
+        .WillOnce(Return(io_result_t{}));
+    EXPECT_TRUE(sut.apply(device, valid_profile).has_value());
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, session_model_evaluation_integration_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 } // namespace
 } // namespace crv::qt
