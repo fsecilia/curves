@@ -29,10 +29,27 @@ enum class curve_evaluation_error_t : uint8_t
     nonfinite_input_tangent,
 };
 
-/// reports a hard authored evaluation failure to hosted consumers
-struct curve_evaluation_exception_t final
+/// identifies the operation that rejected an authored evaluation
+enum class curve_evaluation_operation_t : uint8_t
 {
+    evaluation, // authored curve itself
+    limiter, // limiter transition arithmetic
+    output_admission, // final check of the shaped output
+};
+
+/// reports a hard authored evaluation failure to hosted consumers
+///
+/// The coordinate travels with the failure because quadrature and residual nodes are unknown to the code that catches
+/// it. Handlers match on the exact scalar type, so throw and catch the precision used by the evaluated curve.
+template <std::floating_point t_scalar_t> struct curve_evaluation_exception_t final
+{
+    using scalar_t = t_scalar_t;
+
     curve_evaluation_error_t reason;
+    curve_evaluation_operation_t operation;
+    scalar_t coordinate; // input presented to the operation
+
+    constexpr auto operator==(curve_evaluation_exception_t const&) const noexcept -> bool = default;
 };
 
 /// provides trusted and checked curve evaluation

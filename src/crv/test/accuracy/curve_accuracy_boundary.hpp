@@ -7,13 +7,11 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/fixed/io.hpp>
-#include <crv/math/scalar_traits.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <cstdlib>
 #include <iomanip>
 #include <limits>
-#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
@@ -63,26 +61,6 @@ auto report_construction_failure(std::ostream& diagnostics, spline::spline_const
     return EXIT_FAILURE;
 }
 
-// records the input at the point where the authored curve is evaluated, without changing its exception
-template <typename scalar_t> struct curve_accuracy_context_t
-{
-    std::string_view operation = "setup";
-    std::optional<scalar_t> coordinate;
-
-    template <typename curve_t, typename value_t> auto evaluate(curve_t const& curve, value_t input) -> value_t
-    {
-        try
-        {
-            return curve(input);
-        }
-        catch (shaping::curve_evaluation_exception_t const&)
-        {
-            coordinate = primal(input);
-            throw;
-        }
-    }
-};
-
 // aborts the entire run on an authored evaluation failure; unrelated exceptions remain unrelated failures
 template <typename scalar_t> struct curve_accuracy_boundary_t
 {
@@ -90,21 +68,14 @@ template <typename scalar_t> struct curve_accuracy_boundary_t
 
     template <typename run_t> auto operator()(run_t const& run) const -> int
     {
-        auto context = curve_accuracy_context_t<scalar_t>{};
         try
         {
-            return run(context);
+            return run();
         }
-        catch (shaping::curve_evaluation_exception_t const& error)
+        catch (shaping::curve_evaluation_exception_t<scalar_t> const& error)
         {
-            diagnostics << "Curve accuracy run aborted during " << context.operation << ": "
-                        << error_name(error.reason);
-            if (context.coordinate)
-            {
-                diagnostics << "; sample input " << std::setprecision(std::numeric_limits<scalar_t>::max_digits10)
-                            << *context.coordinate;
-            }
-            diagnostics << '\n';
+            diagnostics << "Curve accuracy run aborted: " << error_name(error.reason) << "; sample input "
+                        << std::setprecision(std::numeric_limits<scalar_t>::max_digits10) << error.coordinate << '\n';
             return EXIT_FAILURE;
         }
     }

@@ -11,78 +11,32 @@
 namespace crv::accuracy {
 namespace {
 
-struct curve_accuracy_context_test_t : Test
-{
-    using scalar_t = float_t;
-    using jet_t = crv::jet_t<scalar_t>;
-    using reason_t = shaping::curve_evaluation_error_t;
-    using exception_t = shaping::curve_evaluation_exception_t;
-
-    struct mock_curve_t
-    {
-        virtual ~mock_curve_t() = default;
-        MOCK_METHOD(scalar_t, evaluate, (scalar_t), (const));
-        MOCK_METHOD(jet_t, evaluate, (jet_t), (const));
-    };
-    StrictMock<mock_curve_t> mock_curve;
-
-    struct curve_t
-    {
-        mock_curve_t* mock;
-        auto operator()(scalar_t input) const -> scalar_t { return mock->evaluate(input); }
-        auto operator()(jet_t input) const -> jet_t { return mock->evaluate(input); }
-    };
-    curve_t const curve{&mock_curve};
-    curve_accuracy_context_t<scalar_t> context;
-};
-
-TEST_F(curve_accuracy_context_test_t, forwards_scalar_input_and_result)
-{
-    EXPECT_CALL(mock_curve, evaluate(scalar_t{2})).WillOnce(Return(scalar_t{7}));
-    EXPECT_EQ(context.evaluate(curve, scalar_t{2}), scalar_t{7});
-    EXPECT_FALSE(context.coordinate);
-}
-
-TEST_F(curve_accuracy_context_test_t, forwards_jet_input_and_result)
-{
-    EXPECT_CALL(mock_curve, evaluate(jet_t{2.0, 3.0})).WillOnce(Return(jet_t{7.0, 11.0}));
-    EXPECT_EQ(context.evaluate(curve, (jet_t{2.0, 3.0})), (jet_t{7.0, 11.0}));
-    EXPECT_FALSE(context.coordinate);
-}
-
-TEST_F(curve_accuracy_context_test_t, preserves_the_evaluation_exception_and_records_the_primal_input)
-{
-    EXPECT_CALL(mock_curve, evaluate(jet_t{2.0, 3.0})).WillOnce(Throw(exception_t{reason_t::nonfinite_input_tangent}));
-    try
-    {
-        context.evaluate(curve, jet_t{2.0, 3.0});
-        FAIL() << "expected evaluation exception";
-    }
-    catch (exception_t const& error)
-    {
-        EXPECT_EQ(error.reason, reason_t::nonfinite_input_tangent);
-    }
-    EXPECT_EQ(context.coordinate, scalar_t{2});
-}
-
 struct curve_accuracy_boundary_test_t : Test
 {
     using scalar_t = float_t;
-    using context_t = curve_accuracy_context_t<scalar_t>;
     using reason_t = shaping::curve_evaluation_error_t;
-    using exception_t = shaping::curve_evaluation_exception_t;
+    using exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+
+    static auto evaluation_failure(reason_t reason, scalar_t coordinate) -> exception_t
+    {
+        return {
+            .reason = reason,
+            .operation = shaping::curve_evaluation_operation_t::evaluation,
+            .coordinate = coordinate,
+        };
+    }
 
     struct mock_run_t
     {
         virtual ~mock_run_t() = default;
-        MOCK_METHOD(int, call, (context_t&), (const));
+        MOCK_METHOD(int, call, (), (const));
     };
     StrictMock<mock_run_t> mock_run;
 
     struct run_t
     {
         mock_run_t* mock;
-        auto operator()(context_t& context) const -> int { return mock->call(context); }
+        auto operator()() const -> int { return mock->call(); }
     };
     run_t const run{&mock_run};
     std::ostringstream diagnostics;
@@ -91,34 +45,27 @@ struct curve_accuracy_boundary_test_t : Test
 
 TEST_F(curve_accuracy_boundary_test_t, returns_the_operations_success_status)
 {
-    EXPECT_CALL(mock_run, call(_)).WillOnce(Return(EXIT_SUCCESS));
+    EXPECT_CALL(mock_run, call()).WillOnce(Return(EXIT_SUCCESS));
     EXPECT_EQ(boundary(run), EXIT_SUCCESS);
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
 TEST_F(curve_accuracy_boundary_test_t, returns_the_operations_failure_status)
 {
-    EXPECT_CALL(mock_run, call(_)).WillOnce(Return(EXIT_FAILURE));
+    EXPECT_CALL(mock_run, call()).WillOnce(Return(EXIT_FAILURE));
     EXPECT_EQ(boundary(run), EXIT_FAILURE);
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
-TEST_F(curve_accuracy_boundary_test_t, retries_with_fresh_context_and_reports_unknown_coordinate_without_a_sample)
+TEST_F(curve_accuracy_boundary_test_t, reports_reason_and_full_precision_coordinate)
 {
-    InSequence sequence;
-    EXPECT_CALL(mock_run, call(_)).WillOnce([](context_t& context) -> int {
-        context.operation = "reference sampling";
-        context.coordinate = scalar_t{3};
-        throw exception_t{reason_t::unexpected_positive_infinity};
-    });
-    EXPECT_CALL(mock_run, call(_)).WillOnce(Throw(exception_t{reason_t::positive_infinite_primal}));
+    auto const coordinate = scalar_t{1} / scalar_t{3};
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(Throw(evaluation_failure(reason_t::unexpected_positive_infinity, coordinate)));
 
     EXPECT_EQ(boundary(run), EXIT_FAILURE);
     EXPECT_EQ(diagnostics.str(),
-        "Curve accuracy run aborted during reference sampling: unexpected_positive_infinity; sample input 3\n");
-    diagnostics.str("");
-    EXPECT_EQ(boundary(run), EXIT_FAILURE);
-    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted during setup: positive_infinite_primal\n");
+        "Curve accuracy run aborted: unexpected_positive_infinity; sample input 0.33333333333333331\n");
 }
 
 TEST_F(curve_accuracy_boundary_test_t, explicit_spline_failure_remains_distinct)

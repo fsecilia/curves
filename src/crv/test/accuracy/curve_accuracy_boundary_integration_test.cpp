@@ -24,9 +24,8 @@ struct curve_accuracy_boundary_integration_test_t : Test
     using fixed_t = crv::fixed_t<int64_t, 16>;
     using range_t = sweep_range_t<fixed_t>;
     using metrics_t = error_metrics_t<error_metrics_policy_t<fixed_t, scalar_t, fixed_t>>;
-    using context_t = curve_accuracy_context_t<scalar_t>;
     using reason_t = shaping::curve_evaluation_error_t;
-    using exception_t = shaping::curve_evaluation_exception_t;
+    using exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
 
     struct mock_curve_t
     {
@@ -67,6 +66,15 @@ struct curve_accuracy_boundary_integration_test_t : Test
     curve_accuracy_boundary_t<scalar_t> boundary{diagnostics};
     range_t const range{fixed_t{1}, fixed_t{4}, fixed_t{1}};
 
+    static auto evaluation_failure(reason_t reason, scalar_t coordinate) -> exception_t
+    {
+        return {
+            .reason = reason,
+            .operation = shaping::curve_evaluation_operation_t::evaluation,
+            .coordinate = coordinate,
+        };
+    }
+
     auto expect_sample(int_t x, int_t gain) -> void
     {
         EXPECT_CALL(mock_curve, evaluate(static_cast<scalar_t>(x))).WillOnce(Return(static_cast<scalar_t>(gain)));
@@ -74,11 +82,9 @@ struct curve_accuracy_boundary_integration_test_t : Test
     }
 
     // drives the real gain target and sweep runner through the executable's operation boundary
-    auto sweep(context_t& context, bool fuzzed = false) -> void
+    auto sweep(bool fuzzed = false) -> void
     {
-        context.operation = "reference sampling";
-        auto const evaluate = [this, &context](auto x) { return context.evaluate(curve, x); };
-        auto const target = spline::gain_curve_target_t{evaluate};
+        auto const target = spline::gain_curve_target_t{curve};
         auto const reference = [&target](scalar_t x) { return target.gain(x); };
         auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
             approximation_t{&mock_approximation}, reference, output};
@@ -88,8 +94,8 @@ struct curve_accuracy_boundary_integration_test_t : Test
 
     auto run() -> int
     {
-        return boundary([this](context_t& context) {
-            sweep(context);
+        return boundary([this] {
+            sweep();
             return EXIT_SUCCESS;
         });
     }
@@ -109,10 +115,10 @@ TEST_F(curve_accuracy_boundary_integration_test_t, completed_sweep_reports_metri
 
 TEST_F(curve_accuracy_boundary_integration_test_t, initial_reference_failure_aborts_without_metrics)
 {
-    EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(exception_t{reason_t::nan}));
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(evaluation_failure(reason_t::nan, 1)));
 
     EXPECT_EQ(run(), EXIT_FAILURE);
-    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted during reference sampling: nan; sample input 1\n");
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: nan; sample input 1\n");
     EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
 }
 
@@ -120,14 +126,14 @@ TEST_F(curve_accuracy_boundary_integration_test_t, partial_sweep_does_not_report
 {
     InSequence sequence;
     expect_sample(1, 2);
-    EXPECT_CALL(mock_curve, evaluate(scalar_t{2})).WillOnce(Throw(exception_t{reason_t::negative_finite_result}));
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{2}))
+        .WillOnce(Throw(evaluation_failure(reason_t::negative_finite_result, 2)));
     expect_sample(1, 2);
     expect_sample(2, 3);
     expect_sample(3, 5);
 
     EXPECT_EQ(run(), EXIT_FAILURE);
-    EXPECT_EQ(diagnostics.str(),
-        "Curve accuracy run aborted during reference sampling: negative_finite_result; sample input 2\n");
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: negative_finite_result; sample input 2\n");
     EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
 
     output.str("");
@@ -143,12 +149,12 @@ TEST_F(curve_accuracy_boundary_integration_test_t, completed_sweep_remains_but_l
     expect_sample(1, 2);
     expect_sample(2, 3);
     expect_sample(3, 5);
-    EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(exception_t{reason_t::negative_infinity}));
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(evaluation_failure(reason_t::negative_infinity, 1)));
 
-    auto const status = boundary([this](context_t& context) {
-        sweep(context);
-        sweep(context);
-        sweep(context);
+    auto const status = boundary([this] {
+        sweep();
+        sweep();
+        sweep();
         return EXIT_SUCCESS;
     });
 
@@ -157,23 +163,22 @@ TEST_F(curve_accuracy_boundary_integration_test_t, completed_sweep_remains_but_l
     auto const first = text.find("diff:");
     ASSERT_NE(first, std::string::npos);
     EXPECT_EQ(text.find("diff:", first + 1), std::string::npos);
-    EXPECT_EQ(
-        diagnostics.str(), "Curve accuracy run aborted during reference sampling: negative_infinity; sample input 1\n");
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: negative_infinity; sample input 1\n");
 }
 
 TEST_F(curve_accuracy_boundary_integration_test_t, fuzzed_reference_failure_aborts_without_metrics)
 {
     InSequence sequence;
     expect_sample(1, 2);
-    EXPECT_CALL(mock_curve, evaluate(scalar_t{2})).WillOnce(Throw(exception_t{reason_t::nan}));
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{2})).WillOnce(Throw(evaluation_failure(reason_t::nan, 2)));
 
-    auto const status = boundary([this](context_t& context) {
-        sweep(context, true);
+    auto const status = boundary([this] {
+        sweep(true);
         return EXIT_SUCCESS;
     });
 
     EXPECT_EQ(status, EXIT_FAILURE);
-    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted during reference sampling: nan; sample input 2\n");
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: nan; sample input 2\n");
     EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
 }
 
@@ -185,12 +190,10 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_jet_failure_pres
     InSequence sequence;
     EXPECT_CALL(mock_curve, evaluate(scalar_t{0})).WillOnce(Return(scalar_t{1}));
     EXPECT_CALL(mock_curve, evaluate(jet_t{midpoint, 1.0}))
-        .WillOnce(Throw(exception_t{reason_t::nonfinite_derivative}));
+        .WillOnce(Throw(evaluation_failure(reason_t::nonfinite_derivative, midpoint)));
 
-    auto const status = boundary([this](context_t& context) {
-        context.operation = "spline construction";
-        auto const evaluate = [this, &context](auto x) { return context.evaluate(curve, x); };
-        auto const target = spline::gain_curve_target_t{evaluate};
+    auto const status = boundary([this] {
+        auto const target = spline::gain_curve_target_t{curve};
         auto approximation = policy_t::spline_t{};
         auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
         if (!construction) return report_construction_failure(diagnostics, construction.error());
@@ -198,8 +201,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_jet_failure_pres
     });
 
     EXPECT_EQ(status, EXIT_FAILURE);
-    EXPECT_EQ(diagnostics.str(),
-        "Curve accuracy run aborted during spline construction: nonfinite_derivative; sample input 128\n");
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: nonfinite_derivative; sample input 128\n");
     EXPECT_TRUE(output.str().empty());
 }
 

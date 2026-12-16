@@ -134,7 +134,7 @@ private:
                 plot_.derivative_points.push_back(point_t{x, tangent(y)});
             }
         }
-        catch (shaping::curve_evaluation_exception_t const& error)
+        catch (shaping::curve_evaluation_exception_t<scalar_t> const& error)
         {
             return std::unexpected{failure_t{error.reason, coordinate}};
         }

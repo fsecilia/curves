@@ -43,7 +43,7 @@ struct curves_test_t
     std::ostream& output;
     std::ostream& diagnostics;
 
-    auto operator()(accuracy::curve_accuracy_context_t<reference_float_t>& context) const -> int
+    auto operator()() const -> int
     {
         using range_t = sweep_range_t<in_t>;
 
@@ -53,16 +53,12 @@ struct curves_test_t
         curve_config.smooth.value(0.25);
         curve_config.sync_speed.value(0.75);
         auto const curve = model::curves::create_composed_curve<reference_float_t>(curve_config);
-        auto const evaluate = [&curve, &context](auto x) { return context.evaluate(curve, x); };
-        auto const target = spline::gain_curve_target_t{evaluate};
+        auto const target = spline::gain_curve_target_t{curve};
         auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
         auto approx_impl = impl_t{};
-        context.operation = "spline construction";
         auto const construction = spline_factory_t{}(approx_impl, target, reference_float_t{1e-10});
         if (!construction) return accuracy::report_construction_failure(diagnostics, construction.error());
-
-        context.operation = "reference sampling";
 
         auto const approximation = approximation_t{.spline = &approx_impl};
         auto const runner = accuracy_test_runner_t<approximation_t, decltype(ref_impl), error_metrics_t>{

@@ -26,7 +26,7 @@ struct graph_sampler_test_t : Test
     using sampler_t = graph_sampler_t<scalar_t, points_t>;
     using failure_t = sampler_t::failure_t;
     using evaluation_error_t = shaping::curve_evaluation_error_t;
-    using evaluation_exception_t = shaping::curve_evaluation_exception_t;
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
     using limits_t = std::numeric_limits<scalar_t>;
     static constexpr auto nan_value = limits_t::quiet_NaN();
     static constexpr auto inf_value = limits_t::infinity();
@@ -50,6 +50,15 @@ struct graph_sampler_test_t : Test
     {
         int_t value;
     };
+
+    static auto evaluation_failure(evaluation_error_t reason, scalar_t coordinate) -> evaluation_exception_t
+    {
+        return {
+            .reason = reason,
+            .operation = shaping::curve_evaluation_operation_t::evaluation,
+            .coordinate = coordinate,
+        };
+    }
 
     auto expect_plot() -> void
     {
@@ -160,7 +169,7 @@ TEST_F(graph_sampler_test_t, clearing_a_completed_plot_removes_the_result)
 TEST_F(graph_sampler_test_t, evaluation_exception_on_first_sample_preserves_reason_and_coordinate)
 {
     auto const reason = evaluation_error_t::negative_finite_result;
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Throw(evaluation_exception_t{reason}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Throw(evaluation_failure(reason, 0.5)));
     sampler.update(curve, 0.0, 3.0, 3);
     expect_failure({reason, 0.5});
 }
@@ -171,7 +180,7 @@ TEST_F(graph_sampler_test_t, failed_replacement_discards_old_and_partial_plot_an
     expect_plot();
     auto const reason = evaluation_error_t::nonfinite_derivative;
     EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{17.0, 19.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Throw(evaluation_exception_t{reason}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Throw(evaluation_failure(reason, 1.5)));
     EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(jet_t{23.0, 29.0}));
     EXPECT_CALL(mock_curve, evaluate(jet_t(4.5, 1.0))).WillOnce(Return(jet_t{31.0, 37.0}));
 
@@ -194,7 +203,8 @@ TEST_F(graph_sampler_test_t, retains_point_allocations_through_failure_and_clear
     InSequence sequence;
     expect_plot();
     EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Throw(evaluation_exception_t{evaluation_error_t::nan}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0)))
+        .WillOnce(Throw(evaluation_failure(evaluation_error_t::nan, 1.5)));
     expect_plot();
     expect_plot();
 
@@ -258,7 +268,8 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST_F(graph_sampler_test_t, clearing_a_failure_restores_absent_context)
 {
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Throw(evaluation_exception_t{evaluation_error_t::nan}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0)))
+        .WillOnce(Throw(evaluation_failure(evaluation_error_t::nan, 0.5)));
     sampler.update(curve, 0.0, 3.0, 3);
     sampler.clear();
     EXPECT_FALSE(sampler.result());
