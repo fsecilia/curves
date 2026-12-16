@@ -126,6 +126,95 @@ TEST_F(critical_point_sequence_test_t, preserves_scalar_partition_and_independen
     EXPECT_EQ(points.spline, (std::vector<x_t>{to_fixed<x_t>(interior)}));
 }
 
+struct invalid_domain_end_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    domain_end_error_reason_t reason;
+};
+
+constexpr auto scalar_limits = std::numeric_limits<scalar_t>{};
+auto const x_quantum = from_fixed<scalar_t>(x_t::literal(1));
+auto const x_limit
+    = std::ldexp(scalar_t{1}, std::numeric_limits<x_t::value_t>::digits - static_cast<int>(x_t::frac_bits));
+
+invalid_domain_end_case_t const invalid_domain_end_cases[] = {
+    {"nan", scalar_limits.quiet_NaN(), domain_end_error_reason_t::not_finite},
+    {"positive_infinity", scalar_limits.infinity(), domain_end_error_reason_t::not_finite},
+    {"negative_infinity", -scalar_limits.infinity(), domain_end_error_reason_t::not_finite},
+    {"zero", 0.0, domain_end_error_reason_t::not_positive},
+    {"negative_zero", -0.0, domain_end_error_reason_t::not_positive},
+    {"smallest_negative", -scalar_limits.denorm_min(), domain_end_error_reason_t::not_positive},
+    {"negative", -256.0, domain_end_error_reason_t::not_positive},
+    {"first_above_fixed_range", x_limit, domain_end_error_reason_t::not_representable},
+    {"largest_scalar", scalar_limits.max(), domain_end_error_reason_t::not_representable},
+    {"smallest_positive", scalar_limits.denorm_min(), domain_end_error_reason_t::rounds_to_zero},
+    {"tie_rounding_to_zero", x_quantum / 2, domain_end_error_reason_t::rounds_to_zero},
+};
+
+struct invalid_domain_end_test_t : critical_point_sequence_test_t, WithParamInterface<invalid_domain_end_case_t>
+{};
+
+// the strict curve also proves that points are not requested
+TEST_P(invalid_domain_end_test_t, rejects_domain_end_before_enumerating_points)
+{
+    EXPECT_THAT([this] { static_cast<void>(sut(mock_curve, GetParam().domain_end)); },
+        Throws<domain_end_error_t<scalar_t>>(Field(&domain_end_error_t<scalar_t>::reason, GetParam().reason)));
+}
+
+INSTANTIATE_TEST_SUITE_P(domain_ends, invalid_domain_end_test_t, ValuesIn(invalid_domain_end_cases),
+    test_name_generator_t<invalid_domain_end_case_t>{});
+
+TEST_F(critical_point_sequence_test_t, domain_end_error_preserves_rejected_value)
+{
+    EXPECT_THAT([this] { static_cast<void>(sut(mock_curve, -3.5)); },
+        Throws<domain_end_error_t<scalar_t>>(Field(&domain_end_error_t<scalar_t>::domain_end, -3.5)));
+}
+
+struct valid_domain_end_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    std::vector<scalar_t> points;
+    std::vector<scalar_t> integration;
+    std::vector<x_t> spline;
+};
+
+// 1/8 is on the fixed grid, and scalars near it resolve 1/4 of a fixed quantum
+auto valid_domain_end_cases() -> std::vector<valid_domain_end_case_t>
+{
+    auto const on_grid = scalar_t{1} / 8;
+    auto const quarter = x_quantum / 4;
+    auto const largest = std::nextafter(x_limit, scalar_t{0});
+    auto const fixed = [](scalar_t value) { return to_fixed<x_t>(value); };
+
+    return {
+        {"one_quantum", x_quantum, {quarter, x_quantum}, {quarter}, {}},
+        {"rounds_up_to_one_quantum", 3 * quarter, {quarter}, {quarter}, {}},
+        {"largest_representable", largest, {1, largest}, {1}, {fixed(1)}},
+        {"off_grid_rounds_down", on_grid + quarter, {on_grid, on_grid + quarter}, {on_grid}, {}},
+        {"off_grid_rounds_up", on_grid + 3 * quarter, {on_grid, on_grid + quarter}, {on_grid, on_grid + quarter},
+            {fixed(on_grid)}},
+    };
+}
+
+struct valid_domain_end_test_t : critical_point_sequence_test_t, WithParamInterface<valid_domain_end_case_t>
+{};
+
+TEST_P(valid_domain_end_test_t, bounds_scalar_and_fixed_partitions_independently)
+{
+    auto const& test_case = GetParam();
+    EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(test_case.points));
+
+    auto const points = sut(mock_curve, test_case.domain_end);
+
+    EXPECT_EQ(points.integration, test_case.integration);
+    EXPECT_EQ(points.spline, test_case.spline);
+}
+
+INSTANTIATE_TEST_SUITE_P(domain_ends, valid_domain_end_test_t, ValuesIn(valid_domain_end_cases()),
+    test_name_generator_t<valid_domain_end_case_t>{});
+
 struct gain_compiler_test_t : test::gain_compiler_fixture_t
 {
     struct mock_critical_point_builder_t

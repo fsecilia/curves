@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <exception>
 #include <expected>
+#include <limits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -41,7 +42,28 @@ struct critical_point_error_t
     constexpr auto operator==(critical_point_error_t const&) const noexcept -> bool = default;
 };
 
+enum class domain_end_error_reason_t : uint8_t
+{
+    not_finite,
+    not_positive,
+    not_representable, // rounded value is outside the fixed range
+    rounds_to_zero,
+};
+
+// reports a domain end that cannot bound both the scalar and the fixed partition
+template <std::floating_point scalar_t> struct domain_end_error_t
+{
+    domain_end_error_reason_t reason;
+    scalar_t domain_end;
+
+    constexpr auto operator==(domain_end_error_t const&) const noexcept -> bool = default;
+};
+
 // builds scalar integration and fixed spline partitions from finite critical points
+//
+// The domain end must be finite and positive and must round to a positive representable fixed value. It need not lie on
+// the fixed grid: the scalar partition uses it as given and the fixed partition uses its nearest fixed value. It is
+// checked before the curve is asked for points.
 template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_builder_t
 {
     using scalar_t = t_scalar_t;
@@ -55,6 +77,8 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_
 
     template <typename curve_t> auto operator()(curve_t const& curve, scalar_t domain_end) const -> result_t
     {
+        auto const fixed_domain_end = admit_domain_end(domain_end);
+
         auto integration = curve.critical_points();
         for (auto index = std::size_t{}; index < integration.size(); ++index)
         {
@@ -75,9 +99,9 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_
 
         auto spline = std::vector<x_t>{};
         spline.reserve(integration.size());
-        auto const fixed_domain_end = to_fixed<x_t>(domain_end);
         for (auto const value : integration)
         {
+            // rounding is monotonic, so a point inside the admitted domain is representable too
             auto const fixed_value = to_fixed<x_t>(value);
             if (x_t{} < fixed_value && fixed_value < fixed_domain_end) spline.push_back(fixed_value);
         }
@@ -86,6 +110,24 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_
         spline.erase(spline_duplicates.begin(), spline_duplicates.end());
 
         return {.integration = std::move(integration), .spline = std::move(spline)};
+    }
+
+private:
+    // converts a valid domain end or throws before any unsafe conversion
+    static auto admit_domain_end(scalar_t domain_end) -> x_t
+    {
+        using enum domain_end_error_reason_t;
+        auto const reject = [domain_end](domain_end_error_reason_t reason) {
+            throw domain_end_error_t<scalar_t>{.reason = reason, .domain_end = domain_end};
+        };
+
+        if (!std::isfinite(domain_end)) reject(not_finite);
+        if (domain_end <= scalar_t{0}) reject(not_positive);
+        if (!fixed_converter_t<x_t>{}.is_representable(domain_end)) reject(not_representable);
+
+        auto const result = to_fixed<x_t>(domain_end);
+        if (result == x_t{}) reject(rounds_to_zero);
+        return result;
     }
 };
 
@@ -126,6 +168,10 @@ struct gain_compiler_t
     using result_t = std::expected<void, error_t>;
 
     static_assert(std::same_as<typename spline_policy_t::spline_t, pipeline_t::gain_t>);
+
+    // The critical point builder cannot reject this domain end, so domain_end_error_t is not a compilation error.
+    static_assert(0 < spline_policy_t::domain_end
+        && spline_policy_t::domain_end <= (std::numeric_limits<typename x_t::value_t>::max() >> x_t::frac_bits));
 
     [[no_unique_address]] shaped_curve_builder_t shape_curve;
     [[no_unique_address]] critical_point_builder_t build_critical_points;
