@@ -5,6 +5,7 @@
 
 #include "graph.hpp"
 #include <crv/i18n.hpp>
+#include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <QQuickWindow>
 #include <algorithm>
 #include <cassert>
@@ -15,23 +16,6 @@
 namespace crv {
 
 namespace {
-
-// translates the evaluator's own diagnostic without inferring its numerical cause
-auto evaluation_error_message(shaping::curve_evaluation_error_t reason) -> std::string
-{
-    using enum shaping::curve_evaluation_error_t;
-    switch (reason)
-    {
-        case negative_finite_result: return CRV_TR_C("GraphWidget", "Negative result.");
-        case negative_infinity: return CRV_TR_C("GraphWidget", "Negative infinity.");
-        case nan: return CRV_TR_C("GraphWidget", "Not a number.");
-        case unexpected_positive_infinity: return CRV_TR_C("GraphWidget", "Unexpected positive infinity.");
-        case positive_infinite_primal: return CRV_TR_C("GraphWidget", "Positive infinite primal value.");
-        case nonfinite_derivative: return CRV_TR_C("GraphWidget", "Nonfinite derivative.");
-        case nonfinite_input_tangent: return CRV_TR_C("GraphWidget", "Nonfinite input tangent.");
-    }
-    throw std::logic_error{"unknown curve evaluation error"};
-}
 
 // describes a rejected sample without attributing it to an evaluator exception
 auto sample_error_message(ui::graph_sample_error_t reason) -> std::string
@@ -52,7 +36,7 @@ template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t
     auto message = std::string{};
     if (auto const* reason = std::get_if<shaping::curve_evaluation_error_t>(&failure.reason))
     {
-        message = CRV_TR_C("GraphWidget", "Curve evaluation failed: {}", evaluation_error_message(*reason));
+        message = CRV_TR_C("GraphWidget", "Curve evaluation failed: {}", qt::curve_evaluation_reason_message(*reason));
     }
     else message = sample_error_message(std::get<ui::graph_sample_error_t>(failure.reason));
 

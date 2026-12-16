@@ -262,5 +262,80 @@ model::curve_interpretation_t const interpretations[]
     = {model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity};
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_admission_test_t, ValuesIn(interpretations));
 
+enum class compilation_stage_t : uint8_t
+{
+    shaping,
+    target,
+    spline,
+};
+
+struct compilation_failure_case_t
+{
+    model::curve_interpretation_t interpretation;
+    compilation_stage_t stage;
+};
+
+compilation_failure_case_t const compilation_failure_cases[] = {
+    {model::curve_interpretation_t::gain, compilation_stage_t::shaping},
+    {model::curve_interpretation_t::gain, compilation_stage_t::target},
+    {model::curve_interpretation_t::gain, compilation_stage_t::spline},
+    {model::curve_interpretation_t::sensitivity, compilation_stage_t::shaping},
+    {model::curve_interpretation_t::sensitivity, compilation_stage_t::target},
+    {model::curve_interpretation_t::sensitivity, compilation_stage_t::spline},
+};
+
+struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface<compilation_failure_case_t>
+{
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+
+    auto SetUp() -> void override { std::get<0>(curves.configs).interpretation.value(GetParam().interpretation); }
+
+    // succeeds through every stage before the failing one, which throws
+    template <typename exception_t> auto expect_failure(exception_t const& exception) -> void
+    {
+        auto const [interpretation, stage] = GetParam();
+        auto sequence = InSequence{};
+        if (stage == compilation_stage_t::shaping)
+        {
+            EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Throw(exception));
+            return;
+        }
+        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
+
+        auto const is_gain = interpretation == model::curve_interpretation_t::gain;
+        if (stage == compilation_stage_t::target)
+        {
+            if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Throw(exception));
+            else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Throw(exception));
+            return;
+        }
+        if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
+        else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
+        EXPECT_CALL(mock_spline_factory, call).WillOnce(Throw(exception));
+    }
+};
+
+TEST_P(gain_compiler_exception_test_t, evaluation_failure_is_translated)
+{
+    auto const error = evaluation_exception_t{
+        .reason = shaping::curve_evaluation_error_t::nonfinite_derivative,
+        .operation = shaping::curve_evaluation_operation_t::output_admission,
+        .coordinate = 2.5,
+    };
+    expect_failure(error);
+
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
+}
+
+TEST_P(gain_compiler_exception_test_t, unrelated_exception_propagates)
+{
+    expect_failure(std::logic_error{"unrelated failure"});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::logic_error>("unrelated failure"));
+}
+
+INSTANTIATE_TEST_SUITE_P(stages, gain_compiler_exception_test_t, ValuesIn(compilation_failure_cases));
+
 } // namespace
 } // namespace crv::pipeline::configuration::construction

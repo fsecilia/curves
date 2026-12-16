@@ -81,5 +81,64 @@ TEST_P(session_view_critical_point_message_test_t, reports_reason_and_original_i
 
 INSTANTIATE_TEST_SUITE_P(errors, session_view_critical_point_message_test_t, ValuesIn(critical_point_message_cases));
 
+using evaluation_error_t = shaping::curve_evaluation_error_t;
+using evaluation_operation_t = shaping::curve_evaluation_operation_t;
+
+struct evaluation_message_case_t
+{
+    evaluation_error_t reason;
+    evaluation_operation_t operation;
+    char const* message;
+};
+
+evaluation_message_case_t const evaluation_operation_message_cases[] = {
+    {evaluation_error_t::nan, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Not a number."},
+    {evaluation_error_t::nan, evaluation_operation_t::limiter, "Curve limiting failed at input 2.5: Not a number."},
+    {evaluation_error_t::nan, evaluation_operation_t::output_admission,
+        "The shaped curve is invalid at input 2.5: Not a number."},
+};
+
+evaluation_message_case_t const evaluation_reason_message_cases[] = {
+    {evaluation_error_t::negative_finite_result, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Negative result."},
+    {evaluation_error_t::negative_infinity, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Negative infinity."},
+    {evaluation_error_t::unexpected_positive_infinity, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Unexpected positive infinity."},
+    {evaluation_error_t::positive_infinite_primal, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Positive infinite primal value."},
+    {evaluation_error_t::nonfinite_derivative, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Nonfinite derivative."},
+    {evaluation_error_t::nonfinite_input_tangent, evaluation_operation_t::evaluation,
+        "Curve evaluation failed at input 2.5: Nonfinite input tangent."},
+};
+
+struct session_view_evaluation_message_test_t : TestWithParam<evaluation_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_evaluation_message_test_t, reports_operation_coordinate_and_reason)
+{
+    auto const& test_case = GetParam();
+    auto const error = compiler_error_t{gain_error_t{.detail = evaluation_exception_t{
+                                                         .reason = test_case.reason,
+                                                         .operation = test_case.operation,
+                                                         .coordinate = 2.5,
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(test_case.message));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    operations, session_view_evaluation_message_test_t, ValuesIn(evaluation_operation_message_cases));
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_evaluation_message_test_t, ValuesIn(evaluation_reason_message_cases));
+
 } // namespace
 } // namespace crv::qt

@@ -10,6 +10,7 @@
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/validator.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
 #include <exception>
 #include <format>
@@ -27,6 +28,7 @@ using runtime_error_t = std::variant_alternative_t<2, compiler_error_t>;
 using shaping_error_t = std::variant_alternative_t<0, gain_error_t::detail_t>;
 using sensitivity_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
 using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
+using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -80,6 +82,23 @@ static auto authored_error_message(authored_error_t const& result) -> QString
 
     assert(false && "unexpected successful authored validation result in compiler error");
     return QString::fromStdString(CRV_TR("Authored configuration validation failed."));
+}
+
+static auto evaluation_error_message(evaluation_error_t const& error) -> QString
+{
+    using operation_t = shaping::curve_evaluation_operation_t;
+    auto const reason = curve_evaluation_reason_message(error.reason);
+    switch (error.operation)
+    {
+        case operation_t::evaluation:
+            return QString::fromStdString(CRV_TR("Curve evaluation failed at input {}: {}", error.coordinate, reason));
+        case operation_t::limiter:
+            return QString::fromStdString(CRV_TR("Curve limiting failed at input {}: {}", error.coordinate, reason));
+        case operation_t::output_admission:
+            return QString::fromStdString(
+                CRV_TR("The shaped curve is invalid at input {}: {}", error.coordinate, reason));
+    }
+    std::terminate();
 }
 
 static auto gain_error_message(gain_error_t const& error) -> QString
@@ -136,6 +155,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 }
                 std::terminate();
             },
+            [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)

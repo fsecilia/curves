@@ -41,7 +41,8 @@ admission_case_t const admission_cases[] = {
         critical_point_error_reason_t::negative_infinity},
 };
 
-struct gain_compiler_integration_test_t : test::gain_compiler_fixture_t, WithParamInterface<admission_case_t>
+// connects mocked curve stages to the real gain compiler, configuration compiler, and session
+struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 {
     using gain_compiler_t = compiler_t<points_builder_t>;
     using gain_error_t = gain_compiler_t::error_t;
@@ -89,9 +90,9 @@ struct gain_compiler_integration_test_t : test::gain_compiler_fixture_t, WithPar
 
     struct client_t
     {
-        using devices_result_t = gain_compiler_integration_test_t::devices_result_t;
-        using apply_result_t = gain_compiler_integration_test_t::apply_result_t;
-        using bypass_result_t = gain_compiler_integration_test_t::bypass_result_t;
+        using devices_result_t = gain_compiler_integration_fixture_t::devices_result_t;
+        using apply_result_t = gain_compiler_integration_fixture_t::apply_result_t;
+        using bypass_result_t = gain_compiler_integration_fixture_t::bypass_result_t;
         using open_result_t = std::expected<client_t, control::error_t>;
         mock_client_t* mock;
         auto devices() const -> devices_result_t { return mock->devices(); }
@@ -119,12 +120,32 @@ struct gain_compiler_integration_test_t : test::gain_compiler_fixture_t, WithPar
     model::profile_t profile;
     static constexpr auto attachment = attachment_id_t{17};
 
-    auto SetUp() -> void override
+    auto configure(model::curve_interpretation_t interpretation) -> void
     {
         device.dpi.value(1000);
-        std::get<0>(curves.configs).interpretation.value(GetParam().interpretation);
+        std::get<0>(curves.configs).interpretation.value(interpretation);
         profile.curves = curves;
     }
+
+    auto select_attachment() -> void
+    {
+        EXPECT_CALL(mock_client, devices)
+            .WillOnce(Return(std::vector<control::attachment_t>{{.id = attachment, .sysname = "input17"}}));
+        ASSERT_TRUE(sut.refresh());
+        ASSERT_TRUE(sut.has_selected_attachment());
+    }
+
+    auto snapshot_gain() const -> gain_bytes_t
+    {
+        auto bytes = gain_bytes_t{};
+        std::memcpy(bytes.data(), &gain, bytes.size());
+        return bytes;
+    }
+};
+
+struct gain_compiler_integration_test_t : gain_compiler_integration_fixture_t, WithParamInterface<admission_case_t>
+{
+    auto SetUp() -> void override { configure(GetParam().interpretation); }
 
     auto expect_invalid_points() -> void
     {
@@ -136,13 +157,6 @@ struct gain_compiler_integration_test_t : test::gain_compiler_fixture_t, WithPar
     auto expected_error() const -> gain_error_t
     {
         return {.detail = critical_point_error_t{.reason = GetParam().reason, .index = 2}};
-    }
-
-    auto snapshot_gain() const -> gain_bytes_t
-    {
-        auto bytes = gain_bytes_t{};
-        std::memcpy(bytes.data(), &gain, bytes.size());
-        return bytes;
     }
 };
 
@@ -175,10 +189,7 @@ TEST_P(gain_compiler_integration_test_t, configuration_compilation_preserves_dia
 
 TEST_P(gain_compiler_integration_test_t, session_model_preserves_diagnostic_without_client_apply)
 {
-    EXPECT_CALL(mock_client, devices)
-        .WillOnce(Return(std::vector<control::attachment_t>{{.id = attachment, .sysname = "input17"}}));
-    ASSERT_TRUE(sut.refresh());
-    ASSERT_TRUE(sut.has_selected_attachment());
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
     expect_invalid_points();
 
     auto const result = sut.apply(device, profile);
@@ -189,9 +200,7 @@ TEST_P(gain_compiler_integration_test_t, session_model_preserves_diagnostic_with
 
 TEST_P(gain_compiler_integration_test_t, failed_admission_does_not_prevent_independent_bypass)
 {
-    EXPECT_CALL(mock_client, devices)
-        .WillOnce(Return(std::vector<control::attachment_t>{{.id = attachment, .sysname = "input17"}}));
-    ASSERT_TRUE(sut.refresh());
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
     expect_invalid_points();
     ASSERT_FALSE(sut.apply(device, profile));
     EXPECT_CALL(mock_client, bypass(attachment)).WillOnce(Return(bypass_result_t{}));
@@ -200,6 +209,65 @@ TEST_P(gain_compiler_integration_test_t, failed_admission_does_not_prevent_indep
 }
 
 INSTANTIATE_TEST_SUITE_P(points, gain_compiler_integration_test_t, ValuesIn(admission_cases));
+
+struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_fixture_t,
+                                                     WithParamInterface<model::curve_interpretation_t>
+{
+    using evaluation_exception_t = shaping::curve_evaluation_exception_t<scalar_t>;
+
+    static constexpr auto failure = evaluation_exception_t{
+        .reason = shaping::curve_evaluation_error_t::nan,
+        .operation = shaping::curve_evaluation_operation_t::evaluation,
+        .coordinate = 2.5,
+    };
+
+    auto SetUp() -> void override { configure(GetParam()); }
+
+    auto expect_target() -> void
+    {
+        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        if (GetParam() == model::curve_interpretation_t::gain)
+        {
+            EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
+        }
+        else EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
+    }
+
+    auto expect_evaluation_failure() -> void
+    {
+        expect_target();
+        EXPECT_CALL(mock_spline_factory, call).WillOnce(Throw(failure));
+    }
+};
+
+TEST_P(gain_compiler_evaluation_integration_test_t, session_model_preserves_diagnostic_without_client_apply)
+{
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    expect_evaluation_failure();
+
+    auto const result = sut.apply(device, profile);
+    auto const expected = session_t::apply_error_t{configuration_error_t{gain_error_t{.detail = failure}}};
+
+    EXPECT_EQ(result, (session_t::apply_result_t{std::unexpected{expected}}));
+}
+
+TEST_P(gain_compiler_evaluation_integration_test_t, later_apply_succeeds_after_failure)
+{
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    auto sequence = InSequence{};
+    expect_evaluation_failure();
+    expect_target();
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(spline_result_t{}));
+    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
+
+    ASSERT_FALSE(sut.apply(device, profile));
+    EXPECT_TRUE(sut.apply(device, profile));
+}
+
+model::curve_interpretation_t const interpretations[]
+    = {model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity};
+INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_evaluation_integration_test_t, ValuesIn(interpretations));
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

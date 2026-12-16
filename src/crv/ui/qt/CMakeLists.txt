@@ -14,6 +14,8 @@ set(qt_ui_files
     app.hpp
     command/stack_adapter.cpp
     command/stack_adapter.hpp
+    curve_evaluation_message.cpp
+    curve_evaluation_message.hpp
     i18n.cpp
     i18n.hpp
     lib.hpp
