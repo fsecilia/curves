@@ -4,6 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "curve_accuracy_boundary.hpp"
+#include <crv/model/domain.hpp>
+#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
@@ -11,8 +13,10 @@
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace crv::accuracy {
 namespace {
@@ -203,6 +207,44 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_jet_failure_pres
     EXPECT_EQ(status, EXIT_FAILURE);
     EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: nonfinite_derivative; sample input 128\n");
     EXPECT_TRUE(output.str().empty());
+}
+
+// the evaluator itself detects this failure, unlike the thrown failures above
+TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invalid_sample_and_next_run_completes)
+{
+    struct evaluator_t
+    {
+        using scalar_t = curve_accuracy_boundary_integration_test_t::scalar_t;
+
+        scalar_t const* defect;
+
+        auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{2} ? *defect : x; }
+        auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), tangent(x)}; }
+        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, 4.0}; }
+        auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+    auto defect = std::numeric_limits<scalar_t>::quiet_NaN();
+    auto const target = spline::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
+    auto const reference = [&target](scalar_t x) { return target.gain(x); };
+    auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
+        approximation_t{&mock_approximation}, reference, output};
+    auto const run_sweep = [&] {
+        return boundary([&] {
+            runner.run_uniform(range);
+            return EXIT_SUCCESS;
+        });
+    };
+    EXPECT_CALL(mock_approximation, evaluate(_)).WillRepeatedly(ReturnArg<0>());
+
+    EXPECT_EQ(run_sweep(), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: nan; sample input 2\n");
+    EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
+
+    defect = 2.0;
+    diagnostics.str("");
+    EXPECT_EQ(run_sweep(), EXIT_SUCCESS);
+    EXPECT_THAT(output.str(), HasSubstr("diff:\nsample count = 3\nmin = 0"));
+    EXPECT_TRUE(diagnostics.str().empty());
 }
 
 TEST_F(curve_accuracy_boundary_integration_test_t, unrelated_reference_exception_is_not_translated)
