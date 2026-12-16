@@ -16,6 +16,8 @@ set(qt_ui_files
     command/stack_adapter.hpp
     curve_evaluation_message.cpp
     curve_evaluation_message.hpp
+    graph_sample_message.cpp
+    graph_sample_message.hpp
     i18n.cpp
     i18n.hpp
     lib.hpp
@@ -172,6 +174,7 @@ if (BUILD_TESTING)
     add_executable(qt_ui_regression_tests
         app_test.cpp
         command/stack_adapter_test.cpp
+        graph_sample_message_test.cpp
         i18n_test.cpp
         property_model_test.cpp
         session_model_integration_test.cpp

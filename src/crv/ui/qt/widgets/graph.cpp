@@ -6,29 +6,16 @@
 #include "graph.hpp"
 #include <crv/i18n.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
+#include <crv/ui/qt/graph_sample_message.hpp>
 #include <QQuickWindow>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <stdexcept>
 #include <string>
 
 namespace crv {
 
 namespace {
-
-// describes a rejected sample without attributing it to an evaluator exception
-auto sample_error_message(ui::graph_sample_error_t reason) -> std::string
-{
-    using enum ui::graph_sample_error_t;
-    switch (reason)
-    {
-        case invalid_range: return CRV_TR_C("GraphWidget", "Graph sampling range is not representable.");
-        case nonfinite_primal: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite value.");
-        case nonfinite_tangent: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite derivative.");
-    }
-    throw std::logic_error{"unknown graph sample error"};
-}
 
 // describes why a graph update could not publish any samples
 template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t<scalar_t> const& failure) -> QString
@@ -38,7 +25,7 @@ template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t
     {
         message = CRV_TR_C("GraphWidget", "Curve evaluation failed: {}", qt::curve_evaluation_reason_message(*reason));
     }
-    else message = sample_error_message(std::get<ui::graph_sample_error_t>(failure.reason));
+    else message = qt::graph_sample_reason_message(std::get<ui::graph_sample_error_t>(failure.reason));
 
     if (failure.coordinate) { message = CRV_TR_C("GraphWidget", "{}\nSample input: {}", message, *failure.coordinate); }
     return QString::fromStdString(message);
