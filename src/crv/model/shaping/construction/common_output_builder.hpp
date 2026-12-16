@@ -9,12 +9,14 @@
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/concepts.hpp>
+#include <crv/model/shaping/admitted_output_curve.hpp>
 #include <crv/model/shaping/output_positioned_curve.hpp>
 #include <crv/model/shaping/output_scaled_curve.hpp>
 #include <crv/model/shaping/transforms/output_position.hpp>
 #include <crv/model/shaping/transforms/output_scale.hpp>
 #include <cassert>
 #include <cmath>
+#include <concepts>
 #include <expected>
 #include <utility>
 
@@ -33,30 +35,37 @@ enum class common_output_error_t : uint8_t
     positioned_origin_negative,
 };
 
-/// builds common output scale followed by common positioning
-struct common_output_builder_t
+/// builds common output scale, then common positioning, then output admission
+template <std::floating_point t_scalar_t> struct common_output_builder_t
 {
+    using scalar_t = t_scalar_t;
     using error_t = common_output_error_t;
 
     template <typename curve_t>
-        requires is_curve<curve_t, typename curve_t::scalar_t>
-    using scaled_curve_t = output_scaled_curve_t<transforms::output_scale_t<typename curve_t::scalar_t>, curve_t>;
+        requires is_curve<curve_t, scalar_t>
+    using scaled_curve_t = output_scaled_curve_t<transforms::output_scale_t<scalar_t>, curve_t>;
 
     template <typename curve_t>
-        requires is_curve<curve_t, typename curve_t::scalar_t>
+        requires is_curve<curve_t, scalar_t>
     using positioned_curve_t
-        = output_positioned_curve_t<transforms::output_position_t<typename curve_t::scalar_t>, scaled_curve_t<curve_t>>;
+        = output_positioned_curve_t<transforms::output_position_t<scalar_t>, scaled_curve_t<curve_t>>;
 
     template <typename curve_t>
-        requires is_curve<curve_t, typename curve_t::scalar_t>
-    using result_t = std::expected<positioned_curve_t<curve_t>, error_t>;
+        requires is_curve<curve_t, scalar_t>
+    using shaped_curve_t = admitted_output_curve_t<positioned_curve_t<curve_t>>;
 
     template <typename curve_t>
-        requires is_curve<curve_t, typename curve_t::scalar_t>
-    [[nodiscard]] auto operator()(curve_t curve, model::common_curve_config_t const& config,
-        typename curve_t::scalar_t domain_end) const -> result_t<curve_t>
+        requires is_curve<curve_t, scalar_t>
+    using result_t = std::expected<shaped_curve_t<curve_t>, error_t>;
+
+    /// largest amount below zero that shaped output may reach
+    scalar_t negative_output_tolerance;
+
+    template <typename curve_t>
+        requires is_curve<curve_t, scalar_t>
+    [[nodiscard]] auto operator()(curve_t curve, model::common_curve_config_t const& config, scalar_t domain_end) const
+        -> result_t<curve_t>
     {
-        using scalar_t = curve_t::scalar_t;
         using scale_t = transforms::output_scale_t<scalar_t>;
         using position_t = transforms::output_position_t<scalar_t>;
 
@@ -106,7 +115,8 @@ struct common_output_builder_t
             && "common_output_builder_t: valid positioning must remain representable at domain end");
 
         auto scaled_curve = scaled_curve_t<curve_t>{std::move(scale), std::move(curve)};
-        return positioned_curve_t<curve_t>{std::move(position), std::move(scaled_curve)};
+        auto positioned_curve = positioned_curve_t<curve_t>{std::move(position), std::move(scaled_curve)};
+        return shaped_curve_t<curve_t>{std::move(positioned_curve), negative_output_tolerance};
     }
 };
 

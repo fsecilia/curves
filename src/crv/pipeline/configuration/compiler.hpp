@@ -39,9 +39,9 @@ class compiler_t
     using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
-    using gain_compiler_t
-        = construction::gain_compiler_t<spline_policy_t, shaping::construction::common_output_builder_t,
-            critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using common_output_builder_t = shaping::construction::common_output_builder_t<spline_policy_t::scalar_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, common_output_builder_t,
+        critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
@@ -69,7 +69,10 @@ private:
             .build_output_transform = output_transform_builder_t{},
         },
         .compile_gain = gain_compiler_t{
-            .shape_curve = shaping::construction::common_output_builder_t{},
+            // the spline cannot resolve a dip below zero smaller than its own gain error
+            .shape_curve = common_output_builder_t{
+                .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+            },
             .build_critical_points = critical_point_builder_t{},
             .build_gain_target = gain_target_builder_t{},
             .build_sensitivity_target = sensitivity_target_builder_t{

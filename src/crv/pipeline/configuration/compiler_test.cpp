@@ -141,6 +141,18 @@ TEST_F(pipeline_compiler_test_t, fixed_anchor_is_unchanged_by_common_output_scal
     EXPECT_NEAR(gain_at(*scale_four, 0.0), 1.25, 2e-6);
 }
 
+// This floor rounds slightly below the origin value, so anchoring the curve at zero makes the floor slightly negative.
+TEST_F(pipeline_compiler_test_t, zero_anchor_accepts_floor_that_rounds_below_origin)
+{
+    auto& synchronous = std::get<0>(profile.curves.configs);
+    synchronous.specific.motivity.value(2.5);
+    synchronous.specific.gamma.value(2.0);
+    synchronous.common.anchor.mode.value(model::anchor_mode_t::fixed);
+    synchronous.common.anchor.height.value(0.0);
+
+    EXPECT_TRUE(sut(device, profile));
+}
+
 TEST_F(pipeline_compiler_test_t, smooth_gain_compiles_with_gain_semantics)
 {
     profile.curves.active.value(model::curves::curve_id_t::smooth_gain);

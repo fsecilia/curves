@@ -8,6 +8,7 @@
 #include <crv/model/domain.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <gmock/gmock.h>
 #include <limits>
 #include <vector>
 
@@ -34,7 +35,8 @@ struct common_output_builder_test_t : Test
     };
 
     model::common_curve_config_t config;
-    common_output_builder_t sut;
+    static constexpr auto negative_output_tolerance = scalar_t{0.25};
+    common_output_builder_t<scalar_t> sut{.negative_output_tolerance = negative_output_tolerance};
 
     [[nodiscard]] auto build() { return sut(curve_t{}, config, scalar_t{10}); }
 
@@ -166,6 +168,32 @@ TEST_F(common_output_builder_test_t, accepts_negative_relative_offset_when_origi
 {
     config.anchor.height.value(-1.0);
     EXPECT_TRUE(build());
+}
+
+TEST_F(common_output_builder_test_t, admits_shaped_output_down_to_negative_tolerance)
+{
+    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.height.value(0.0);
+
+    auto const curve = build(curve_t{.slope = -0.125}).value();
+
+    EXPECT_EQ(curve(2.0), -negative_output_tolerance);
+}
+
+TEST_F(common_output_builder_test_t, shaped_output_below_negative_tolerance_throws)
+{
+    using exception_t = curve_evaluation_exception_t<scalar_t>;
+    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.height.value(0.0);
+
+    auto const curve = build(curve_t{.slope = -0.125}).value();
+
+    EXPECT_THAT([&] { static_cast<void>(curve(4.0)); },
+        Throws<exception_t>(Eq(exception_t{
+            .reason = curve_evaluation_error_t::negative_finite_result,
+            .operation = curve_evaluation_operation_t::output_admission,
+            .coordinate = 4.0,
+        })));
 }
 
 TEST_F(common_output_builder_test_t, rejects_origin_outside_nested_domain)
