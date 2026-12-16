@@ -30,6 +30,13 @@ static_assert(!validate(sut_t{.slope = {.significand = 1, .shift = 128}, .y0 = y
 static_assert(
     !validate(sut_t{.slope = {.significand = 1, .shift = min<int_t>()}, .y0 = y_t{3}, .x_max_delta = x_t{1}}));
 
+// equality
+constexpr auto equality_tangent = sut_t{.slope = {.significand = 1, .shift = 2}, .y0 = y_t{3}, .x_max_delta = x_t{4}};
+static_assert(equality_tangent == sut_t{equality_tangent});
+static_assert(equality_tangent != sut_t{.slope = {.significand = 2, .shift = 2}, .y0 = y_t{3}, .x_max_delta = x_t{4}});
+static_assert(equality_tangent != sut_t{.slope = {.significand = 1, .shift = 2}, .y0 = y_t{4}, .x_max_delta = x_t{4}});
+static_assert(equality_tangent != sut_t{.slope = {.significand = 1, .shift = 2}, .y0 = y_t{3}, .x_max_delta = x_t{5}});
+
 // right-shift narrowing boundary: max*max needs 63 bits of right shift to fit int64
 using integer_x_t = fixed_t<int64_t, 0>;
 using integer_y_t = fixed_t<int64_t, 0>;

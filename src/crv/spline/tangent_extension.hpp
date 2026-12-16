@@ -153,6 +153,8 @@ struct extended_tangent_t
         }
         return y_t::literal(add_wrap(delta, y0.value));
     }
+
+    constexpr auto operator==(extended_tangent_t const&) const noexcept -> bool = default;
 };
 
 } // namespace crv::spline

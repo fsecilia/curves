@@ -122,6 +122,8 @@ static_assert(sizeof(sut_t) == 32);
 static_assert(std::is_trivially_copyable_v<sut_t>);
 static_assert(std::is_standard_layout_v<sut_t>);
 static_assert(sut.unpacked_segment() == unpacked_segment);
+static_assert(sut == sut_t{packed_segment});
+static_assert(sut != sut_t{});
 static_assert(sut(x_t::literal(2), x_t::literal(2)) == y_t::literal(11));
 using bounds_shifter_t = shifter_t<rounding_modes::shr::fast::nearest_up>;
 using bounds_propagator_t = horner_bounds_propagator_t<int64_t, bounds_shifter_t>;

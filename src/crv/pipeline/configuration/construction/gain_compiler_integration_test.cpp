@@ -11,9 +11,6 @@
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
 #include <crv/ui/qt/session_model.hpp>
-#include <array>
-#include <cstddef>
-#include <cstring>
 #include <limits>
 
 namespace crv::pipeline::configuration::construction {
@@ -105,7 +102,6 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 
     using session_t = control::generic::session_t<configuration_compiler_t, client_t>;
     using session_model_t = qt::generic::session_model_t<session_t>;
-    using gain_bytes_t = std::array<std::byte, sizeof(pipeline_t::gain_t)>;
 
     gain_compiler_t compile_gain = make_compiler(points_builder_t{});
     configuration_compiler_t compile_config{
@@ -133,13 +129,6 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
             .WillOnce(Return(std::vector<control::attachment_t>{{.id = attachment, .sysname = "input17"}}));
         ASSERT_TRUE(sut.refresh());
         ASSERT_TRUE(sut.has_selected_attachment());
-    }
-
-    auto snapshot_gain() const -> gain_bytes_t
-    {
-        auto bytes = gain_bytes_t{};
-        std::memcpy(bytes.data(), &gain, bytes.size());
-        return bytes;
     }
 };
 
@@ -170,11 +159,11 @@ TEST_P(gain_compiler_integration_test_t, real_admission_rejects_before_target_co
 TEST_P(gain_compiler_integration_test_t, pre_target_failure_leaves_destination_unchanged)
 {
     gain.extend_final_tangent.y0 = pipeline_t::gain_t::y_t{1};
-    auto const before = snapshot_gain();
+    auto const before = gain;
     expect_invalid_points();
 
     ASSERT_FALSE(compile_gain(gain, curves));
-    EXPECT_EQ(std::memcmp(&gain, before.data(), before.size()), 0);
+    EXPECT_EQ(gain, before);
 }
 
 TEST_P(gain_compiler_integration_test_t, configuration_compilation_preserves_diagnostic_without_runtime_validation)

@@ -56,6 +56,11 @@ static_assert(!validate(empty_keys, 5, 0));
 
 // bypass tree descent
 constexpr auto sut = sut_t{empty_keys, 5, 1};
+
+// equality
+static_assert(sut == sut_t{empty_keys, 5, 1});
+static_assert(sut != sut_t{empty_keys, 6, 1});
+static_assert(sut != sut_t{empty_keys, 5, 0});
 static_assert(sut.locate(10) == sut_t::result_t{0, 0});
 static_assert(sut.locate(100) == sut_t::result_t{0, 0});
 
@@ -77,6 +82,10 @@ static_assert(sut_t{keys, x_max, sut_t::max_segment_count}.segment_origin(0) == 
 static_assert(sut_t{keys, x_max, sut_t::max_segment_count}.segment_origin(2) == 20);
 static_assert(sut_t{keys, x_max, sut_t::max_segment_count}.segment_end(2) == 30);
 static_assert(sut_t{keys, x_max, sut_t::max_segment_count}.segment_end(3) == x_max);
+
+static_assert(sut_t{keys, x_max, sut_t::max_segment_count} == sut_t{keys, x_max, sut_t::max_segment_count});
+static_assert(sut_t{keys, x_max, sut_t::max_segment_count}
+    != sut_t{std::array<x_t, 3>{10, 20, 31}, x_max, sut_t::max_segment_count});
 
 } // namespace property_tests
 

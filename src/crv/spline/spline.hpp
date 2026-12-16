@@ -54,6 +54,15 @@ template <typename t_segment_t, typename t_extended_tangent_t, typename t_segmen
         prefetch_segments(hint, prefetcher);
     }
 
+    /// compares components in full, including unused segments
+    ///
+    /// This is not defaulted because that would require every segment type to be comparable, even if never compared.
+    constexpr auto operator==(spline_t const& other) const noexcept -> bool
+    {
+        return segment_locator == other.segment_locator && segments == other.segments
+            && extend_final_tangent == other.extend_final_tangent;
+    }
+
 private:
     /// prefetches the last selected segment and its neighbors
     ///

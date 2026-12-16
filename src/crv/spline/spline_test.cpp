@@ -24,6 +24,7 @@ struct segment_t
     y_t base_val;
 
     constexpr auto operator()(x_t x, x_t x0) const noexcept -> y_t { return static_cast<y_t>(base_val + (x - x0)); }
+    constexpr auto operator==(segment_t const&) const noexcept -> bool = default;
 };
 
 struct extended_tangent_t
@@ -31,6 +32,7 @@ struct extended_tangent_t
     y_t base_val;
 
     constexpr auto operator()(x_t x) const noexcept -> y_t { return static_cast<y_t>(base_val + x); }
+    constexpr auto operator==(extended_tangent_t const&) const noexcept -> bool = default;
 };
 
 struct segment_locator_t
@@ -62,6 +64,7 @@ struct segment_locator_t
 
     int_t segment_count_ = spline::segment_count;
     constexpr auto segment_count() const noexcept -> int_t { return segment_count_; }
+    constexpr auto operator==(segment_locator_t const&) const noexcept -> bool = default;
 };
 
 using sut_t = spline_t<segment_t, extended_tangent_t, segment_locator_t>;
@@ -88,6 +91,12 @@ static_assert(evaluate(4) == 30);
 static_assert(evaluate(5) == 40);
 static_assert(evaluate(6) == 41);
 static_assert(evaluate(max<x_t>()) == 162);
+
+// equality covers every component, including the last segment
+static_assert(sut == sut_t{sut});
+static_assert(sut != sut_t{segment_locator_t{x_max + 1, segment_count}, segments, extended_tangent});
+static_assert(sut != sut_t{segment_locator_t{x_max, segment_count}, {{{10}, {20}, {31}}}, extended_tangent});
+static_assert(sut != sut_t{segment_locator_t{x_max, segment_count}, segments, extended_tangent_t{41}});
 
 struct spline_prefetch_test_t : Test
 {

@@ -420,6 +420,12 @@ public:
         return evaluate_segment_(unpacked_segment(), x, x0);
     }
 
+    /// compares stored coefficients; the unpacker and evaluator are stateless
+    constexpr auto operator==(segment_t const& other) const noexcept -> bool
+    {
+        return packed_segment_ == other.packed_segment_;
+    }
+
 private:
     [[no_unique_address]] segment_unpacker_t unpack_segment_;
     [[no_unique_address]] segment_evaluator_t evaluate_segment_;

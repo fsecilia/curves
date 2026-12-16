@@ -135,6 +135,8 @@ public:
     /// number of real segments; the rest of the key array is padding
     constexpr auto segment_count() const noexcept -> int_t { return segment_count_; }
 
+    constexpr auto operator==(segment_locator_t const&) const noexcept -> bool = default;
+
     /// end of final segment
     constexpr auto x_max() const noexcept -> x_t { return x_max_; }
 

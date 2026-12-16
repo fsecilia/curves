@@ -18,11 +18,7 @@
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/test.hpp>
-#include <array>
-#include <cstddef>
-#include <cstring>
 #include <limits>
-#include <type_traits>
 #include <vector>
 
 namespace crv::pipeline::configuration::construction {
@@ -109,16 +105,6 @@ struct gain_compiler_synthetic_curve_test_t : Test
     static auto residual_node() -> scalar_t
     {
         return from_fixed<scalar_t>(to_fixed<x_t>(spline_policy_t::node_generator_t{}()[0] * domain_end));
-    }
-
-    using gain_bytes_t = std::array<std::byte, sizeof(pipeline_t::gain_t)>;
-    static_assert(std::is_trivially_copyable_v<pipeline_t::gain_t>);
-
-    auto snapshot_gain() const -> gain_bytes_t
-    {
-        auto bytes = gain_bytes_t{};
-        std::memcpy(bytes.data(), &gain, bytes.size());
-        return bytes;
     }
 
     auto compile(interpretation_t interpretation) -> sut_t::result_t
@@ -230,15 +216,15 @@ TEST_P(gain_compiler_evaluation_failure_test_t, reports_reason_operation_and_coo
 
 TEST_P(gain_compiler_evaluation_failure_test_t, preserves_published_gain_and_recovers)
 {
-    auto const published = snapshot_gain();
+    auto const published = gain;
 
     ASSERT_FALSE(compile(GetParam().interpretation));
-    EXPECT_EQ(snapshot_gain(), published);
+    EXPECT_EQ(gain, published);
 
     evaluator = {};
     common = {};
     EXPECT_TRUE(compile(GetParam().interpretation));
-    EXPECT_EQ(snapshot_gain(), published);
+    EXPECT_EQ(gain, published);
 }
 
 INSTANTIATE_TEST_SUITE_P(samples, gain_compiler_evaluation_failure_test_t, ValuesIn(evaluation_failure_cases()),
