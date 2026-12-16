@@ -10,6 +10,7 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/traits.hpp>
+#include <crv/model/shaping/critical_point_error.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/quadrature/partition.hpp>
@@ -26,22 +27,6 @@
 #include <vector>
 
 namespace crv::pipeline::configuration::construction {
-
-enum class critical_point_error_reason_t : uint8_t
-{
-    nan,
-    positive_infinity,
-    negative_infinity,
-};
-
-// identifies an invalid coordinate by its original zero-based sequence index
-struct critical_point_error_t
-{
-    critical_point_error_reason_t reason;
-    std::size_t index;
-
-    constexpr auto operator==(critical_point_error_t const&) const noexcept -> bool = default;
-};
 
 enum class domain_end_error_reason_t : uint8_t
 {
@@ -81,18 +66,7 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_
         auto const fixed_domain_end = admit_domain_end(domain_end);
 
         auto integration = curve.critical_points();
-        for (auto index = std::size_t{}; index < integration.size(); ++index)
-        {
-            auto const value = integration[index];
-            if (!std::isfinite(value))
-            {
-                using reason_t = critical_point_error_reason_t;
-                auto const reason = std::isnan(value)
-                    ? reason_t::nan
-                    : (std::signbit(value) ? reason_t::negative_infinity : reason_t::positive_infinity);
-                throw critical_point_error_t{.reason = reason, .index = index};
-            }
-        }
+        shaping::require_finite_critical_points(integration, shaping::critical_point_origin_t::curve);
         std::erase_if(integration, [&](auto value) { return !(scalar_t{0} < value && value < domain_end); });
         std::ranges::sort(integration);
         auto const integration_duplicates = std::ranges::unique(integration);
@@ -143,7 +117,7 @@ template <std::floating_point scalar_t> struct sensitivity_refinement_error_t
 template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> struct gain_compilation_error_t
 {
     using detail_t = std::variant<shaping_error_t, sensitivity_refinement_error_t<scalar_t>,
-        spline::spline_construction_error_t<x_t>, critical_point_error_t,
+        spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
         shaping::curve_evaluation_exception_t<scalar_t>, quadrature::partition_error_t<scalar_t>>;
 
     detail_t detail;
@@ -190,7 +164,7 @@ struct gain_compiler_t
             tuple::visit_at(curves.configs, curve_index,
                 [&](auto const& curve_config) { result = compile_curve(gain, curve_config); });
         }
-        catch (critical_point_error_t const& error)
+        catch (shaping::critical_point_error_t const& error)
         {
             return std::unexpected{error_t{.detail = error}};
         }

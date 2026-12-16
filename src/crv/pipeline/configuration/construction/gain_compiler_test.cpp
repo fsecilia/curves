@@ -75,15 +75,18 @@ struct critical_point_sequence_test_t : Test
 struct invalid_point_case_t
 {
     std::vector<scalar_t> points;
-    critical_point_error_t error;
+    shaping::critical_point_error_t error;
 };
 
 invalid_point_case_t const invalid_point_cases[] = {
-    {{std::numeric_limits<scalar_t>::quiet_NaN()}, {critical_point_error_reason_t::nan, 0}},
-    {{std::numeric_limits<scalar_t>::infinity()}, {critical_point_error_reason_t::positive_infinity, 0}},
-    {{-std::numeric_limits<scalar_t>::infinity()}, {critical_point_error_reason_t::negative_infinity, 0}},
+    {{std::numeric_limits<scalar_t>::quiet_NaN()},
+        {shaping::critical_point_error_reason_t::nan, shaping::critical_point_origin_t::curve, 0}},
+    {{std::numeric_limits<scalar_t>::infinity()},
+        {shaping::critical_point_error_reason_t::positive_infinity, shaping::critical_point_origin_t::curve, 0}},
+    {{-std::numeric_limits<scalar_t>::infinity()},
+        {shaping::critical_point_error_reason_t::negative_infinity, shaping::critical_point_origin_t::curve, 0}},
     {{7, -1, std::numeric_limits<scalar_t>::quiet_NaN(), std::numeric_limits<scalar_t>::infinity(), 3},
-        {critical_point_error_reason_t::nan, 2}},
+        {shaping::critical_point_error_reason_t::nan, shaping::critical_point_origin_t::curve, 2}},
 };
 
 struct invalid_critical_point_test_t : critical_point_sequence_test_t, WithParamInterface<invalid_point_case_t>
@@ -99,7 +102,7 @@ TEST_P(invalid_critical_point_test_t, rejects_nonfinite_coordinate_before_filter
         static_cast<void>(sut(mock_curve, domain_end));
         FAIL() << "Expected a critical point admission error";
     }
-    catch (critical_point_error_t const& error)
+    catch (shaping::critical_point_error_t const& error)
     {
         EXPECT_EQ(error, test_case.error);
     }
@@ -334,7 +337,8 @@ struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface
 TEST_P(gain_compiler_admission_test_t, translates_only_the_critical_point_error)
 {
     std::get<0>(curves.configs).interpretation.value(GetParam());
-    auto const error = critical_point_error_t{critical_point_error_reason_t::negative_infinity, 3};
+    auto const error = shaping::critical_point_error_t{
+        shaping::critical_point_error_reason_t::negative_infinity, shaping::critical_point_origin_t::nested, 3};
     auto sequence = InSequence{};
     EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Throw(error));

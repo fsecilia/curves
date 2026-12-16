@@ -5,6 +5,7 @@
 
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
+#include <crv/model/shaping/critical_point_error.hpp>
 #include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -15,6 +16,7 @@
 #include <cassert>
 #include <exception>
 #include <format>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -29,6 +31,7 @@ using runtime_error_t = std::variant_alternative_t<2, compiler_error_t>;
 using shaping_error_t = std::variant_alternative_t<0, gain_error_t::detail_t>;
 using sensitivity_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
 using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
+using critical_point_error_t = std::variant_alternative_t<3, gain_error_t::detail_t>;
 using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
 using partition_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
 
@@ -103,6 +106,34 @@ static auto evaluation_error_message(evaluation_error_t const& error) -> QString
     std::terminate();
 }
 
+static auto critical_point_name(shaping::critical_point_origin_t origin) -> std::string
+{
+    using enum shaping::critical_point_origin_t;
+    switch (origin)
+    {
+        case curve: return CRV_TR("Critical point");
+        case nested: return CRV_TR("Nested critical point");
+        case structural: return CRV_TR("Shaping critical point");
+        case transformed: return CRV_TR("Transformed critical point");
+    }
+    std::terminate();
+}
+
+static auto critical_point_error_message(critical_point_error_t const& error) -> QString
+{
+    using enum shaping::critical_point_error_reason_t;
+    auto const name = critical_point_name(error.origin);
+    switch (error.reason)
+    {
+        case nan: return QString::fromStdString(CRV_TR("{} at index {} is NaN.", name, error.index));
+        case positive_infinity:
+            return QString::fromStdString(CRV_TR("{} at index {} is positive infinity.", name, error.index));
+        case negative_infinity:
+            return QString::fromStdString(CRV_TR("{} at index {} is negative infinity.", name, error.index));
+    }
+    std::terminate();
+}
+
 static auto partition_error_message(partition_error_t const& error) -> QString
 {
     using enum quadrature::partition_error_reason_t;
@@ -166,21 +197,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                     CRV_TR("Could not refine the sensitivity curve accurately enough (error {}, limit {}).",
                         detail.achieved_error, detail.max_error));
             },
-            [](pipeline::configuration::construction::critical_point_error_t const& detail) {
-                using reason_t = pipeline::configuration::construction::critical_point_error_reason_t;
-                switch (detail.reason)
-                {
-                    case reason_t::nan:
-                        return QString::fromStdString(CRV_TR("Critical point at index {} is NaN.", detail.index));
-                    case reason_t::positive_infinity:
-                        return QString::fromStdString(
-                            CRV_TR("Critical point at index {} is positive infinity.", detail.index));
-                    case reason_t::negative_infinity:
-                        return QString::fromStdString(
-                            CRV_TR("Critical point at index {} is negative infinity.", detail.index));
-                }
-                std::terminate();
-            },
+            [](critical_point_error_t const& detail) { return critical_point_error_message(detail); },
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
             [](partition_error_t const& detail) { return partition_error_message(detail); },
             [](spline_error_t const& detail) {

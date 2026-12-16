@@ -20,22 +20,22 @@ struct admission_case_t
 {
     model::curve_interpretation_t interpretation;
     float_t invalid_point;
-    critical_point_error_reason_t reason;
+    shaping::critical_point_error_reason_t reason;
 };
 
 admission_case_t const admission_cases[] = {
     {model::curve_interpretation_t::gain, std::numeric_limits<float_t>::quiet_NaN(),
-        critical_point_error_reason_t::nan},
+        shaping::critical_point_error_reason_t::nan},
     {model::curve_interpretation_t::gain, std::numeric_limits<float_t>::infinity(),
-        critical_point_error_reason_t::positive_infinity},
+        shaping::critical_point_error_reason_t::positive_infinity},
     {model::curve_interpretation_t::gain, -std::numeric_limits<float_t>::infinity(),
-        critical_point_error_reason_t::negative_infinity},
+        shaping::critical_point_error_reason_t::negative_infinity},
     {model::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::quiet_NaN(),
-        critical_point_error_reason_t::nan},
+        shaping::critical_point_error_reason_t::nan},
     {model::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::infinity(),
-        critical_point_error_reason_t::positive_infinity},
+        shaping::critical_point_error_reason_t::positive_infinity},
     {model::curve_interpretation_t::sensitivity, -std::numeric_limits<float_t>::infinity(),
-        critical_point_error_reason_t::negative_infinity},
+        shaping::critical_point_error_reason_t::negative_infinity},
 };
 
 // connects mocked curve stages to the real gain compiler, configuration compiler, and session
@@ -145,7 +145,8 @@ struct gain_compiler_integration_test_t : gain_compiler_integration_fixture_t, W
 
     auto expected_error() const -> gain_error_t
     {
-        return {.detail = critical_point_error_t{.reason = GetParam().reason, .index = 2}};
+        return {.detail = shaping::critical_point_error_t{
+                    .reason = GetParam().reason, .origin = shaping::critical_point_origin_t::curve, .index = 2}};
     }
 };
 
