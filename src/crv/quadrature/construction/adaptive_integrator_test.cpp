@@ -179,5 +179,18 @@ TEST_F(quadrature_adaptive_integrator_test_t, receipt_retains_segment_count)
     EXPECT_EQ(result.receipt.segment_count, int_t{1});
 }
 
+TEST_F(quadrature_adaptive_integrator_test_t, rejected_partition_stops_before_subdivision)
+{
+    using error_t = partition_error_t<scalar_t>;
+    auto const error = error_t{
+        .reason = partition_error_reason_t::critical_point_outside_domain, .index = 1, .coordinate = scalar_t{512}};
+    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_stack_seeder, seed).WillOnce(Throw(error));
+
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points_t{1, 512})); },
+        Throws<error_t>(Eq(error)));
+}
+
 } // namespace
 } // namespace crv::quadrature::construction

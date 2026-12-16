@@ -16,8 +16,8 @@
 #include <crv/quadrature/construction/stack_seeder.hpp>
 #include <crv/quadrature/construction/subdivider.hpp>
 #include <crv/quadrature/integral.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rules.hpp>
-#include <crv/ranges.hpp>
 #include <array>
 #include <concepts>
 #include <type_traits>
@@ -81,7 +81,10 @@ public:
             std::move(integrand), domain_end, tolerance, std::array<scalar_t, 0>{}, depth_limit, std::move(rule));
     }
 
-    template <typename integrand_t, compatible_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
+    /// integrates over [0, domain_end], with a segment boundary at each critical point
+    ///
+    /// \throws partition_error_t<scalar_t> before evaluating the integrand if the domain or critical points are invalid
+    template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
         requires detail::quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>
     [[nodiscard]] auto operator()(integrand_t integrand, scalar_t domain_end, scalar_t tolerance,
         critical_points_t const& critical_points, int_t depth_limit = default_depth_limit, rule_t rule = {}) const

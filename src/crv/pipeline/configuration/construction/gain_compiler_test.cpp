@@ -316,6 +316,18 @@ TEST_F(gain_compiler_test_t, spline_failure_is_preserved)
     EXPECT_EQ(std::get<spline::spline_construction_error_t<x_t>>(result.error().detail), failure);
 }
 
+// only the sensitivity route integrates
+TEST_F(gain_compiler_test_t, quadrature_partition_failure_is_preserved)
+{
+    auto const failure = quadrature::partition_error_t<scalar_t>{
+        .reason = quadrature::partition_error_reason_t::critical_points_not_increasing, .index = 4, .coordinate = 2.5};
+    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
+    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Throw(failure));
+
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = failure}}}));
+}
+
 struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
 {};
 

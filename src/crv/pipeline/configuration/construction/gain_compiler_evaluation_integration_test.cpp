@@ -289,6 +289,51 @@ TEST_P(gain_compiler_seed_budget_test_t, partition_over_budget_preserves_publish
 INSTANTIATE_TEST_SUITE_P(
     interpretations, gain_compiler_seed_budget_test_t, Values(interpretation_t::gain, interpretation_t::sensitivity));
 
+// replaces partition building, because the production builder cannot emit an invalid scalar partition
+struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_test_t
+{
+    struct unchecked_point_builder_t
+    {
+        using result_t = critical_point_builder_t<scalar_t, x_t>::result_t;
+
+        std::vector<scalar_t> const* integration;
+
+        auto operator()(auto const&, scalar_t) const -> result_t { return {.integration = *integration, .spline = {}}; }
+    };
+
+    using unchecked_sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, unchecked_point_builder_t,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+
+    std::vector<scalar_t> integration;
+    unchecked_sut_t const unchecked_sut{
+        .shape_curve = sut.shape_curve,
+        .build_critical_points = {.integration = &integration},
+        .build_gain_target = sut.build_gain_target,
+        .build_sensitivity_target = sut.build_sensitivity_target,
+        .build_spline = sut.build_spline,
+    };
+};
+
+TEST_F(gain_compiler_invalid_partition_test_t, real_quadrature_failure_preserves_published_gain_and_recovers)
+{
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+    ASSERT_TRUE(unchecked_sut(gain, curves));
+    auto const published = gain;
+
+    integration = {4.0, 2.0};
+    auto const expected = error_t{.detail = quadrature::partition_error_t<scalar_t>{
+                                      .reason = quadrature::partition_error_reason_t::critical_points_not_increasing,
+                                      .index = 1,
+                                      .coordinate = 2.0,
+                                  }};
+    EXPECT_EQ(unchecked_sut(gain, curves), (unchecked_sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    integration = {};
+    EXPECT_TRUE(unchecked_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
+
 // the transfer derivative at zero is G(0), so a curve with a vertical tangent there is still usable
 TEST_F(gain_compiler_synthetic_curve_test_t, gain_does_not_request_derivative_at_origin)
 {

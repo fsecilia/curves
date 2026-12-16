@@ -114,6 +114,45 @@ TEST_P(session_view_seed_message_test_t, reports_reason)
 
 INSTANTIATE_TEST_SUITE_P(reasons, session_view_seed_message_test_t, ValuesIn(seed_message_cases));
 
+struct partition_message_case_t
+{
+    quadrature::partition_error_reason_t reason;
+    char const* message;
+};
+
+partition_message_case_t const partition_message_cases[] = {
+    {quadrature::partition_error_reason_t::domain_end_not_finite,
+        "Could not integrate the sensitivity curve: domain end 2.5 is invalid."},
+    {quadrature::partition_error_reason_t::domain_end_not_positive,
+        "Could not integrate the sensitivity curve: domain end 2.5 is invalid."},
+    {quadrature::partition_error_reason_t::critical_point_not_finite,
+        "Could not integrate the sensitivity curve: critical point at index 3 is not finite."},
+    {quadrature::partition_error_reason_t::critical_point_outside_domain,
+        "Could not integrate the sensitivity curve: critical point 2.5 at index 3 is outside the domain."},
+    {quadrature::partition_error_reason_t::critical_points_not_increasing,
+        "Could not integrate the sensitivity curve: critical point 2.5 at index 3 is out of order."},
+};
+
+struct session_view_partition_message_test_t : TestWithParam<partition_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using partition_error_t = quadrature::partition_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_partition_message_test_t, reports_reason_and_context)
+{
+    auto const error = compiler_error_t{
+        gain_error_t{.detail = partition_error_t{.reason = GetParam().reason, .index = 3, .coordinate = 2.5}}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_partition_message_test_t, ValuesIn(partition_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 

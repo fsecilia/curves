@@ -5,7 +5,13 @@
 
 #include "stack_seeder.hpp"
 #include <crv/test/test.hpp>
+#include <array>
+#include <cmath>
+#include <gmock/gmock.h>
 #include <initializer_list>
+#include <limits>
+#include <optional>
+#include <vector>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -121,6 +127,159 @@ TEST_F(quadrature_stack_seeder_test_many_critical_points_t, segments)
 }
 
 // --------------------------------------------------------------------------------------------------------------------
+// partition admission
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
+{
+    using error_t = partition_error_t<scalar_t>;
+
+    struct mock_integral_t
+    {
+        virtual ~mock_integral_t() = default;
+        MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+    };
+    StrictMock<mock_integral_t> mock_integral;
+
+    struct integral_t
+    {
+        using estimate_t = scalar_t;
+        mock_integral_t* mock;
+        auto estimate(scalar_t, scalar_t) const -> estimate_t;
+        auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+    };
+    integral_t integral{&mock_integral};
+
+    // returns the admission error, if any
+    auto seed(scalar_t end, auto const& critical_points) -> std::optional<error_t>
+    {
+        try
+        {
+            sut.seed(stack, integral, end, global_tolerance, critical_points);
+        }
+        catch (error_t const& error)
+        {
+            return error;
+        }
+        return std::nullopt;
+    }
+};
+
+struct invalid_partition_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    std::vector<scalar_t> critical_points;
+    partition_error_reason_t reason;
+    std::size_t index;
+};
+
+constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+constexpr auto min_value = std::numeric_limits<scalar_t>::denorm_min();
+
+invalid_partition_case_t const invalid_partition_cases[] = {
+    {"nan_end", nan_value, {}, partition_error_reason_t::domain_end_not_finite, 0},
+    {"positive_infinite_end", inf_value, {}, partition_error_reason_t::domain_end_not_finite, 0},
+    {"negative_infinite_end", -inf_value, {}, partition_error_reason_t::domain_end_not_finite, 0},
+    {"zero_end", 0.0, {}, partition_error_reason_t::domain_end_not_positive, 0},
+    {"negative_end", -min_value, {}, partition_error_reason_t::domain_end_not_positive, 0},
+    {"invalid_end_before_invalid_point", -1.0, {nan_value}, partition_error_reason_t::domain_end_not_positive, 0},
+    {"nan_point", 8.0, {nan_value}, partition_error_reason_t::critical_point_not_finite, 0},
+    {"positive_infinite_point", 8.0, {inf_value}, partition_error_reason_t::critical_point_not_finite, 0},
+    {"negative_infinite_point", 8.0, {-inf_value}, partition_error_reason_t::critical_point_not_finite, 0},
+    {"negative_point", 8.0, {-min_value}, partition_error_reason_t::critical_point_outside_domain, 0},
+    {"point_at_origin", 8.0, {0.0}, partition_error_reason_t::critical_point_outside_domain, 0},
+    {"point_at_end", 8.0, {8.0}, partition_error_reason_t::critical_point_outside_domain, 0},
+    {"point_beyond_end", 8.0, {9.0}, partition_error_reason_t::critical_point_outside_domain, 0},
+    {"duplicate", 8.0, {2.0, 2.0}, partition_error_reason_t::critical_points_not_increasing, 1},
+    {"reversed", 8.0, {4.0, 2.0}, partition_error_reason_t::critical_points_not_increasing, 1},
+    {"nan_before_valid", 8.0, {nan_value, 4.0}, partition_error_reason_t::critical_point_not_finite, 0},
+    {"nan_after_valid", 8.0, {2.0, 4.0, nan_value}, partition_error_reason_t::critical_point_not_finite, 2},
+    {"outside_after_valid", 8.0, {2.0, 4.0, 8.0}, partition_error_reason_t::critical_point_outside_domain, 2},
+};
+
+struct quadrature_stack_seeder_invalid_partition_test_t : quadrature_stack_seeder_admission_test_t,
+                                                          WithParamInterface<invalid_partition_case_t>
+{};
+
+// the strict integral also proves that no rule runs
+TEST_P(quadrature_stack_seeder_invalid_partition_test_t, reports_reason_before_integrating)
+{
+    auto const error = seed(GetParam().domain_end, GetParam().critical_points);
+
+    ASSERT_TRUE(error);
+    EXPECT_EQ(error->reason, GetParam().reason);
+}
+
+TEST_P(quadrature_stack_seeder_invalid_partition_test_t, reports_index)
+{
+    auto const error = seed(GetParam().domain_end, GetParam().critical_points);
+
+    ASSERT_TRUE(error);
+    EXPECT_EQ(error->index, GetParam().index);
+}
+
+TEST_P(quadrature_stack_seeder_invalid_partition_test_t, leaves_stack_empty)
+{
+    ASSERT_TRUE(seed(GetParam().domain_end, GetParam().critical_points));
+    EXPECT_TRUE(stack.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(partitions, quadrature_stack_seeder_invalid_partition_test_t,
+    ValuesIn(invalid_partition_cases), test_name_generator_t<invalid_partition_case_t>{});
+
+TEST_F(quadrature_stack_seeder_admission_test_t, reports_rejected_domain_end)
+{
+    EXPECT_EQ(seed(-3.5, std::vector<scalar_t>{}),
+        (error_t{.reason = partition_error_reason_t::domain_end_not_positive, .index = 0, .coordinate = -3.5}));
+}
+
+TEST_F(quadrature_stack_seeder_admission_test_t, reports_rejected_coordinate)
+{
+    EXPECT_EQ(seed(8.0, std::vector<scalar_t>{2.0, 9.5}),
+        (error_t{.reason = partition_error_reason_t::critical_point_outside_domain, .index = 1, .coordinate = 9.5}));
+}
+
+// 2^53 and 2^53 + 1 are distinct integers but the same 53-bit scalar
+TEST_F(quadrature_stack_seeder_admission_test_t, rejects_points_that_coalesce_during_conversion)
+{
+    constexpr auto first = int64_t{1} << 53;
+    EXPECT_EQ(seed(std::ldexp(1.0, 60), std::array{first, first + 1}),
+        (error_t{.reason = partition_error_reason_t::critical_points_not_increasing,
+            .index = 1,
+            .coordinate = static_cast<scalar_t>(first)}));
+}
+
+TEST_F(quadrature_stack_seeder_admission_test_t, integrates_admitted_partition_from_right_to_left)
+{
+    auto const sequence = InSequence{};
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(1.0));
+
+    EXPECT_FALSE(seed(8.0, std::array{2.0, 4.0}));
+}
+
+TEST_F(quadrature_stack_seeder_admission_test_t, admits_smallest_positive_domain)
+{
+    EXPECT_CALL(mock_integral, integrate(0.0, min_value)).WillOnce(Return(0.0));
+    EXPECT_FALSE(seed(min_value, std::array<scalar_t, 0>{}));
+}
+
+TEST_F(quadrature_stack_seeder_admission_test_t, admits_adjacent_representable_points_exactly)
+{
+    auto const left = 3.0;
+    auto const right = std::nextafter(left, 4.0);
+    auto const sequence = InSequence{};
+    EXPECT_CALL(mock_integral, integrate(right, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(left, right)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(0.0, left)).WillOnce(Return(1.0));
+
+    EXPECT_FALSE(seed(8.0, std::array{left, right}));
+}
+
+// --------------------------------------------------------------------------------------------------------------------
 // death tests
 // --------------------------------------------------------------------------------------------------------------------
 
@@ -135,39 +294,6 @@ TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_non_empty_stack)
 
     EXPECT_DEBUG_DEATH(
         sut.seed(stack, integral, domain_end, global_tolerance, std::initializer_list{0.0}), "empty before seeding");
-}
-
-TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_zero_critical_point)
-{
-    EXPECT_DEBUG_DEATH(
-        sut.seed(stack, integral, domain_end, global_tolerance, std::initializer_list{0.0}), "in \\(0, domain_end\\)");
-}
-
-TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_negative_critical_point)
-{
-    EXPECT_DEBUG_DEATH(
-        sut.seed(stack, integral, domain_end, global_tolerance, std::initializer_list{-1.0}), "in \\(0, domain_end\\)");
-}
-
-TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_max_critical_point)
-{
-    EXPECT_DEBUG_DEATH(sut.seed(stack, integral, domain_end, global_tolerance, std::initializer_list{domain_end}),
-        "in \\(0, domain_end\\)");
-}
-
-TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_unsorted_critical_points)
-{
-    // passing these in reverse order, descending, should trip the assert
-    EXPECT_DEBUG_DEATH(sut.seed(stack, integral, domain_end, global_tolerance,
-                           std::initializer_list{domain_end / 2.0, domain_end / 3.0}),
-        "increasing and unique");
-}
-
-TEST_F(quadrature_stack_seeder_death_tests_t, asserts_on_duplicate_critical_points)
-{
-    EXPECT_DEBUG_DEATH(sut.seed(stack, integral, domain_end, global_tolerance,
-                           std::initializer_list{domain_end / 3.0, domain_end / 3.0}),
-        "increasing and unique");
 }
 
 #endif

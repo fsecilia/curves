@@ -9,9 +9,12 @@
 #include <crv/lib.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/integral.hpp>
-#include <crv/ranges.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <cassert>
+#include <cmath>
 #include <concepts>
+#include <cstddef>
+#include <ranges>
 
 namespace crv::quadrature::construction {
 
@@ -25,23 +28,23 @@ public:
     ///
     /// 0 and domain_end are implied. With no critical points, one segment covers the full domain.
     ///
+    /// The whole partition is checked before the integral is evaluated or the stack is changed. It must already be
+    /// normalized: after conversion to scalar_t, critical points must be finite, strictly increasing, and inside
+    /// (0, domain_end). Any positive width is valid, including segments between adjacent representable scalars.
+    ///
     /// \pre stack.empty()
-    /// \pre critical_points are sorted increasing and unique
-    /// \pre critical_points in (0, domain_end)
+    /// \throws partition_error_t<scalar_t> if the partition is invalid
     auto seed(auto& stack, quadrature::is_integral<scalar_t> auto const& integral, scalar_t domain_end,
-        scalar_t global_tolerance, compatible_range<scalar_t> auto const& critical_points) const -> void
+        scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
         assert(stack.empty() && "stack_seeder_t: stack must be empty before seeding");
+        admit_partition(domain_end, critical_points);
 
         // push in reverse order so leftmost segment pops first
         auto right = domain_end;
         for (auto const critical_point : critical_points | std::views::reverse)
         {
             auto const left = static_cast<scalar_t>(critical_point);
-            assert((scalar_t{0} < left && left < domain_end)
-                && "stack_seeder_t: critical points must be in (0, domain_end)");
-            assert(left < right && "stack_seeder_t: critical points must be sorted increasing and unique");
-
             stack.push_back(segment_t<scalar_t>{
                 .left = left,
                 .right = right,
@@ -60,6 +63,33 @@ public:
             .tolerance = global_tolerance * (right / domain_end),
             .depth = 0,
         });
+    }
+
+private:
+    static auto admit_partition(scalar_t domain_end, critical_point_range<scalar_t> auto const& critical_points) -> void
+    {
+        using enum partition_error_reason_t;
+
+        if (!std::isfinite(domain_end)) reject(domain_end_not_finite, 0, domain_end);
+        if (domain_end <= scalar_t{0}) reject(domain_end_not_positive, 0, domain_end);
+
+        auto index = std::size_t{};
+        auto previous = scalar_t{0};
+        for (auto const& critical_point : critical_points)
+        {
+            auto const current = static_cast<scalar_t>(critical_point);
+            if (!std::isfinite(current)) reject(critical_point_not_finite, index, current);
+            if (current <= scalar_t{0} || domain_end <= current) reject(critical_point_outside_domain, index, current);
+            if (current <= previous) reject(critical_points_not_increasing, index, current);
+
+            previous = current;
+            ++index;
+        }
+    }
+
+    [[noreturn]] static auto reject(partition_error_reason_t reason, std::size_t index, scalar_t coordinate) -> void
+    {
+        throw partition_error_t<scalar_t>{.reason = reason, .index = index, .coordinate = coordinate};
     }
 };
 

@@ -371,6 +371,38 @@ struct quadrature_exception_integration_test_t : Test
     }
 };
 
+TEST_F(quadrature_exception_integration_test_t, rejects_invalid_partition_without_evaluating_and_reuses_factory)
+{
+    using error_t = partition_error_t<scalar_t>;
+    auto const invalid_points = std::array{scalar_t{2}, scalar_t{4}, domain_end};
+    EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, domain_end, tolerance, invalid_points)); },
+        Throws<error_t>(Eq(error_t{
+            .reason = partition_error_reason_t::critical_point_outside_domain, .index = 2, .coordinate = domain_end})));
+    EXPECT_EQ(state.calls, 0);
+
+    expect_valid(build(5.0).antiderivative, 5.0);
+}
+
+TEST_F(quadrature_exception_integration_test_t, rejects_invalid_domain_end_without_critical_points)
+{
+    using error_t = partition_error_t<scalar_t>;
+    EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, scalar_t{0}, tolerance)); },
+        Throws<error_t>(Field(&error_t::reason, partition_error_reason_t::domain_end_not_positive)));
+    EXPECT_EQ(state.calls, 0);
+}
+
+// A segment between adjacent scalars has no interior midpoint. The current algorithm still accepts it for a smooth
+// integrand: one child has zero width and the other repeats the parent.
+TEST_F(quadrature_exception_integration_test_t, accepts_segment_between_adjacent_scalars)
+{
+    auto const left = scalar_t{3};
+    auto const right = std::nextafter(left, domain_end);
+    auto const result = factory(integrand_t{&state, 5.0}, domain_end, tolerance, std::array{left, right});
+
+    EXPECT_FALSE(result.receipt.refinement_limited);
+    expect_valid(result.antiderivative, 5.0);
+}
+
 struct construction_failure_case_t
 {
     int_t call;

@@ -12,6 +12,7 @@
 #include <crv/model/curves/traits.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/tuple.hpp>
 #include <algorithm>
@@ -143,7 +144,7 @@ template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> 
 {
     using detail_t = std::variant<shaping_error_t, sensitivity_refinement_error_t<scalar_t>,
         spline::spline_construction_error_t<x_t>, critical_point_error_t,
-        shaping::curve_evaluation_exception_t<scalar_t>>;
+        shaping::curve_evaluation_exception_t<scalar_t>, quadrature::partition_error_t<scalar_t>>;
 
     detail_t detail;
 
@@ -194,6 +195,10 @@ struct gain_compiler_t
             return std::unexpected{error_t{.detail = error}};
         }
         catch (shaping::curve_evaluation_exception_t<scalar_t> const& error)
+        {
+            return std::unexpected{error_t{.detail = error}};
+        }
+        catch (quadrature::partition_error_t<scalar_t> const& error)
         {
             return std::unexpected{error_t{.detail = error}};
         }

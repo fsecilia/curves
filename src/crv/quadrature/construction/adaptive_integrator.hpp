@@ -9,7 +9,7 @@
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
 #include <crv/quadrature/antiderivative.hpp>
 #include <crv/quadrature/construction/segment.hpp>
-#include <crv/ranges.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>
@@ -51,9 +51,11 @@ public:
     }
 
     /// constructs an antiderivative and adaptive integration receipt
+    ///
+    /// The stack seeder rejects an invalid partition by throwing. The integrator remains usable afterward.
     template <typename integral_t>
     constexpr auto operator()(integral_t integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
-        compatible_range<scalar_t> auto const& critical_points) const -> result_t<integral_t>
+        critical_point_range<scalar_t> auto const& critical_points) const -> result_t<integral_t>
     {
         assert(std::isfinite(tolerance) && tolerance > scalar_t{0}
             && "adaptive_integrator_t: tolerance must be finite and positive");

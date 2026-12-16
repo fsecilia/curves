@@ -9,6 +9,7 @@
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/validator.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
@@ -29,6 +30,7 @@ using shaping_error_t = std::variant_alternative_t<0, gain_error_t::detail_t>;
 using sensitivity_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
 using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
 using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
+using partition_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -101,6 +103,30 @@ static auto evaluation_error_message(evaluation_error_t const& error) -> QString
     std::terminate();
 }
 
+static auto partition_error_message(partition_error_t const& error) -> QString
+{
+    using enum quadrature::partition_error_reason_t;
+    switch (error.reason)
+    {
+        case domain_end_not_finite:
+        case domain_end_not_positive:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: domain end {} is invalid.", error.coordinate));
+        case critical_point_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not integrate the sensitivity curve: critical point at index {} is not finite.", error.index));
+        case critical_point_outside_domain:
+            return QString::fromStdString(CRV_TR(
+                "Could not integrate the sensitivity curve: critical point {} at index {} is outside the domain.",
+                error.coordinate, error.index));
+        case critical_points_not_increasing:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: critical point {} at index {} is out of order.",
+                    error.coordinate, error.index));
+    }
+    std::terminate();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -156,6 +182,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 std::terminate();
             },
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
+            [](partition_error_t const& detail) { return partition_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)
