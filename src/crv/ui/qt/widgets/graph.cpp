@@ -4,14 +4,63 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "graph.hpp"
-#include <crv/overloaded.hpp>
-#include <crv/variant.hpp>
+#include <crv/i18n.hpp>
 #include <QQuickWindow>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace crv {
+
+namespace {
+
+// translates the evaluator's own diagnostic without inferring its numerical cause
+auto evaluation_error_message(shaping::curve_evaluation_error_t reason) -> std::string
+{
+    using enum shaping::curve_evaluation_error_t;
+    switch (reason)
+    {
+        case negative_finite_result: return CRV_TR_C("GraphWidget", "Negative result.");
+        case negative_infinity: return CRV_TR_C("GraphWidget", "Negative infinity.");
+        case nan: return CRV_TR_C("GraphWidget", "Not a number.");
+        case unexpected_positive_infinity: return CRV_TR_C("GraphWidget", "Unexpected positive infinity.");
+        case positive_infinite_primal: return CRV_TR_C("GraphWidget", "Positive infinite primal value.");
+        case nonfinite_derivative: return CRV_TR_C("GraphWidget", "Nonfinite derivative.");
+        case nonfinite_input_tangent: return CRV_TR_C("GraphWidget", "Nonfinite input tangent.");
+    }
+    throw std::logic_error{"unknown curve evaluation error"};
+}
+
+// describes a rejected sample without attributing it to an evaluator exception
+auto sample_error_message(ui::graph_sample_error_t reason) -> std::string
+{
+    using enum ui::graph_sample_error_t;
+    switch (reason)
+    {
+        case invalid_range: return CRV_TR_C("GraphWidget", "Graph sampling range is not representable.");
+        case nonfinite_primal: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite value.");
+        case nonfinite_tangent: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite derivative.");
+    }
+    throw std::logic_error{"unknown graph sample error"};
+}
+
+// describes why a graph update could not publish any samples
+template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t<scalar_t> const& failure) -> QString
+{
+    auto message = std::string{};
+    if (auto const* reason = std::get_if<shaping::curve_evaluation_error_t>(&failure.reason))
+    {
+        message = CRV_TR_C("GraphWidget", "Curve evaluation failed: {}", evaluation_error_message(*reason));
+    }
+    else message = sample_error_message(std::get<ui::graph_sample_error_t>(failure.reason));
+
+    if (failure.coordinate) { message = CRV_TR_C("GraphWidget", "{}\nSample input: {}", message, *failure.coordinate); }
+    return QString::fromStdString(message);
+}
+
+} // namespace
 
 GraphWidget::GraphWidget(QQuickItem* parent) : QQuickPaintedItem(parent)
 {
@@ -98,6 +147,11 @@ auto GraphWidget::itemChange(ItemChange change, ItemChangeData const& data) -> v
 
         case ItemSceneChange:
             if (data.window) on_curve_changed();
+            else
+            {
+                sampler_.clear();
+                update();
+            }
             break;
 
         default: break;
@@ -114,11 +168,22 @@ auto GraphWidget::paint(QPainter* painter) -> void
     if (dpi_ == 0)
     {
         painter->setPen(QColor(255, 255, 255, 150));
-        painter->drawText(rect, Qt::AlignCenter, "Enter mouse DPI to continue.");
+        painter->drawText(
+            rect, Qt::AlignCenter, QString::fromStdString(CRV_TR_C("GraphWidget", "Enter mouse DPI to continue.")));
+        return;
+    }
+
+    auto const& result = sampler_.result();
+    if (result && !*result)
+    {
+        painter->setPen(QColor("#ffb4a9"));
+        auto const flags = static_cast<int>(Qt::AlignCenter) | static_cast<int>(Qt::TextWordWrap);
+        painter->drawText(rect.adjusted(8, 8, -8, -8), flags, graph_error_message(result->error()));
         return;
     }
 
     grid_renderer_.draw(painter, rect, domain_);
+    if (!result) return;
 
     painter->save();
 
@@ -129,7 +194,7 @@ auto GraphWidget::paint(QPainter* painter) -> void
     painter->scale(scale_x, -scale_y);
     painter->translate(-domain_.x(), -domain_.y());
 
-    drawCurves(painter);
+    drawCurves(painter, *result->value());
 
     painter->restore();
 }
@@ -138,48 +203,44 @@ auto GraphWidget::sample_count() const -> int_t
 {
     auto const* win = window();
     assert(win);
-    return static_cast<int_t>(std::lround(width() * win->effectiveDevicePixelRatio()));
+    auto const count = std::round(width() * win->effectiveDevicePixelRatio());
+    auto const limit = std::ldexp(scalar_t{1}, std::numeric_limits<int_t>::digits);
+    // A negative count is rejected by the sampler, not treated as a missing sampling context.
+    if (!std::isfinite(count) || count < 0 || count >= limit) return -1;
+    return static_cast<int_t>(count);
 }
 
-auto GraphWidget::drawCurves(QPainter* painter) -> void
+auto GraphWidget::drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void
 {
     auto derivative_pen = QPen{Qt::magenta, 0.0};
     derivative_pen.setWidthF(1.6);
     derivative_pen.setCosmetic(true);
     painter->setPen(derivative_pen);
-    painter->drawPolyline(derivative_points_);
+    painter->drawPolyline(plot.derivative_points);
 
     auto function_pen = QPen{Qt::cyan, 0.0};
     function_pen.setWidthF(2.1);
     function_pen.setCosmetic(true);
     painter->setPen(function_pen);
-    painter->drawPolyline(function_points_);
+    painter->drawPolyline(plot.function_points);
 }
 
 auto GraphWidget::updateCurves() -> void
 {
-    function_points_.clear();
-    derivative_points_.clear();
-
-    if (!window() || !curve_) return;
-
-    auto const step = domain_.width() / static_cast<float_t>(sample_count());
-
-    auto const first = std::max<int_t>(static_cast<int_t>(std::floor(domain_.left() / step - 0.5)), 0);
-    auto const last = static_cast<int_t>(std::ceil(domain_.right() / step - 0.5));
-
-    for (int_t sample = first; sample < last; ++sample)
+    if (!window() || !curve_ || dpi_ == 0)
     {
-        auto const x = step * (static_cast<float_t>(sample) + 0.5);
-        auto const y = (*curve_)(jet_t{x, 1.0});
-
-        function_points_ << QPointF(x, primal(y));
-
-        auto const derivative = tangent(y);
-        using std::isfinite;
-        // if (isfinite(tangent(y))) derivative_points_ << QPointF(x, std::clamp(tangent(y), y_lo, y_hi));
-        if (isfinite(derivative)) derivative_points_ << QPointF(x, derivative);
+        sampler_.clear();
+        return;
     }
+
+    auto const count = sample_count();
+    if (count == 0)
+    {
+        sampler_.clear();
+        return;
+    }
+
+    sampler_.update(*curve_, domain_.left(), domain_.width(), count);
 }
 
 auto GraphWidget::on_curve_changed() -> void

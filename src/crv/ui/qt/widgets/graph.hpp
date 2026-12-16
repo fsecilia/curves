@@ -6,15 +6,16 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/math/jet/jet.hpp>
-#include <crv/model/composed_curve.hpp>
+#include <crv/ui/graph_sampler.hpp>
 #include <crv/ui/qt/packed_curve.hpp>
 #include <crv/ui/qt/widgets/graph/grid_renderer.hpp>
 #include <QPainter>
+#include <QPolygonF>
 #include <QQuickItem>
 #include <QQuickPaintedItem>
 #include <QtQml/qqmlregistration.h>
 #include <QtQmlIntegration>
+#include <optional>
 
 namespace crv {
 
@@ -29,7 +30,6 @@ class GraphWidget : public QQuickPaintedItem
     Q_PROPERTY(QVariant curve READ curve WRITE setCurve NOTIFY curveChanged)
 
 public:
-    using jet_t = jet_t<float_t>;
     using composed_curve_t = qt::composed_curve_t;
 
     explicit GraphWidget(QQuickItem* parent = nullptr);
@@ -44,7 +44,7 @@ public:
     int dpi() const { return dpi_; }
     void setDpi(int dpi);
 
-    auto curve() const -> QVariant { return qt::pack_curve(*curve_); }
+    auto curve() const -> QVariant { return curve_ ? qt::pack_curve(*curve_) : QVariant{}; }
     void setCurve(QVariant const& curve);
 
     Q_INVOKABLE void pan(QPointF const& delta);
@@ -56,8 +56,11 @@ signals:
     void curveChanged();
 
 private:
+    using scalar_t = float_t;
+    using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
+
     auto sample_count() const -> int_t;
-    auto drawCurves(QPainter* painter) -> void;
+    auto drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void;
     auto updateCurves() -> void;
     auto on_curve_changed() -> void;
 
@@ -66,11 +69,10 @@ private:
     QRectF domain_{0.0, 0.0, 15.0, 15.0};
     int dpi_ = 0;
 
-    static constexpr auto min_domain_width = float_t{1e-2};
-    static constexpr auto min_domain_height = float_t{1e-2};
+    static constexpr auto min_domain_width = scalar_t{1e-2};
+    static constexpr auto min_domain_height = scalar_t{1e-2};
 
-    mutable QPolygonF function_points_;
-    mutable QPolygonF derivative_points_;
+    sampler_t sampler_;
 };
 
 } // namespace crv

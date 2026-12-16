@@ -29,6 +29,12 @@ enum class curve_evaluation_error_t : uint8_t
     nonfinite_input_tangent,
 };
 
+/// reports a hard authored evaluation failure to hosted consumers
+struct curve_evaluation_exception_t final
+{
+    curve_evaluation_error_t reason;
+};
+
 /// provides trusted and checked curve evaluation
 template <typename t_evaluator_t>
     requires std::floating_point<typename t_evaluator_t::scalar_t>

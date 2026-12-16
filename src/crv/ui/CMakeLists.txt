@@ -10,6 +10,7 @@ add_library(ui
     command/stack.hpp
     command/stack.cpp
     command/timeline.hpp
+    graph_sampler.hpp
     hierarchical_inspector.hpp
 )
 target_link_libraries(ui PUBLIC lib)
@@ -21,6 +22,8 @@ if (BUILD_TESTING)
         command/mutate_param_test.cpp
         command/stack_test.cpp
         command/timeline_test.cpp
+        graph_sampler_test.cpp
+        graph_sampler_integration_test.cpp
         hierarchical_inspector_test.cpp
     )
     target_link_libraries(ui_regression_tests PRIVATE ui lib testing)

@@ -30,7 +30,7 @@ template <typename variant_t> struct composed_curve_t
 {
     variant_t variant;
 
-    template <typename scalar_t> constexpr auto operator()(scalar_t input) const noexcept -> scalar_t
+    template <typename scalar_t> constexpr auto operator()(scalar_t input) const -> scalar_t
     {
         return std::visit([&](auto const& curve) { return curve(input); }, variant);
     }
