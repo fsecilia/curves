@@ -10,6 +10,7 @@
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/spline/construction/curve_target_error.hpp>
 #include <cassert>
 
 namespace crv::spline {
@@ -31,8 +32,12 @@ template <std::floating_point scalar_t> struct residual_t
 /// geometry before either evaluation. The target receives the hosted scalar representation of the fixed node,
 /// which may round at large coordinates.
 ///
+/// The target may be any type, so its gain is admitted before it reaches the metric. A NaN gain could otherwise
+/// disappear, because it compares false against the running maxima. Exceptions from the target propagate unchanged.
+///
 /// \pre node_generator_t yields standard nodes in (0, 1)
 /// \pre error_metric_t assigns only nonnegative values
+/// \throws curve_target_exception_t<scalar_t> if the target returns a gain that is not finite
 template <std::floating_point scalar_t, typename node_generator_t, typename error_metric_t, typename weight_function_t>
 struct residual_estimator_t
 {
@@ -54,7 +59,9 @@ struct residual_estimator_t
         auto const sample = [&](x_t domain_node) {
             // measure target/approximant gain error
             auto const approximation = approximant(domain_node);
-            auto const target_gain = target.gain(from_fixed<scalar_t>(domain_node));
+            auto const coordinate = from_fixed<scalar_t>(domain_node);
+            auto const target_gain
+                = require_finite_result(target.gain(coordinate), curve_target_operation_t::gain, coordinate);
             auto const metric_error = measure_error(target_gain, approximation);
 
             assert(metric_error >= scalar_t{0} && "metrics must assign nonnegative values");

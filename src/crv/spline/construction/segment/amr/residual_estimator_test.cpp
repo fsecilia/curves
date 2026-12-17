@@ -4,9 +4,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "residual_estimator.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <gmock/gmock.h>
+#include <limits>
 #include <vector>
 
 namespace crv::spline {
@@ -251,6 +253,102 @@ TEST_F(spline_residual_estimator_test_t, right_endpoint_propagates_target_except
     EXPECT_THAT([&] { sut(mock_target, approximant(), left, midpoint, right); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
+
+//
+// target gain admission
+//
+
+TEST_F(spline_residual_estimator_test_t, accepts_finite_negative_gain)
+{
+    expect_sample(left, -1.0, -1.25);
+    expect_sample(midpoint, -4.0, -4.5);
+    expect_sample(right, -2.0, -2.0);
+
+    auto const expected = residual_t<scalar_t>{
+        .metric_error = 0.5, .weighted_error = 0.5 * from_fixed<scalar_t>(midpoint) * weight, .scale = 4.0};
+    EXPECT_EQ(sut(mock_target, approximant(), left, midpoint, right), expected);
+}
+
+struct nonfinite_gain_case_t
+{
+    char const* name;
+    scalar_t value;
+};
+
+// The mock target breaks the finite-gain promise that the project's own targets make. The strict mocks prove that the
+// rejected gain never reaches the metric and that sampling stops there.
+struct spline_residual_estimator_admission_test_t : spline_residual_estimator_test_t,
+                                                    WithParamInterface<nonfinite_gain_case_t>
+{
+    struct mock_metric_t
+    {
+        virtual ~mock_metric_t() = default;
+        MOCK_METHOD(scalar_t, call, (scalar_t, scalar_t), (const));
+    };
+    StrictMock<mock_metric_t> mock_metric;
+
+    struct metric_t
+    {
+        mock_metric_t* mock;
+        auto operator()(scalar_t target, scalar_t approximation) const -> scalar_t
+        {
+            return mock->call(target, approximation);
+        }
+    };
+
+    using admission_sut_t = residual_estimator_t<scalar_t, node_generator_t, metric_t, linear_weight_function_t>;
+    admission_sut_t const admission_sut{
+        .generate_nodes = {}, .measure_error = {.mock = &mock_metric}, .apply_weight = {}};
+
+    auto expect_measured_sample(x_t node) -> void
+    {
+        expect_sample(node, 1.0, 1.0);
+        EXPECT_CALL(mock_metric, call(1.0, 1.0)).WillOnce(Return(0.0));
+    }
+
+    auto expect_rejected_sample(x_t node) -> void { expect_sample(node, GetParam().value, 1.0); }
+
+    auto expect_rejection(x_t node) const -> void
+    {
+        using error_t = curve_target_error_t<scalar_t>;
+        EXPECT_THAT([&] { admission_sut(mock_target, approximant(), left, midpoint, right); },
+            throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
+                .operation = curve_target_operation_t::gain,
+                .coordinate = from_fixed<scalar_t>(node)}));
+    }
+};
+
+TEST_P(spline_residual_estimator_admission_test_t, rejects_left_endpoint)
+{
+    InSequence sequence;
+    expect_rejected_sample(left);
+    expect_rejection(left);
+}
+
+TEST_P(spline_residual_estimator_admission_test_t, rejects_interior_node)
+{
+    InSequence sequence;
+    expect_measured_sample(left);
+    expect_rejected_sample(midpoint);
+    expect_rejection(midpoint);
+}
+
+TEST_P(spline_residual_estimator_admission_test_t, rejects_right_endpoint)
+{
+    InSequence sequence;
+    expect_measured_sample(left);
+    expect_measured_sample(midpoint);
+    expect_rejected_sample(right);
+    expect_rejection(right);
+}
+
+nonfinite_gain_case_t const nonfinite_gain_cases[] = {
+    {"nan", std::numeric_limits<scalar_t>::quiet_NaN()},
+    {"positive_infinity", std::numeric_limits<scalar_t>::infinity()},
+    {"negative_infinity", -std::numeric_limits<scalar_t>::infinity()},
+};
+INSTANTIATE_TEST_SUITE_P(values, spline_residual_estimator_admission_test_t, ValuesIn(nonfinite_gain_cases),
+    test_name_generator_t<nonfinite_gain_case_t>{});
 
 //
 // death tests
