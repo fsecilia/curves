@@ -6,11 +6,11 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/quadrature/adaptive_argument_error.hpp>
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
 #include <crv/quadrature/antiderivative.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/partition.hpp>
-#include <cassert>
 #include <cmath>
 #include <concepts>
 #include <type_traits>
@@ -52,14 +52,16 @@ public:
 
     /// constructs an antiderivative and adaptive integration receipt
     ///
-    /// The stack seeder rejects an invalid partition by throwing. The integrator remains usable afterward.
+    /// The tolerance must be finite and positive, and the depth limit nonnegative. At a depth limit of zero, each seed
+    /// is still assessed once but never split. Both are checked before any dependency is used. The stack seeder then
+    /// rejects an invalid partition by throwing. The integrator remains usable after any failure.
+    ///
+    /// \throws adaptive_argument_exception_t<scalar_t> if the tolerance or depth limit is invalid
     template <typename integral_t>
     constexpr auto operator()(integral_t integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
         critical_point_range<scalar_t> auto const& critical_points) const -> result_t<integral_t>
     {
-        assert(std::isfinite(tolerance) && tolerance > scalar_t{0}
-            && "adaptive_integrator_t: tolerance must be finite and positive");
-        assert(depth_limit >= int_t{0} && "adaptive_integrator_t: depth limit must be nonnegative");
+        admit_arguments(tolerance, depth_limit);
 
         auto cache_builder = cache_builder_factory_();
 
@@ -88,6 +90,19 @@ public:
 private:
     using segment_t = construction::segment_t<scalar_t>;
     using stack_t = std::vector<segment_t>;
+
+    static constexpr auto admit_arguments(scalar_t tolerance, int_t depth_limit) -> void
+    {
+        using enum adaptive_argument_error_reason_t;
+        auto const reject = [=](adaptive_argument_error_reason_t reason) {
+            throw adaptive_argument_exception_t<scalar_t>{adaptive_argument_error_t<scalar_t>{
+                .reason = reason, .tolerance = tolerance, .depth_limit = depth_limit}};
+        };
+
+        if (!std::isfinite(tolerance)) reject(tolerance_not_finite);
+        if (tolerance <= scalar_t{0}) reject(tolerance_not_positive);
+        if (depth_limit < int_t{0}) reject(depth_limit_negative);
+    }
 
     [[no_unique_address]] cache_builder_factory_t cache_builder_factory_;
     [[no_unique_address]] subdivider_t subdivider_;

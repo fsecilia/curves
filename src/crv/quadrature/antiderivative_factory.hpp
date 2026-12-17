@@ -83,6 +83,8 @@ public:
 
     /// integrates over [0, domain_end], with a segment boundary at each critical point
     ///
+    /// \throws adaptive_argument_exception_t<scalar_t> before evaluating the integrand if the tolerance is not finite
+    /// and positive, or the depth limit is negative
     /// \throws partition_exception_t<scalar_t> before evaluating the integrand if the domain or critical points are
     /// invalid
     /// \throws rule_exception_t<scalar_t> if the default rule cannot produce a valid result over some interval

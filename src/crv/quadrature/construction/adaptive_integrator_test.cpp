@@ -9,6 +9,7 @@
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -192,6 +193,96 @@ TEST_F(quadrature_adaptive_integrator_test_t, rejected_partition_stops_before_su
         [&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points_t{1, 512})); },
         throws_diagnostic<error_t>(error));
 }
+
+// --------------------------------------------------------------------------------------------------------------------
+// argument admission
+// --------------------------------------------------------------------------------------------------------------------
+
+struct invalid_argument_case_t
+{
+    char const* name;
+    float_t tolerance;
+    int_t depth_limit;
+    adaptive_argument_error_reason_t reason;
+};
+
+struct quadrature_adaptive_integrator_invalid_argument_test_t : quadrature_adaptive_integrator_test_t,
+                                                                WithParamInterface<invalid_argument_case_t>
+{};
+
+// the strict mocks also prove that nothing is seeded, refined, or published
+TEST_P(quadrature_adaptive_integrator_invalid_argument_test_t, reports_reason_before_using_dependencies)
+{
+    using error_t = adaptive_argument_error_t<scalar_t>;
+    auto const& param = GetParam();
+
+    EXPECT_THAT(
+        [&] { static_cast<void>(sut(integral, domain_end, param.tolerance, param.depth_limit, critical_points_t{})); },
+        throws_diagnostic<error_t>(AllOf(Field(&error_t::reason, param.reason),
+            Field(&error_t::tolerance, NanSensitiveDoubleEq(param.tolerance)),
+            Field(&error_t::depth_limit, param.depth_limit))));
+}
+
+TEST_P(quadrature_adaptive_integrator_invalid_argument_test_t, next_valid_integration_succeeds)
+{
+    auto const critical_points = critical_points_t{0.25, 0.33, 1.0};
+    auto const& param = GetParam();
+    ASSERT_ANY_THROW(static_cast<void>(sut(integral, domain_end, param.tolerance, param.depth_limit, critical_points)));
+
+    expect_integration(critical_points);
+    EXPECT_EQ(
+        sut(integral, domain_end, tolerance, depth_limit, critical_points).receipt.requested_tolerance, tolerance);
+}
+
+using limits_t = std::numeric_limits<float_t>;
+invalid_argument_case_t const invalid_argument_cases[] = {
+    {"nan_tolerance", limits_t::quiet_NaN(), 64, adaptive_argument_error_reason_t::tolerance_not_finite},
+    {"positive_infinite_tolerance", limits_t::infinity(), 64, adaptive_argument_error_reason_t::tolerance_not_finite},
+    {"negative_infinite_tolerance", -limits_t::infinity(), 64, adaptive_argument_error_reason_t::tolerance_not_finite},
+    {"zero_tolerance", 0.0, 64, adaptive_argument_error_reason_t::tolerance_not_positive},
+    {"negative_zero_tolerance", -0.0, 64, adaptive_argument_error_reason_t::tolerance_not_positive},
+    {"negative_tolerance", -limits_t::denorm_min(), 64, adaptive_argument_error_reason_t::tolerance_not_positive},
+    {"negative_depth_limit", 1e-12, -1, adaptive_argument_error_reason_t::depth_limit_negative},
+    {"tolerance_before_depth_limit", 0.0, -1, adaptive_argument_error_reason_t::tolerance_not_positive},
+};
+INSTANTIATE_TEST_SUITE_P(arguments, quadrature_adaptive_integrator_invalid_argument_test_t,
+    ValuesIn(invalid_argument_cases), test_name_generator_t<invalid_argument_case_t>{});
+
+struct valid_argument_case_t
+{
+    char const* name;
+    float_t tolerance;
+    int_t depth_limit;
+};
+
+struct quadrature_adaptive_integrator_valid_argument_test_t : quadrature_adaptive_integrator_test_t,
+                                                              WithParamInterface<valid_argument_case_t>
+{};
+
+TEST_P(quadrature_adaptive_integrator_valid_argument_test_t, forwards_arguments_unchanged)
+{
+    auto const& param = GetParam();
+    auto const seq = InSequence{};
+    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_stack_seeder, seed(_, integral, domain_end, param.tolerance, critical_points_t{}));
+    EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), param.depth_limit));
+    EXPECT_CALL(mock_cache_builder, finalize())
+        .WillOnce(Return(cache_builder_result_t{.cache = cache_t{{scalar_t{0}, domain_end}, {scalar_t{0}, scalar_t{1}}},
+            .achieved_error = achieved_error,
+            .max_error = max_error,
+            .refinement_limited = false}));
+
+    static_cast<void>(sut(integral, domain_end, param.tolerance, param.depth_limit, critical_points_t{}));
+}
+
+valid_argument_case_t const valid_argument_cases[] = {
+    {"smallest_tolerance", limits_t::denorm_min(), 64},
+    {"largest_tolerance", limits_t::max(), 64},
+    {"zero_depth_limit", 1e-12, 0},
+    {"largest_depth_limit", 1e-12, std::numeric_limits<int_t>::max()},
+};
+INSTANTIATE_TEST_SUITE_P(arguments, quadrature_adaptive_integrator_valid_argument_test_t,
+    ValuesIn(valid_argument_cases), test_name_generator_t<valid_argument_case_t>{});
 
 } // namespace
 } // namespace crv::quadrature::construction

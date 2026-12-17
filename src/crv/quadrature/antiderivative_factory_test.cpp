@@ -397,6 +397,24 @@ TEST_F(quadrature_exception_integration_test_t, rejects_invalid_domain_end_witho
     EXPECT_EQ(state.calls, 0);
 }
 
+TEST_F(quadrature_exception_integration_test_t, rejects_zero_tolerance_without_evaluating_and_reuses_factory)
+{
+    using error_t = adaptive_argument_error_t<scalar_t>;
+    EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, domain_end, scalar_t{0}, critical_points)); },
+        throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_argument_error_reason_t::tolerance_not_positive)));
+    EXPECT_EQ(state.calls, 0);
+
+    expect_valid(build(5.0).antiderivative, 5.0);
+}
+
+TEST_F(quadrature_exception_integration_test_t, rejects_negative_depth_limit_without_critical_points)
+{
+    using error_t = adaptive_argument_error_t<scalar_t>;
+    EXPECT_THAT([&] { static_cast<void>(factory(integrand_t{&state, 2.0}, domain_end, tolerance, int_t{-1})); },
+        throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_argument_error_reason_t::depth_limit_negative)));
+    EXPECT_EQ(state.calls, 0);
+}
+
 // A segment between adjacent scalars has no interior midpoint. The current algorithm still accepts it for a smooth
 // integrand: one child has zero width and the other repeats the parent.
 TEST_F(quadrature_exception_integration_test_t, accepts_segment_between_adjacent_scalars)
