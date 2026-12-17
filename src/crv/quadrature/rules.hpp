@@ -172,7 +172,10 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         require_finite_bounds(rule_operation_t::average, left, right);
         if (left == right) return finite_mean(integrand(left), left, right);
 
-        // the mean is not scaled by half_width, so it remains meaningful when half_width underflows
+        // the mean is not scaled by half_width, so it stays finite when half_width underflows
+        //
+        // Every sample then falls on the midpoint or a bound, so the result is not evidence of the interval's true
+        // mean.
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = finite_half_width(rule_operation_t::average, left, right);
 
