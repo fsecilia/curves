@@ -634,6 +634,208 @@ TEST_F(gain_compiler_invalid_partition_test_t, real_quadrature_failure_preserves
     EXPECT_EQ(gain, published);
 }
 
+struct target_failure_case_t
+{
+    char const* name;
+    synthetic_evaluator_t evaluator;
+    spline::curve_target_error_t<scalar_t> error;
+};
+
+// Every sample of these curves is finite and passes shaped-output validation. Only multiplying by the coordinate can
+// fail. The curves are synthetic; registered curves with parameters inside their declared limits stay far below this.
+struct gain_compiler_transfer_overflow_test_t : gain_compiler_synthetic_curve_test_t,
+                                                WithParamInterface<target_failure_case_t>
+{
+    auto SetUp() -> void override
+    {
+        // compile once, so the failing run has published data it could damage
+        ASSERT_TRUE(compile(interpretation_t::gain));
+        evaluator = GetParam().evaluator;
+    }
+};
+
+TEST_P(gain_compiler_transfer_overflow_test_t, reports_part_and_coordinate)
+{
+    EXPECT_EQ(compile(interpretation_t::gain), (sut_t::result_t{std::unexpected{error_t{.detail = GetParam().error}}}));
+}
+
+TEST_P(gain_compiler_transfer_overflow_test_t, preserves_published_gain_and_recovers)
+{
+    auto const published = gain;
+
+    ASSERT_FALSE(compile(interpretation_t::gain));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::gain));
+    EXPECT_EQ(gain, published);
+}
+
+auto transfer_overflow_cases() -> std::vector<target_failure_case_t>
+{
+    using fixture_t = gain_compiler_synthetic_curve_test_t;
+    auto const transfer_error = [](spline::curve_target_error_reason_t reason, scalar_t coordinate) {
+        return spline::curve_target_error_t<scalar_t>{
+            .reason = reason, .operation = spline::curve_target_operation_t::transfer_jet, .coordinate = coordinate};
+    };
+    auto const primal = spline::curve_target_error_reason_t::primal_not_finite;
+    auto const tangent = spline::curve_target_error_reason_t::tangent_not_finite;
+    auto const end = fixture_t::domain_end;
+    auto const middle = fixture_t::midpoint;
+
+    // a wrong gain at a residual node forces the first interval to be bisected
+    auto const child_defect = [](scalar_t midpoint) {
+        return synthetic_evaluator_t{.scalar_defect_input = fixture_t::residual_node(),
+            .scalar_defect = 2.0,
+            .tangent_defect_input = midpoint,
+            .tangent_defect = max_value};
+    };
+
+    return {
+        // about 1.26e306, which overflows between the midpoint and the end of the domain
+        {"constant_at_right_endpoint", {.intercept = 1.8 * (max_value / end)}, transfer_error(primal, end)},
+        {"constant_at_seed_midpoint", {.intercept = 1.5 * (max_value / middle)}, transfer_error(primal, middle)},
+        {"tangent_at_seed_midpoint", {.tangent_defect_input = middle, .tangent_defect = max_value},
+            transfer_error(tangent, middle)},
+        {"negative_tangent_at_right_endpoint", {.tangent_defect_input = end, .tangent_defect = -max_value},
+            transfer_error(tangent, end)},
+        // the interval [0, 8] has already been seeded
+        {"tangent_after_first_interval", {.tangent_defect_input = 132.0, .tangent_defect = max_value, .knots = {8.0}},
+            transfer_error(tangent, 132.0)},
+        {"tangent_at_left_child_midpoint", child_defect(64.0), transfer_error(tangent, 64.0)},
+        {"tangent_at_right_child_midpoint", child_defect(192.0), transfer_error(tangent, 192.0)},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(samples, gain_compiler_transfer_overflow_test_t, ValuesIn(transfer_overflow_cases()),
+    test_name_generator_t<target_failure_case_t>{});
+
+// the defects that forced bisection above do not prevent compilation by themselves
+TEST_F(gain_compiler_synthetic_curve_test_t, wrong_gain_at_residual_node_is_refined)
+{
+    evaluator.scalar_defect_input = residual_node();
+    evaluator.scalar_defect = 2.0;
+    EXPECT_TRUE(compile(interpretation_t::gain));
+}
+
+// Shaped-output validation rejects a nonfinite gain before the target can. Omitting it leaves the target as the first
+// to notice.
+struct gain_compiler_target_gain_failure_test_t : gain_compiler_unvalidated_curve_test_t, WithParamInterface<scalar_t>
+{};
+
+TEST_P(gain_compiler_target_gain_failure_test_t, preserves_published_gain_and_recovers)
+{
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::gain);
+    ASSERT_TRUE(unvalidated_sut(gain, curves));
+    auto const published = gain;
+
+    evaluator.scalar_defect_input = GetParam();
+    evaluator.scalar_defect = inf_value;
+    auto const expected = error_t{.detail = spline::curve_target_error_t<scalar_t>{
+                                      .reason = spline::curve_target_error_reason_t::primal_not_finite,
+                                      .operation = spline::curve_target_operation_t::gain,
+                                      .coordinate = GetParam(),
+                                  }};
+    EXPECT_EQ(unvalidated_sut(gain, curves), (unvalidated_sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(unvalidated_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
+
+INSTANTIATE_TEST_SUITE_P(origin_and_residual_node, gain_compiler_target_gain_failure_test_t,
+    Values(scalar_t{0}, gain_compiler_synthetic_curve_test_t::residual_node()));
+
+TEST_F(gain_compiler_session_test_t, transfer_overflow_sends_nothing_and_corrected_curve_applies)
+{
+    std::get<0>(profile.curves.configs).interpretation.value(interpretation_t::gain);
+    evaluator.intercept = 1.8 * (max_value / domain_end);
+
+    expect_failure_then_recovery(make_session(sut),
+        spline::curve_target_error_t<scalar_t>{
+            .reason = spline::curve_target_error_reason_t::primal_not_finite,
+            .operation = spline::curve_target_operation_t::transfer_jet,
+            .coordinate = domain_end,
+        });
+}
+
+// Compiles a sensitivity target whose mean is finite but overflows when multiplied by x. The antiderivative and its
+// cache are real. Only the cached total is chosen by hand, because whether production quadrature lands on it depends on
+// how its rule rounds.
+struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthetic_curve_test_t
+{
+    struct unit_integrand_t
+    {
+        auto operator()(scalar_t) const -> scalar_t { return scalar_t{1}; }
+    };
+
+    using antiderivative_t = antiderivative_factory_t::antiderivative_t<unit_integrand_t>;
+
+    static constexpr auto knot = scalar_t{3};
+
+    struct cached_target_builder_t
+    {
+        using result_t
+            = spline::sensitivity_curve_target_result_t<spline::sensitivity_curve_target_t<antiderivative_t>>;
+
+        scalar_t const* total_at_knot;
+
+        auto operator()(auto const&, scalar_t end, std::vector<scalar_t> const&) const -> result_t
+        {
+            return {
+                .target = {antiderivative_t{antiderivative_t::integral_t{unit_integrand_t{}, {}},
+                    antiderivative_t::cache_t{{0.0, knot, end}, {0.0, *total_at_knot, *total_at_knot + (end - knot)}}}},
+                .achieved_error = {},
+                .max_error = {},
+            };
+        }
+    };
+
+    using cached_sut_t
+        = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
+            spline::gain_curve_target_builder_t, cached_target_builder_t, spline_factory_t>;
+
+    scalar_t total_at_knot = knot;
+    cached_sut_t const cached_sut{
+        .shape_curve = sut.shape_curve,
+        .build_critical_points = sut.build_critical_points,
+        .build_gain_target = sut.build_gain_target,
+        .build_sensitivity_target = {.total_at_knot = &total_at_knot},
+        .build_spline = sut.build_spline,
+    };
+};
+
+TEST_F(gain_compiler_sensitivity_transfer_overflow_test_t, preserves_published_gain_and_recovers)
+{
+    evaluator.knots = {knot};
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+    ASSERT_TRUE(cached_sut(gain, curves));
+    auto const published = gain;
+
+    total_at_knot = max_value;
+    auto const expected = error_t{.detail = spline::curve_target_error_t<scalar_t>{
+                                      .reason = spline::curve_target_error_reason_t::primal_not_finite,
+                                      .operation = spline::curve_target_operation_t::transfer_jet,
+                                      .coordinate = knot,
+                                  }};
+    EXPECT_EQ(cached_sut(gain, curves), (cached_sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    total_at_knot = knot;
+    EXPECT_TRUE(cached_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
+
+// A large gain whose transfer is still finite fails later, as an encoding outcome rather than a target failure.
+TEST_F(gain_compiler_synthetic_curve_test_t, finite_transfer_beyond_encoding_range_remains_a_spline_error)
+{
+    evaluator.intercept = 1e100;
+
+    auto const result = compile(interpretation_t::gain);
+    ASSERT_FALSE(result);
+    EXPECT_TRUE(std::holds_alternative<spline::spline_construction_error_t<x_t>>(result.error().detail));
+}
+
 // the transfer derivative at zero is G(0), so a curve with a vertical tangent there is still usable
 TEST_F(gain_compiler_synthetic_curve_test_t, gain_does_not_request_derivative_at_origin)
 {
