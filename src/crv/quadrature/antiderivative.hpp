@@ -9,12 +9,23 @@
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/quadrature/antiderivative_cache.hpp>
-#include <cassert>
+#include <crv/quadrature/antiderivative_error.hpp>
+#include <cmath>
 #include <utility>
 
 namespace crv::quadrature {
 
 /// antiderivative, yielding a 1-jet via an accumulation function
+///
+/// Queries accept finite coordinates in the closed cached domain. Anything else is invalid input, and is rejected
+/// before the cache, rule, or integrand is used.
+///
+/// Every returned value is finite. A query that cannot produce one throws antiderivative_exception_t<scalar_t>. Finite
+/// prefixes and residuals do not guarantee that, because combining them can overflow. Such a failure describes the
+/// computation, not the exact result, and is reported rather than repaired. A finite result is not evidence of
+/// accuracy.
+///
+/// Exceptions from the integral propagate unchanged.
 template <typename t_integral_t> class antiderivative_t
 {
 public:
@@ -28,23 +39,44 @@ public:
     {}
 
     /// evaluates accumulation function with a scalar, returning F(x)
-    constexpr auto operator()(scalar_t x) const -> scalar_t { return integrate(x); }
+    ///
+    /// \throws antiderivative_exception_t<scalar_t> if x is outside the domain or F(x) is not finite
+    constexpr auto operator()(scalar_t x) const -> scalar_t
+    {
+        constexpr auto operation = operation_t::integral;
+        admit_coordinate(operation, x);
+        return integrate(operation, x);
+    }
 
     /// evaluates F(x) and derivative f(x) with a jet
     ///
     /// F(x) is the nearest cached prefix plus a local residual integral. Its derivative is the original integrand
-    /// evaluated directly.
+    /// evaluated directly. The integrand must be finite even when the input tangent is zero.
+    ///
+    /// \throws antiderivative_exception_t<scalar_t> if x is outside the domain, its tangent is not finite, or F(x),
+    /// f(x), or the resulting tangent is not finite
     constexpr auto operator()(jet_t x) const -> jet_t
     {
+        constexpr auto operation = operation_t::jet;
         auto const primal_x = primal(x);
-        return jet_t{integrate(primal_x), integral_.evaluate_integrand(primal_x) * tangent(x)};
+        auto const tangent_x = tangent(x);
+        admit_coordinate(operation, primal_x);
+        require(std::isfinite(tangent_x), reason_t::input_tangent_not_finite, operation, primal_x);
+
+        auto const integral = integrate(operation, primal_x);
+        auto const result_tangent = evaluate_integrand(operation, primal_x) * tangent_x;
+        require(std::isfinite(result_tangent), reason_t::tangent_not_finite, operation, primal_x);
+        return jet_t{integral, result_tangent};
     }
 
     /// evaluates the derivative of the antiderivative, which is the retained integrand
+    ///
+    /// \throws antiderivative_exception_t<scalar_t> if x is outside the domain or f(x) is not finite
     constexpr auto derivative(scalar_t x) const -> scalar_t
     {
-        assert_domain(x);
-        return integral_.evaluate_integrand(x);
+        constexpr auto operation = operation_t::derivative;
+        admit_coordinate(operation, x);
+        return evaluate_integrand(operation, x);
     }
 
     /// evaluates mean integrand over [0, x]
@@ -56,23 +88,30 @@ public:
     ///
     /// Since a/x is in [0,1], this stays well conditioned. In the first interval a == 0, so only the residual mean is
     /// needed. At x == 0, the continuous mean is f(0).
+    ///
+    /// The result lies between the two means, but their difference can still overflow when they have opposite signs.
+    ///
+    /// \throws antiderivative_exception_t<scalar_t> if x is outside the domain, or the prefix mean, the result, or f(0)
+    /// at the origin is not finite
     constexpr auto mean_integrand(scalar_t x) const -> scalar_t
     {
-        assert_domain(x);
+        constexpr auto operation = operation_t::mean;
+        admit_coordinate(operation, x);
 
-        if (x == scalar_t{0}) return derivative(x);
+        if (x == scalar_t{0}) return evaluate_integrand(operation, x);
 
         auto const cached = cache_.lookup(x);
 
         // exact cache boundary needs no residual evaluation
-        if (x == cached.boundary) return cached.cumulative_sum / cached.boundary;
+        if (x == cached.boundary) return prefix_mean(operation, x, cached);
 
         auto const residual_mean = integral_.average(cached.boundary, x);
-        if (cached.boundary == scalar_t{0}) return residual_mean;
+        if (cached.boundary == scalar_t{0}) return finite_mean(operation, x, residual_mean);
 
-        auto const cached_prefix_mean = cached.cumulative_sum / cached.boundary;
+        // a residual mean that is not finite leaves the sum nonfinite too, so checking the result covers both
+        auto const cached_prefix_mean = prefix_mean(operation, x, cached);
         auto const prefix_fraction = cached.boundary / x;
-        return residual_mean + prefix_fraction * (cached_prefix_mean - residual_mean);
+        return finite_mean(operation, x, residual_mean + prefix_fraction * (cached_prefix_mean - residual_mean));
     }
 
     /// right edge of the cached domain
@@ -82,16 +121,54 @@ public:
     constexpr auto segment_count() const noexcept -> int_t { return cache_.segment_count(); }
 
 private:
-    constexpr auto integrate(scalar_t x) const -> scalar_t
+    using operation_t = antiderivative_operation_t;
+    using reason_t = antiderivative_error_reason_t;
+
+    /// establishes the cache lookup precondition
+    constexpr auto admit_coordinate(operation_t operation, scalar_t x) const -> void
+    {
+        require(std::isfinite(x), reason_t::coordinate_not_finite, operation, x);
+        require(cache_.contains(x), reason_t::coordinate_outside_domain, operation, x);
+    }
+
+    constexpr auto integrate(operation_t operation, scalar_t x) const -> scalar_t
     {
         auto const cached = cache_.lookup(x);
         auto const residual = integral_.integrate(cached.boundary, x);
-        return cached.cumulative_sum + residual;
+
+        // the prefix is finite, so a residual that is not leaves the sum nonfinite too
+        auto const result = cached.cumulative_sum + residual;
+        require(std::isfinite(result), reason_t::integral_not_finite, operation, x);
+        return result;
     }
 
-    constexpr auto assert_domain([[maybe_unused]] scalar_t x) const noexcept -> void
+    constexpr auto evaluate_integrand(operation_t operation, scalar_t x) const -> scalar_t
     {
-        assert(cache_.contains(x) && "antiderivative_t: domain error");
+        auto const result = integral_.evaluate_integrand(x);
+        require(std::isfinite(result), reason_t::integrand_not_finite, operation, x);
+        return result;
+    }
+
+    /// divides a cached prefix by its nonzero boundary, which may be small enough to overflow
+    static constexpr auto prefix_mean(operation_t operation, scalar_t x, cache_t::lookup_result_t const& cached)
+        -> scalar_t
+    {
+        auto const result = cached.cumulative_sum / cached.boundary;
+        require(std::isfinite(result), reason_t::prefix_mean_not_finite, operation, x);
+        return result;
+    }
+
+    static constexpr auto finite_mean(operation_t operation, scalar_t x, scalar_t mean) -> scalar_t
+    {
+        require(std::isfinite(mean), reason_t::mean_not_finite, operation, x);
+        return mean;
+    }
+
+    static constexpr auto require(bool valid, reason_t reason, operation_t operation, scalar_t x) -> void
+    {
+        if (valid) return;
+        throw antiderivative_exception_t<scalar_t>{
+            antiderivative_error_t<scalar_t>{.reason = reason, .operation = operation, .coordinate = x}};
     }
 
     integral_t integral_;

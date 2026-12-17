@@ -15,8 +15,10 @@
 #include <cmath>
 #include <functional>
 #include <gmock/gmock.h>
+#include <numeric>
 #include <optional>
 #include <ostream>
+#include <utility>
 
 namespace crv::quadrature {
 namespace {
@@ -653,6 +655,57 @@ TEST_F(quadrature_invalid_result_integration_test_t, residual_mean_fails_and_ant
     EXPECT_DOUBLE_EQ(antiderivative.mean_integrand(3.0), 2.0);
 }
 
+// No rule samples its own bounds, so only direct evaluation can find a defect at 3 or at the origin. The rule accepts
+// the residual before the jet is rejected.
+struct direct_evaluation_case_t
+{
+    char const* name;
+    antiderivative_operation_t operation;
+    scalar_t input;
+};
+
+struct quadrature_direct_evaluation_integration_test_t : quadrature_invalid_result_integration_test_t,
+                                                         WithParamInterface<direct_evaluation_case_t>
+{
+    using error_t = antiderivative_error_t<scalar_t>;
+
+    static auto query(factory_t::antiderivative_t<integrand_t> const& antiderivative) -> scalar_t
+    {
+        using enum antiderivative_operation_t;
+        auto const x = GetParam().input;
+        switch (GetParam().operation)
+        {
+            case integral: return antiderivative(x);
+            case jet: return tangent(antiderivative(jet_t<scalar_t>{x, 1.0}));
+            case derivative: return antiderivative.derivative(x);
+            case mean: return antiderivative.mean_integrand(x);
+        }
+        std::unreachable();
+    }
+};
+
+TEST_P(quadrature_direct_evaluation_integration_test_t, fails_and_antiderivative_recovers)
+{
+    auto const antiderivative = build().antiderivative;
+    state.defect_coordinate = GetParam().input;
+    state.defect = std::numeric_limits<scalar_t>::infinity();
+    EXPECT_THAT([&] { static_cast<void>(query(antiderivative)); },
+        throws_diagnostic<error_t>(error_t{.reason = antiderivative_error_reason_t::integrand_not_finite,
+            .operation = GetParam().operation,
+            .coordinate = GetParam().input}));
+
+    state = {};
+    EXPECT_EQ(query(antiderivative), 2.0);
+}
+
+direct_evaluation_case_t const direct_evaluation_cases[] = {
+    {"derivative", antiderivative_operation_t::derivative, 3.0},
+    {"jet", antiderivative_operation_t::jet, 3.0},
+    {"mean_at_origin", antiderivative_operation_t::mean, 0.0},
+};
+INSTANTIATE_TEST_SUITE_P(queries, quadrature_direct_evaluation_integration_test_t, ValuesIn(direct_evaluation_cases),
+    test_name_generator_t<direct_evaluation_case_t>{});
+
 // the cached prefix is the whole answer on a boundary, so the integrand there does not matter
 TEST_F(quadrature_invalid_result_integration_test_t, cache_boundary_integral_does_not_call_integrand)
 {
@@ -872,6 +925,121 @@ auto cache_overflow_cases() -> std::vector<cache_overflow_case_t>
 }
 INSTANTIATE_TEST_SUITE_P(overflows, quadrature_cache_overflow_integration_test_t, ValuesIn(cache_overflow_cases()),
     test_name_generator_t<cache_overflow_case_t>{});
+
+// ====================================================================================================================
+// retained arithmetic
+//
+// Construction succeeds, and every cached and residual value is finite. Only combining them in a query overflows.
+// ====================================================================================================================
+
+struct quadrature_retained_overflow_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using jet_t = jet_t<scalar_t>;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+    using error_t = antiderivative_error_t<scalar_t>;
+    using operation_t = antiderivative_operation_t;
+    using reason_t = antiderivative_error_reason_t;
+
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+
+    // the areas are near the largest scalar, so their rounding error is too large for an ordinary tolerance
+    static constexpr auto tolerance = scalar_t{1e-10} * max_value;
+
+    // 0.4 of the largest scalar through 2, then a line that crosses zero at 4 and ends at -0.4 of it at 6
+    //
+    // The whole area is 0.8 of the largest scalar, but F peaks at 1.2 of it at the crossing.
+    static auto peaked(scalar_t x) -> scalar_t
+    {
+        auto const height = scalar_t{0.4} * max_value;
+        return x < scalar_t{2} ? height : height * ((scalar_t{4} - x) / scalar_t{2});
+    }
+
+    // Samples only the middle of each interval, so a mean can use the whole scalar range. The production rule sums to
+    // twice the mean first. That limits a mean to about half the largest scalar, so two of them cannot be this far
+    // apart.
+    struct midpoint_rule_t
+    {
+        using scalar_t = float_t;
+
+        struct estimate_t
+        {
+            scalar_t sum;
+            scalar_t error;
+        };
+
+        auto average(scalar_t left, scalar_t right, auto const& integrand) const -> scalar_t
+        {
+            return integrand(std::midpoint(left, right));
+        }
+
+        auto integrate(scalar_t left, scalar_t right, auto const& integrand) const -> scalar_t
+        {
+            return average(left, right, integrand) * (right - left);
+        }
+
+        auto estimate(scalar_t left, scalar_t right, auto const& integrand) const -> estimate_t
+        {
+            return {.sum = integrate(left, right, integrand), .error = 0.0};
+        }
+    };
+
+    static auto signed_step(scalar_t x) -> scalar_t { return x < scalar_t{1} ? -0.9 * max_value : 0.9 * max_value; }
+
+    static auto fails_with(reason_t reason, operation_t operation, scalar_t x)
+    {
+        return throws_diagnostic<error_t>(error_t{.reason = reason, .operation = operation, .coordinate = x});
+    }
+
+    factory_t factory;
+};
+
+TEST_F(quadrature_retained_overflow_integration_test_t, integral_fails_at_peak_and_succeeds_around_it)
+{
+    auto const result = factory(&peaked, scalar_t{6}, tolerance, std::array{scalar_t{2}});
+    ASSERT_EQ(result.receipt.segment_count, 2);
+    auto const& antiderivative = result.antiderivative;
+
+    EXPECT_THAT([&] { static_cast<void>(antiderivative(4.0)); },
+        fails_with(reason_t::integral_not_finite, operation_t::integral, 4.0));
+
+    EXPECT_DOUBLE_EQ(antiderivative(2.5) / max_value, 0.975);
+    EXPECT_NEAR(antiderivative(6.0) / max_value, 0.8, 1e-10);
+}
+
+// The exact mean at 1.5 is -0.3 of the largest scalar. It lies between the means on either side of the step, which are
+// both finite, but their difference is not.
+TEST_F(quadrature_retained_overflow_integration_test_t, mean_fails_after_sign_change_and_succeeds_before_it)
+{
+    auto const antiderivative
+        = factory(&signed_step, scalar_t{2}, tolerance, std::array{scalar_t{1}}, depth_limit, midpoint_rule_t{})
+              .antiderivative;
+
+    EXPECT_THAT([&] { static_cast<void>(antiderivative.mean_integrand(1.5)); },
+        fails_with(reason_t::mean_not_finite, operation_t::mean, 1.5));
+
+    EXPECT_DOUBLE_EQ(antiderivative.mean_integrand(0.5) / max_value, -0.9);
+    EXPECT_DOUBLE_EQ(antiderivative.mean_integrand(1.0) / max_value, -0.9);
+}
+
+// this is nearly the largest step that the production rule accepts
+TEST_F(quadrature_retained_overflow_integration_test_t, production_mean_survives_sign_change)
+{
+    auto const step = [](scalar_t x) { return (x < scalar_t{1} ? -0.49 : 0.49) * max_value; };
+    auto const antiderivative = factory(step, scalar_t{2}, tolerance, std::array{scalar_t{1}}).antiderivative;
+
+    EXPECT_NEAR(antiderivative.mean_integrand(1.5) / max_value, -0.49 / 3, 1e-12);
+}
+
+TEST_F(quadrature_retained_overflow_integration_test_t, jet_fails_for_large_tangent_and_succeeds_for_small_one)
+{
+    auto const antiderivative = factory([](scalar_t x) { return x; }, scalar_t{4}, scalar_t{1e-9}).antiderivative;
+
+    EXPECT_THAT([&] { static_cast<void>(antiderivative(jet_t{3.0, 0.5 * max_value})); },
+        fails_with(reason_t::tangent_not_finite, operation_t::jet, 3.0));
+
+    EXPECT_DOUBLE_EQ(tangent(antiderivative(jet_t{3.0, 0.25 * max_value})), 0.75 * max_value);
+}
 
 // A substituted rule need not check its own results, so construction must.
 struct quadrature_unchecked_rule_integration_test_t : Test
