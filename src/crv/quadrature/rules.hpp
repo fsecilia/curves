@@ -29,6 +29,11 @@ namespace crv::quadrature::rules {
 ///
 /// The interval itself is checked before any sample is taken, because finite bounds do not guarantee a finite width or
 /// a nonzero half width. Every coordinate passed to the integrand is therefore finite.
+///
+/// Paired nodes are placed by their distance from the nearer bound, so rounding never moves a sample outside the
+/// interval. It can still move one onto a bound, and several nodes of a narrow interval can share one coordinate. Once
+/// that happens, the two rules no longer sample independently and their difference is not evidence of accuracy. A step
+/// at a bound can then be sampled on its wrong side. Nothing here detects either condition.
 template <typename t_scalar_t> struct gauss_kronrod_t
 {
     using scalar_t = t_scalar_t;
@@ -49,6 +54,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     static constexpr auto k15_symmetric_sample_count = 7;
 
     // positive abscissas; G7 uses the odd indices, k15 uses them all
+    //
+    // These define the nodes. Evaluation places them through endpoint_distances.
     static constexpr scalar_t abscissas[k15_symmetric_sample_count] = {
         static_cast<scalar_t>(0x1.a98b2892e0c768600a87986cb9abp-3Q),
         static_cast<scalar_t>(0x1.9f95df119fd61b073a662ad1b710p-2Q),
@@ -57,6 +64,19 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         static_cast<scalar_t>(0x1.bacf827b9bb3dc8eb243a23a7db2p-1Q),
         static_cast<scalar_t>(0x1.e5f178e7c622958378458368364dp-1Q),
         static_cast<scalar_t>(0x1.fba009d4d09b13f001a1ae4bce02p-1Q),
+    };
+
+    // distance from each abscissa to the nearer end of [-1, 1]
+    //
+    // Subtract before narrowing. The outermost distances are small, so subtracting rounded abscissas loses digits.
+    static constexpr scalar_t endpoint_distances[k15_symmetric_sample_count] = {
+        static_cast<scalar_t>(1 - 0x1.a98b2892e0c768600a87986cb9abp-3Q),
+        static_cast<scalar_t>(1 - 0x1.9f95df119fd61b073a662ad1b710p-2Q),
+        static_cast<scalar_t>(1 - 0x1.2c13a049dfa23d7b9520011f0c69p-1Q),
+        static_cast<scalar_t>(1 - 0x1.7ba9f9be3a1d5d160239fdb75338p-1Q),
+        static_cast<scalar_t>(1 - 0x1.bacf827b9bb3dc8eb243a23a7db2p-1Q),
+        static_cast<scalar_t>(1 - 0x1.e5f178e7c622958378458368364dp-1Q),
+        static_cast<scalar_t>(1 - 0x1.fba009d4d09b13f001a1ae4bce02p-1Q),
     };
 
     // weights for K15 rule
@@ -106,14 +126,14 @@ template <typename t_scalar_t> struct gauss_kronrod_t
             auto const odd_idx = even_idx + 1;
 
             // even index (K15 only)
-            auto const offset_even = abscissas[even_idx] * half_width;
-            auto const symmetric_sum_even = integrand(midpoint + offset_even) + integrand(midpoint - offset_even);
+            auto const offset_even = endpoint_distances[even_idx] * half_width;
+            auto const symmetric_sum_even = integrand(right - offset_even) + integrand(left + offset_even);
 
             k15_sum += k15_weights[even_idx] * symmetric_sum_even;
 
             // odd index (K15 and G7)
-            auto const offset_odd = abscissas[odd_idx] * half_width;
-            auto const symmetric_sum_odd = integrand(midpoint + offset_odd) + integrand(midpoint - offset_odd);
+            auto const offset_odd = endpoint_distances[odd_idx] * half_width;
+            auto const symmetric_sum_odd = integrand(right - offset_odd) + integrand(left + offset_odd);
 
             k15_sum += k15_weights[odd_idx] * symmetric_sum_odd;
             g7_sum += g7_weights[i] * symmetric_sum_odd;
@@ -122,8 +142,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         // Handle the final even K15 pair
         static constexpr auto last_idx = k15_symmetric_sample_count - 1;
 
-        auto const offset_last = abscissas[last_idx] * half_width;
-        auto const sum_last = integrand(midpoint + offset_last) + integrand(midpoint - offset_last);
+        auto const offset_last = endpoint_distances[last_idx] * half_width;
+        auto const sum_last = integrand(right - offset_last) + integrand(left + offset_last);
 
         k15_sum += k15_weights[last_idx] * sum_last;
 
@@ -161,8 +181,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
 
         for (auto i = 0; i < k15_symmetric_sample_count; ++i)
         {
-            auto const offset = abscissas[i] * half_width;
-            auto const symmetric_sum = integrand(midpoint + offset) + integrand(midpoint - offset);
+            auto const offset = endpoint_distances[i] * half_width;
+            auto const symmetric_sum = integrand(right - offset) + integrand(left + offset);
 
             k15_sum += k15_weights[i] * symmetric_sum;
         }
@@ -189,8 +209,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         // evaluate symmetric pairs
         for (auto i = 0; i < k15_symmetric_sample_count; ++i)
         {
-            auto const offset = abscissas[i] * half_width;
-            auto const symmetric_sum = integrand(midpoint + offset) + integrand(midpoint - offset);
+            auto const offset = endpoint_distances[i] * half_width;
+            auto const symmetric_sum = integrand(right - offset) + integrand(left + offset);
 
             k15_sum += k15_weights[i] * symmetric_sum;
         }

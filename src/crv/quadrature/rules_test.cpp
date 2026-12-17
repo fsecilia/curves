@@ -4,10 +4,12 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "rules.hpp"
+#include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <gmock/gmock.h>
@@ -274,6 +276,9 @@ struct quadrature_rule_sampling_test_t : quadrature_rule_test_t, WithParamInterf
     static constexpr auto center = scalar_t{4};
     static constexpr auto sample = scalar_t{3};
 
+    // matches a node to within rounding of its mapping
+    static auto at(scalar_t coordinate) { return DoubleNear(coordinate, 4e-15); }
+
     // Checks each pair's coordinates and sequence without specifying operand evaluation order.
     auto expect_samples(sampling_case_t const& param) -> void
     {
@@ -291,22 +296,22 @@ struct quadrature_rule_sampling_test_t : quadrature_rule_test_t, WithParamInterf
             {
                 if (param.fail_second)
                 {
-                    EXPECT_CALL(mock_integrand, call(AnyOf(center + offset, center - offset)))
+                    EXPECT_CALL(mock_integrand, call(AnyOf(at(center + offset), at(center - offset))))
                         .After(previous)
                         .WillOnce(Return(sample))
                         .WillOnce(Throw(failure));
                 }
                 else
                 {
-                    EXPECT_CALL(mock_integrand, call(AnyOf(center + offset, center - offset)))
+                    EXPECT_CALL(mock_integrand, call(AnyOf(at(center + offset), at(center - offset))))
                         .After(previous)
                         .WillOnce(Throw(failure));
                 }
                 return;
             }
             ExpectationSet pair;
-            pair += EXPECT_CALL(mock_integrand, call(center + offset)).After(previous).WillOnce(Return(sample));
-            pair += EXPECT_CALL(mock_integrand, call(center - offset)).After(previous).WillOnce(Return(sample));
+            pair += EXPECT_CALL(mock_integrand, call(at(center + offset))).After(previous).WillOnce(Return(sample));
+            pair += EXPECT_CALL(mock_integrand, call(at(center - offset))).After(previous).WillOnce(Return(sample));
             previous = pair;
         }
     }
@@ -653,6 +658,120 @@ TEST_F(quadrature_rule_test_t, narrowest_interval_with_half_width_integrates)
 TEST_F(quadrature_rule_test_t, widest_interval_with_finite_width_integrates)
 {
     EXPECT_NEAR(sut.integrate(-max_value / 2, max_value / 2, [](scalar_t) { return 0.5; }) / max_value, 0.5, 1e-15);
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// sample geometry
+// --------------------------------------------------------------------------------------------------------------------
+
+// moves by a number of representable values, toward negative infinity when negative
+auto step(scalar_t x, int_t count) -> scalar_t
+{
+    for (; count > 0; --count) x = std::nextafter(x, inf_value);
+    for (; count < 0; ++count) x = std::nextafter(x, -inf_value);
+    return x;
+}
+
+struct quadrature_rule_geometry_test_t : quadrature_rule_test_t
+{
+    // gathers sample coordinates in increasing order
+    auto samples(operation_t operation, scalar_t left, scalar_t right) const -> std::vector<scalar_t>
+    {
+        auto result = std::vector<scalar_t>{};
+        auto const record = [&](scalar_t x) {
+            result.push_back(x);
+            return scalar_t{1};
+        };
+        static_cast<void>(evaluate(operation, left, right, record));
+        std::ranges::sort(result);
+        return result;
+    }
+};
+
+// K15 nodes mapped onto [0, 1] in higher precision than scalar_t. Samples near zero keep their relative accuracy.
+TEST_F(quadrature_rule_geometry_test_t, samples_match_exact_nodes)
+{
+    EXPECT_THAT(samples(operation_t::integrate, 0.0, 1.0),
+        ElementsAre(DoubleEq(0.00427231443959368040), DoubleEq(0.02544604382862073774),
+            DoubleEq(0.06756778832011546361), DoubleEq(0.12923440720030278007), DoubleEq(0.20695638226615443485),
+            DoubleEq(0.29707742431130141655), DoubleEq(0.39610752249605076620), DoubleEq(0.5),
+            DoubleEq(0.60389247750394923380), DoubleEq(0.70292257568869858345), DoubleEq(0.79304361773384556515),
+            DoubleEq(0.87076559279969721993), DoubleEq(0.93243221167988453639), DoubleEq(0.97455395617137926226),
+            DoubleEq(0.99572768556040631960)));
+}
+
+TEST_F(quadrature_rule_geometry_test_t, samples_of_ordinary_interval_are_distinct_and_interior)
+{
+    auto const left = scalar_t{2};
+    auto const right = step(left, 1024);
+    auto const actual = samples(operation_t::estimate, left, right);
+
+    EXPECT_THAT(actual, Each(AllOf(Gt(left), Lt(right))));
+    EXPECT_EQ(std::ranges::adjacent_find(actual), actual.end());
+}
+
+struct containment_case_t
+{
+    char const* name;
+    scalar_t left;
+    scalar_t right;
+};
+
+struct quadrature_rule_containment_test_t : quadrature_rule_geometry_test_t, WithParamInterface<containment_case_t>
+{
+    auto expect_contained(scalar_t left, scalar_t right) const -> void
+    {
+        for (auto const operation : operations)
+        {
+            EXPECT_THAT(samples(operation, left, right), Each(AllOf(Ge(min(left, right)), Le(max(left, right)))))
+                << operation_name(operation);
+        }
+    }
+};
+
+TEST_P(quadrature_rule_containment_test_t, samples_stay_inside_interval)
+{
+    expect_contained(GetParam().left, GetParam().right);
+}
+
+TEST_P(quadrature_rule_containment_test_t, samples_stay_inside_reversed_interval)
+{
+    expect_contained(GetParam().right, GetParam().left);
+}
+
+TEST_P(quadrature_rule_containment_test_t, samples_stay_inside_mirrored_interval)
+{
+    expect_contained(-GetParam().right, -GetParam().left);
+}
+
+// Spacing doubles at a power of two, where a rounded midpoint plus or minus an offset once left the interval. The case
+// that spans 85 representable steps is the widest one known to have done so among normal values.
+containment_case_t const containment_cases[] = {
+    {"adjacent_above_2", 2.0, step(2.0, 1)},
+    {"adjacent_below_2", step(2.0, -1), 2.0},
+    {"adjacent_above_3", 3.0, step(3.0, 1)},
+    {"adjacent_above_64", 64.0, step(64.0, 1)},
+    {"adjacent_above_4096", 4096.0, step(4096.0, 1)},
+    {"two_steps_across_2", step(2.0, -1), step(2.0, 1)},
+    {"three_steps_above_2", 2.0, step(2.0, 3)},
+    {"85_steps_across_2", step(2.0, -56), step(2.0, 29)},
+    {"two_subnormal_steps", 0.0, 2 * denorm_value},
+    {"three_subnormal_steps", 0.0, 3 * denorm_value},
+    {"across_smallest_normal", step(std::numeric_limits<scalar_t>::min(), -3),
+        step(std::numeric_limits<scalar_t>::min(), 4)},
+    {"ordinary", 0.0, 256.0},
+    {"nearly_widest", -max_value / 2, max_value / 2},
+};
+INSTANTIATE_TEST_SUITE_P(intervals, quadrature_rule_containment_test_t, ValuesIn(containment_cases),
+    test_name_generator_t<containment_case_t>{});
+
+// [k, next(k)] lies wholly on the upper side of a step that takes its upper value at k
+TEST_F(quadrature_rule_geometry_test_t, interval_above_step_samples_only_its_own_side)
+{
+    auto const left = scalar_t{2};
+    auto const right = step(left, 1);
+    EXPECT_DOUBLE_EQ(
+        sut.integrate(left, right, [=](scalar_t x) { return x < left ? 1.0 : 2.0; }), 2.0 * (right - left));
 }
 
 } // namespace

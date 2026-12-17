@@ -194,7 +194,8 @@ auto smooth_gain_nan_cases() -> std::vector<smooth_gain_nan_case_t>
     using policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     auto const end = float_t{policy_t::domain_end};
     auto const middle = end / 2;
-    auto const quadrature_node = middle + middle * quadrature::rules::gauss_kronrod_t<float_t>::abscissas[0];
+    auto const quadrature_node
+        = 2 * middle - middle * quadrature::rules::gauss_kronrod_t<float_t>::endpoint_distances[0];
     auto const residual_node = from_fixed<float_t>(to_fixed<policy_t::x_t>(policy_t::node_generator_t{}()[0] * end));
 
     return {

@@ -100,7 +100,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     // first quadrature sample over the whole domain
     static auto quadrature_node() -> scalar_t
     {
-        return midpoint + midpoint * quadrature::rules::gauss_kronrod_t<scalar_t>::abscissas[0];
+        return domain_end - midpoint * quadrature::rules::gauss_kronrod_t<scalar_t>::endpoint_distances[0];
     }
 
     // first residual sample over the whole domain, as rounded by the fixed-point input format

@@ -93,8 +93,13 @@ TEST_P(quadrature_integration_test_t, matches_analytic_reference)
 {
     auto const result = build_antiderivative(integrand, domain_end, tolerance, empty_critical_points);
 
-    EXPECT_LT(result.receipt.achieved_error, tolerance);
-    EXPECT_LT(result.receipt.max_error, tolerance);
+    // construction also accepts error within the rounding noise of the area, which exceeds the tolerance for x^2
+    auto const noise_floor
+        = expected_antiderivative(domain_end) * construction::refinement_predicate_t<scalar_t>::relative_noise_margin;
+    auto const accepted_error = max(tolerance, noise_floor);
+
+    EXPECT_LT(result.receipt.achieved_error, accepted_error);
+    EXPECT_LT(result.receipt.max_error, accepted_error);
     EXPECT_FALSE(result.receipt.refinement_limited);
     EXPECT_LE(result.antiderivative.segment_count(), max_segment_count);
 
