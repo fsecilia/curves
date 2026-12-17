@@ -14,6 +14,9 @@
 namespace crv::quadrature::rules {
 
 /// definite integral using 15-point Gauss-Kronrod quadrature (G7/K15)
+///
+/// Bounds may be signed, reversed, or equal. At zero width, the integral and its error are exactly zero and the
+/// integrand is not called. The mean is the integrand at that point.
 template <typename t_scalar_t> struct gauss_kronrod_t
 {
     using scalar_t = t_scalar_t;
@@ -70,6 +73,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
     {
+        if (left == right) return {};
+
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
 
@@ -122,6 +127,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
+        if (left == right) return integrand(left);
+
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
 
@@ -142,6 +149,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
+        if (left == right) return scalar_t{0};
+
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
 
