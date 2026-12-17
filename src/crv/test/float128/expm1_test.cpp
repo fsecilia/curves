@@ -96,6 +96,28 @@ TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_where_slope_overflows
     EXPECT_EQ(tangent(curve(jet_t{slope_overflow, 0.0Q})), scalar_t{0});
 }
 
+// dx/p stays subnormal before it is multiplied by exp(11000), so it loses digits. The reference is exp(11000)*4/3.
+TEST_F(float128_curves_expm1_test_t, large_growth_restores_subnormal_tangent)
+{
+    auto const sut = curve_t{evaluator_t{params_t{.speed_scale = 0.75Q}}};
+    auto const expected = 2.31334109237031801285123343646618912927143e4777Q * limits_t::denorm_min();
+    expect_close(tangent(sut(jet_t{8250.0Q, -limits_t::denorm_min()})), -expected);
+}
+
+// 1/p is subnormal, so the unit slope has fewer digits than the result
+TEST_F(float128_curves_expm1_test_t, origin_tangent_survives_subnormal_reciprocal)
+{
+    auto const p = ldexpq(1.5Q, limits_t::max_exponent - 1);
+    auto const expected = ldexpq(scalar_t{8} / 3, 1 - limits_t::max_exponent);
+    EXPECT_EQ(tangent(curve_t{evaluator_t{params_t{.speed_scale = p}}}(jet_t{0.0Q, 4.0Q})), expected);
+}
+
+TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_at_smallest_scale)
+{
+    auto const sut = curve_t{evaluator_t{params_t{.speed_scale = limits_t::denorm_min()}}};
+    EXPECT_TRUE(sut(jet_t{0.0Q, 0.0Q}) == (jet_t{0.0Q, 0.0Q}));
+}
+
 TEST_F(float128_curves_expm1_test_t, overflowing_value_is_admitted_as_positive_infinity)
 {
     EXPECT_EQ(curve(value_overflow), limits_t::infinity());

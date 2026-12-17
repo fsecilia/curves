@@ -76,19 +76,26 @@ struct expm1_t
     private:
         /// multiplies the input tangent by the slope, (y + 1)/p
         ///
-        /// The growth factor y + 1 is at least 1. Dividing it by p < 1 can overflow even when a small tangent would
-        /// bring the product back into range, so divide the tangent instead. Then the quotient overflows only if the
-        /// product does. Dividing the tangent by p >= 1 can underflow before a large growth factor restores it, so
-        /// divide the growth factor instead.
-        ///
-        /// For a zero tangent and finite y, the quotient is always finite. That makes the result exactly zero, even
-        /// where the slope is not representable.
-        ///
-        /// This covers normal operands. A subnormal tangent can still lose digits when the quotient stays subnormal.
+        /// The product can be representable even when the slope, or any other partial product, is not. Split each
+        /// factor into a significand in [1/2, 1) and a power of 2. The significands combine to a magnitude in (1/4, 2),
+        /// and the exponents add far inside the range of int. Only the final ldexp can overflow or underflow, and it
+        /// does so only when the result does. A zero tangent has a zero significand, so it stays exactly zero.
         [[nodiscard]] auto scale_tangent(scalar_t dx, scalar_t y) const noexcept -> scalar_t
         {
             auto const growth = y + scalar_t{1};
-            return p_ < scalar_t{1} ? dx / p_ * growth : growth / p_ * dx;
+
+            // frexp does not specify an exponent for infinity; the jet has no usable tangent here either way
+            if (!std::isfinite(growth)) return dx * growth;
+
+            auto dx_exponent = 0;
+            auto growth_exponent = 0;
+            auto p_exponent = 0;
+            auto const dx_significand = std::frexp(dx, &dx_exponent);
+            auto const growth_significand = std::frexp(growth, &growth_exponent);
+            auto const p_significand = std::frexp(p_, &p_exponent);
+
+            return std::ldexp(
+                growth_significand / p_significand * dx_significand, growth_exponent - p_exponent + dx_exponent);
         }
 
         scalar_t p_;

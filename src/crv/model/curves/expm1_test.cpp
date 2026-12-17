@@ -26,6 +26,7 @@ struct model_curves_expm1_test_t : Test
 
     static constexpr auto inf = limits_t::infinity();
     static constexpr auto max = limits_t::max();
+    static constexpr auto denorm_min = limits_t::denorm_min();
 
     // e, rounded from a 40-digit reference
     static constexpr auto e = scalar_t{2.718281828459045235360287471352662497757};
@@ -125,6 +126,11 @@ TEST_P(model_curves_expm1_tangent_test_t, primal_matches_scalar)
     EXPECT_EQ(primal(sut(GetParam().input)), sut(primal(GetParam().input)));
 }
 
+TEST_P(model_curves_expm1_tangent_test_t, checked_evaluator_admits_jet)
+{
+    EXPECT_EQ(shaping::curve_evaluator_t{sut}(GetParam().input), sut(GetParam().input));
+}
+
 TEST_P(model_curves_expm1_tangent_test_t, tangent_matches_reference)
 {
     EXPECT_DOUBLE_EQ(tangent(sut(GetParam().input)), GetParam().expected_tangent);
@@ -164,9 +170,47 @@ expm1_jet_t const expm1_extreme_jets[] = {
     {"large_growth_restores_underflowing_quotient", std::ldexp(1.0, expm1_max_exponent / 2),
         {std::ldexp(1.0, expm1_max_exponent / 2 + 9), std::ldexp(1.0, -expm1_max_exponent * 5 / 8)},
         std::ldexp(2.284413586539756640378751517122403422897e222, -expm1_max_exponent * 9 / 8)},
+
+    // dx/p stays subnormal before it is multiplied by exp(600), so it loses digits
+    {"large_growth_restores_subnormal_tangent", 0.75, {450.0, model_curves_expm1_test_t::denorm_min},
+        2.485492949001446810567151598797709425958e-63},
+    {"large_growth_restores_negative_subnormal_tangent", 0.75, {450.0, -model_curves_expm1_test_t::denorm_min},
+        -2.485492949001446810567151598797709425958e-63},
+
+    {"all_operands_smallest", model_curves_expm1_test_t::denorm_min,
+        {model_curves_expm1_test_t::denorm_min, model_curves_expm1_test_t::denorm_min}, expm1_e},
+    {"all_operands_largest", model_curves_expm1_test_t::max,
+        {model_curves_expm1_test_t::max, model_curves_expm1_test_t::max}, expm1_e},
 };
 INSTANTIATE_TEST_SUITE_P(
     extreme, model_curves_expm1_tangent_test_t, ValuesIn(expm1_extreme_jets), test_name_generator_t<expm1_jet_t>{});
+
+// The growth factor is exactly 1 at the origin, so the tangent is dx/p rounded once.
+struct model_curves_expm1_origin_tangent_test_t : model_curves_expm1_test_t, WithParamInterface<expm1_jet_t>
+{
+    evaluator_t const sut{params_t{.speed_scale = GetParam().speed_scale}};
+};
+
+TEST_P(model_curves_expm1_origin_tangent_test_t, checked_jet_is_exact)
+{
+    EXPECT_EQ(shaping::curve_evaluator_t{sut}(GetParam().input), (jet_t{0.0, GetParam().expected_tangent}));
+}
+
+expm1_jet_t const expm1_origin_jets[] = {
+    // 1/p is subnormal, so the unit slope has fewer digits than the result. References have 40 digits.
+    {"subnormal_reciprocal", 0x1.5555555555555p1023, {0.0, 4.0}, 3.337610787760802259909966266466070447349e-308},
+    {"subnormal_reciprocal_worst_rounding", 0x1.d5f4b3ac79505p+1023, {0.0, 4.0},
+        2.424137874454688232523522193983455735183e-308},
+
+    {"subnormal_scale", 0x3p-1074, {0.0, 0x3p-1074}, 1.0},
+    {"unit_slope_overflows_with_zero_tangent", 0x3p-1074, {0.0, 0.0}, 0.0},
+    {"result_is_largest_finite", 0.25, {0.0, model_curves_expm1_test_t::max / 4}, model_curves_expm1_test_t::max},
+    {"result_is_subnormal", 0x1p1000, {0.0, 0x3p-74}, 0x3p-1074},
+    {"result_is_smallest_negative", 0x1p1000, {0.0, -0x1p-74}, -0x1p-1074},
+    {"result_rounds_to_zero", 0x1p1000, {0.0, 0x1p-76}, 0.0},
+};
+INSTANTIATE_TEST_SUITE_P(
+    cases, model_curves_expm1_origin_tangent_test_t, ValuesIn(expm1_origin_jets), test_name_generator_t<expm1_jet_t>{});
 
 TEST_F(model_curves_expm1_test_t, zero_tangent_is_exactly_zero)
 {
@@ -258,6 +302,13 @@ TEST_P(model_curves_expm1_unit_tangent_test_t, overflowing_slope_is_rejected)
 }
 
 INSTANTIATE_TEST_SUITE_P(tangents, model_curves_expm1_unit_tangent_test_t, Values(1.0, -1.0));
+
+// the slope here is 4, so only its product with the tangent overflows
+TEST_P(model_curves_expm1_unit_tangent_test_t, overflowing_product_with_finite_slope_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(curve(jet_t{0.0, GetParam() * max / 2})); },
+        throws_diagnostic<diagnostic_t>(failure(error_t::nonfinite_derivative, 0.0)));
+}
 
 struct model_curves_expm1_nonfinite_tangent_test_t : model_curves_expm1_integration_test_t, WithParamInterface<float_t>
 {};
