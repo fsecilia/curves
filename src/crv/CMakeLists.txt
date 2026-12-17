@@ -43,6 +43,7 @@ set(lib_files
     model/curve_interpretation_reflection.hpp
     model/curves/concepts.hpp
     model/curves/curves.hpp
+    model/curves/expm1.hpp
     model/curves/log_normal.hpp
     model/curves/power_law.hpp
     model/curves/synchronous.hpp
@@ -279,6 +280,7 @@ set(regression_test_files
     model/config_test.cpp
     model/domain_test.cpp
     model/curves/concepts_test.cpp
+    model/curves/expm1_test.cpp
     model/curves/log_normal_test.cpp
     model/curves/smooth_gain_test.cpp
     model/curves/power_law_test.cpp
