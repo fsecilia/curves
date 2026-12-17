@@ -338,6 +338,7 @@ set(regression_test_files
     quadrature/construction/stack_seeder_test.cpp
     quadrature/construction/subdivider_test.cpp
     quadrature/integral_test.cpp
+    quadrature/narrow_interval_integration_test.cpp
     quadrature/partition_test.cpp
     quadrature/rule_error_test.cpp
     quadrature/rules_test.cpp
