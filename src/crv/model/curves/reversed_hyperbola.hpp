@@ -63,8 +63,7 @@ struct reversed_hyperbola_t
         [[nodiscard]] auto operator()(jet_t input) const noexcept -> jet_t
         {
             auto const x = primal(input);
-            auto const y = operator()(x);
-            return {y, scale_tangent(tangent(input), y, a_ - x)};
+            return {operator()(x), scale_tangent(tangent(input), a_ - x)};
         }
 
         /// nonnegative input coordinate below the pole
@@ -77,23 +76,25 @@ struct reversed_hyperbola_t
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
     private:
-        /// multiplies the input tangent by the slope, y/distance
+        /// multiplies the input tangent by the slope, c/distance^2
         ///
-        /// Squaring the distance or forming the slope first can leave the representable range even when dx*y/distance
-        /// is inside it. Instead, divide one factor by the distance, then multiply by the other. A distance below 1
-        /// enlarges the quotient, so divide the smaller factor to avoid overflow. Otherwise, it shrinks the quotient,
-        /// so divide the larger factor to avoid underflow.
+        /// The product can be representable even when f(x), the slope, or the squared distance is not. Split each
+        /// factor into a significand in [1/2, 1) and a power of 2. The significands combine to a magnitude in (1/4, 4),
+        /// and the exponents add far inside the range of int. Only the final ldexp can overflow or underflow, and it
+        /// does so only when the result does. A zero tangent has a zero significand, so it stays exactly zero.
         ///
-        /// For a zero tangent and finite y, the quotient is always finite. That makes the result exactly zero, even
-        /// where the slope is not representable.
-        ///
-        /// This covers normal operands. It does not recover digits that y or dx already lost to underflow, and it can
-        /// still overflow early when the distance is subnormal and both factors are below 1.
-        [[nodiscard]] static auto scale_tangent(scalar_t dx, scalar_t y, scalar_t distance) noexcept -> scalar_t
+        /// Start from c rather than f(x). Scaling cannot recover digits that f(x) already lost to underflow.
+        [[nodiscard]] auto scale_tangent(scalar_t dx, scalar_t distance) const noexcept -> scalar_t
         {
-            auto const enlarges = distance < scalar_t{1};
-            auto const y_is_smaller = y < std::abs(dx);
-            return y_is_smaller == enlarges ? y / distance * dx : dx / distance * y;
+            auto dx_exponent = 0;
+            auto c_exponent = 0;
+            auto distance_exponent = 0;
+            auto const dx_significand = std::frexp(dx, &dx_exponent);
+            auto const c_significand = std::frexp(c_, &c_exponent);
+            auto const distance_significand = std::frexp(distance, &distance_exponent);
+
+            return std::ldexp(c_significand / distance_significand * dx_significand / distance_significand,
+                c_exponent - 2 * distance_exponent + dx_exponent);
         }
 
         scalar_t a_;

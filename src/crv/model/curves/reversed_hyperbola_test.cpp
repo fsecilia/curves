@@ -62,6 +62,11 @@ TEST_P(model_curves_reversed_hyperbola_jet_test_t, jet_is_exact)
     EXPECT_EQ(sut(GetParam().input), GetParam().expected);
 }
 
+TEST_P(model_curves_reversed_hyperbola_jet_test_t, checked_evaluator_admits_jet)
+{
+    EXPECT_EQ(shaping::curve_evaluator_t{sut}(GetParam().input), GetParam().expected);
+}
+
 reversed_hyperbola_jet_t const reversed_hyperbola_ordinary_jets[] = {
     {"origin_unit", {8.0, 4.0}, {0.0, 1.0}, {0.5, 0.0625}},
     {"origin_negative_unit", {8.0, 4.0}, {0.0, -1.0}, {0.5, -0.0625}},
@@ -107,17 +112,62 @@ reversed_hyperbola_jet_t const reversed_hyperbola_extreme_jets[] = {
 INSTANTIATE_TEST_SUITE_P(extreme, model_curves_reversed_hyperbola_jet_test_t, ValuesIn(reversed_hyperbola_extreme_jets),
     test_name_generator_t<reversed_hyperbola_jet_t>{});
 
-TEST_F(model_curves_reversed_hyperbola_test_t, decimal_slope_survives_overflowing_squared_distance)
+// Factors of 3 and 1 + epsilon mark digits that must survive. All other factors are powers of 2.
+reversed_hyperbola_jet_t const reversed_hyperbola_boundary_jets[] = {
+    // f(x) is not usable as a factor of the tangent
+    {"value_underflows_to_zero", {scaled_exp2(10), scaled_exp2(-10)}, {0.0, scaled_exp2(15)}, {0.0, scaled_exp2(-15)}},
+    {"value_underflows_to_zero_with_negative_tangent", {scaled_exp2(10), scaled_exp2(-10)}, {0.0, -scaled_exp2(15)},
+        {0.0, -scaled_exp2(-15)}},
+    {"value_is_subnormal", {0x1p660, 0x1.0000000000001p-400}, {0.0, 0x1p1000}, {0x1p-1060, 0x1.0000000000001p-720}},
+
+    // subnormal operands
+    {"distance_is_subnormal", {0x1p-1060, 0x1p-1074}, {0.0, 0x1p-30}, {0x1p-14, 0x1p1016}},
+    {"distance_is_subnormal_with_negative_tangent", {0x1p-1060, 0x1p-1074}, {0.0, -0x1p-30}, {0x1p-14, -0x1p1016}},
+    {"all_operands_subnormal", {0x4p-1074, 0x1p-1074}, {0x2p-1074, 0x1p-1074}, {0.5, 0.25}},
+    {"unit_slope_overflows_with_zero_tangent", {0x1p-1060, 0x1p-1074}, {0.0, 0.0}, {0x1p-14, 0.0}},
+
+    // results at the ends of the range
+    {"all_operands_largest", {model_curves_reversed_hyperbola_test_t::max, model_curves_reversed_hyperbola_test_t::max},
+        {0.0, model_curves_reversed_hyperbola_test_t::max}, {1.0, 1.0}},
+    {"result_is_largest_finite", {1.0, model_curves_reversed_hyperbola_test_t::max / 8}, {0.75, 0.5},
+        {model_curves_reversed_hyperbola_test_t::max / 2, model_curves_reversed_hyperbola_test_t::max}},
+    {"result_is_subnormal", {0x1p500, 0x3p-74}, {0.0, 1.0}, {0x3p-574, 0x3p-1074}},
+    {"result_is_smallest_negative", {0x1p500, 0x1p-74}, {0.0, -1.0}, {0x1p-574, -0x1p-1074}},
+    {"result_rounds_to_zero", {0x1p500, 0x1p-76}, {0.0, 1.0}, {0x1p-576, 0.0}},
+};
+INSTANTIATE_TEST_SUITE_P(boundary, model_curves_reversed_hyperbola_jet_test_t,
+    ValuesIn(reversed_hyperbola_boundary_jets), test_name_generator_t<reversed_hyperbola_jet_t>{});
+
+struct reversed_hyperbola_tangent_t
 {
-    auto const large = evaluator_t{params_t{.pole_speed = 1e200, .numerator = 1e300}};
-    EXPECT_DOUBLE_EQ(tangent(large(jet_t{0.0, 1.0})), 1e-100);
+    char const* name;
+    reversed_hyperbola_t::params_t<float_t> params;
+    float_t input_tangent;
+    float_t expected;
+};
+
+struct model_curves_reversed_hyperbola_tangent_test_t : model_curves_reversed_hyperbola_test_t,
+                                                        WithParamInterface<reversed_hyperbola_tangent_t>
+{};
+
+TEST_P(model_curves_reversed_hyperbola_tangent_test_t, origin_matches_reference)
+{
+    auto const sut = shaping::curve_evaluator_t{evaluator_t{GetParam().params}};
+    EXPECT_DOUBLE_EQ(tangent(sut(jet_t{0.0, GetParam().input_tangent})), GetParam().expected);
 }
 
-TEST_F(model_curves_reversed_hyperbola_test_t, decimal_slope_survives_underflowing_squared_distance)
-{
-    auto const small = evaluator_t{params_t{.pole_speed = 1e-200, .numerator = 1e-300}};
-    EXPECT_DOUBLE_EQ(tangent(small(jet_t{0.0, 1.0})), 1e100);
-}
+// 40-digit references, computed from the represented inputs rather than from the decimal ones
+reversed_hyperbola_tangent_t const reversed_hyperbola_tangents[] = {
+    {"squared_distance_overflows", {1e200, 1e300}, 1.0, 1.000000000000000113038515830183702856317e-100},
+    {"squared_distance_underflows", {1e-200, 1e-300}, 1.0, 1.000000000000000060858567037043242351891e100},
+    {"value_underflows_to_zero", {1e200, 1e-200}, 1e300, 1.000000000000000095138778229266460429012e-300},
+    {"value_is_subnormal", {1e200, 1e-120}, 1e300, 1.000000000000000091645429182307106687516e-220},
+    {"numerator_is_subnormal", {0x1.8p-41, 0x1p-1074}, 1.0, 1.061846605941440146762057437552431979653e-299},
+    {"tangent_is_subnormal", {0.75, 0x1p300}, 0x1p-1074, 1.789207991554759252285287917602459029224e-233},
+    {"negative_tangent_is_subnormal", {0.75, 0x1p300}, -0x1p-1074, -1.789207991554759252285287917602459029224e-233},
+};
+INSTANTIATE_TEST_SUITE_P(references, model_curves_reversed_hyperbola_tangent_test_t,
+    ValuesIn(reversed_hyperbola_tangents), test_name_generator_t<reversed_hyperbola_tangent_t>{});
 
 TEST_F(model_curves_reversed_hyperbola_test_t, increases_toward_pole)
 {
@@ -287,6 +337,13 @@ TEST_P(model_curves_reversed_hyperbola_unit_tangent_test_t, overflowing_slope_is
 }
 
 INSTANTIATE_TEST_SUITE_P(tangents, model_curves_reversed_hyperbola_unit_tangent_test_t, Values(1.0, -1.0));
+
+// the slope here is 4, so only its product with the tangent overflows
+TEST_P(model_curves_reversed_hyperbola_unit_tangent_test_t, overflowing_product_with_finite_slope_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(ordinary(jet_t{0.5, GetParam() * max / 2})); },
+        throws_diagnostic<diagnostic_t>(failure(error_t::nonfinite_derivative, 0.5)));
+}
 
 struct model_curves_reversed_hyperbola_nonfinite_tangent_test_t : model_curves_reversed_hyperbola_integration_test_t,
                                                                   WithParamInterface<float_t>

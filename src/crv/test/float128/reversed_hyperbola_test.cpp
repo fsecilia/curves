@@ -127,6 +127,43 @@ TEST_F(float128_curves_reversed_hyperbola_test_t, large_tangent_survives_small_d
     EXPECT_TRUE(small(jet_t{0.0Q, scaled_exp2(8)}) == (jet_t{scaled_exp2(-5), scaled_exp2(13)}));
 }
 
+TEST_F(float128_curves_reversed_hyperbola_test_t, tangent_survives_value_that_underflows_to_zero)
+{
+    auto const sut = make_curve(scaled_exp2(10), scaled_exp2(-10));
+    EXPECT_TRUE(sut(jet_t{0.0Q, -scaled_exp2(15)}) == (jet_t{0.0Q, -scaled_exp2(-15)}));
+}
+
+// 1 + epsilon marks digits that the subnormal value cannot hold
+TEST_F(float128_curves_reversed_hyperbola_test_t, tangent_keeps_digits_lost_by_subnormal_value)
+{
+    auto const marked = 1 + limits_t::epsilon();
+    auto const sut = make_curve(ldexpq(1.0Q, 10000), ldexpq(marked, -6480));
+    EXPECT_TRUE(sut(jet_t{0.0Q, ldexpq(1.0Q, 16000)}) == (jet_t{ldexpq(1.0Q, -16480), ldexpq(marked, -10480)}));
+}
+
+// the distance and numerator are subnormal, and both the value and the input tangent are below 1
+TEST_F(float128_curves_reversed_hyperbola_test_t, tangent_survives_subnormal_distance)
+{
+    auto const sut = make_curve(ldexpq(1.0Q, -16480), denorm_min);
+    EXPECT_TRUE(sut(jet_t{0.0Q, ldexpq(1.0Q, -90)}) == (jet_t{ldexpq(1.0Q, -14), ldexpq(1.0Q, 16376)}));
+}
+
+// the exact tangent is 2^-16494/(9/4*2^-82)
+TEST_F(float128_curves_reversed_hyperbola_test_t, tangent_keeps_digits_with_subnormal_numerator)
+{
+    auto const actual = tangent(make_curve(ldexpq(1.5Q, -41), denorm_min)(jet_t{0.0Q, 1.0Q}));
+    auto const expected = ldexpq(scalar_t{4} / 9, -16494 + 82);
+    EXPECT_LE(fabsq(actual - expected), 4 * limits_t::epsilon() * expected) << actual << " vs " << expected;
+}
+
+// the exact tangent is 2^300*2^-16494/(9/16)
+TEST_F(float128_curves_reversed_hyperbola_test_t, tangent_keeps_digits_with_subnormal_input_tangent)
+{
+    auto const actual = tangent(make_curve(0.75Q, ldexpq(1.0Q, 300))(jet_t{0.0Q, denorm_min}));
+    auto const expected = ldexpq(scalar_t{16} / 9, -16494 + 300);
+    EXPECT_LE(fabsq(actual - expected), 4 * limits_t::epsilon() * expected) << actual << " vs " << expected;
+}
+
 TEST_F(float128_curves_reversed_hyperbola_test_t, small_tangent_is_valid_where_slope_overflows)
 {
     EXPECT_TRUE(overflowing(jet_t{slope_overflow, 0.25Q}) == (jet_t{max / 2, max / 2}));
