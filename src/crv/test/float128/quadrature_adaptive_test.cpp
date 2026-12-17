@@ -75,5 +75,51 @@ TEST_F(float128_adaptive_quadrature_test_t, reports_unsplittable_interval_at_its
         throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_error_reason_t::no_interior_midpoint)));
 }
 
+TEST_F(float128_adaptive_quadrature_test_t, rejects_overflowing_total_at_its_own_range)
+{
+    using error_t = antiderivative_cache_error_t<scalar_t>;
+    auto const integrand = [](scalar_t) { return 0.4Q * limits_t::max(); };
+    auto const knots = std::array{1.0Q, 2.0Q};
+    EXPECT_THAT([&] { static_cast<void>(factory(integrand, 3.0Q, 1e-28Q, knots)); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = 2.0Q, .right = 3.0Q}));
+}
+
+// the same total is ordinary at this precision
+TEST_F(float128_adaptive_quadrature_test_t, accepts_total_beyond_float64_range)
+{
+    auto const height = scalar_t{std::numeric_limits<float64_t>::max()};
+    auto const result = factory([=](scalar_t) { return height; }, 4.0Q, 1e-28Q, std::array{1.0Q, 2.0Q});
+    EXPECT_TRUE(result.antiderivative(4.0Q) == 4.0Q * height);
+}
+
+TEST_F(float128_adaptive_quadrature_test_t, rejects_coordinate_between_domain_end_and_next_float64)
+{
+    using error_t = antiderivative_error_t<scalar_t>;
+    auto const antiderivative = factory([](scalar_t x) { return x; }, 1.0Q, 1e-28Q).antiderivative;
+    auto const x = 1.0Q + 0x1p-100Q;
+    EXPECT_THAT([&] { static_cast<void>(antiderivative(x)); },
+        throws_diagnostic<error_t>(error_t{.reason = antiderivative_error_reason_t::coordinate_outside_domain,
+            .operation = antiderivative_operation_t::integral,
+            .coordinate = x}));
+}
+
+TEST_F(float128_adaptive_quadrature_test_t, cache_message_describes_segment)
+{
+    auto const exception = antiderivative_cache_exception_t<scalar_t>{
+        {.reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = 1.5Q, .right = 2.0Q}};
+    EXPECT_STREQ(
+        exception.what(), "antiderivative cache construction failed: area_total_not_finite at segment [1.5, 2]");
+}
+
+TEST_F(float128_adaptive_quadrature_test_t, query_message_describes_coordinate)
+{
+    auto const exception
+        = antiderivative_exception_t<scalar_t>{{.reason = antiderivative_error_reason_t::mean_not_finite,
+            .operation = antiderivative_operation_t::mean,
+            .coordinate = 2.5Q}};
+    EXPECT_STREQ(exception.what(), "antiderivative mean failed: mean_not_finite at 2.5");
+}
+
 } // namespace
 } // namespace crv::quadrature

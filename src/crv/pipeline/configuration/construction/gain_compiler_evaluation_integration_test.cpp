@@ -12,6 +12,11 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/pipeline/configuration/construction/authored_validator.hpp>
+#include <crv/pipeline/configuration/construction/compiler.hpp>
+#include <crv/pipeline/configuration/construction/config_builder.hpp>
+#include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
+#include <crv/pipeline/control/session.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/spline/construction/curve_target.hpp>
@@ -19,6 +24,8 @@
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <expected>
+#include <gmock/gmock.h>
 #include <limits>
 #include <vector>
 
@@ -356,6 +363,230 @@ TEST_F(gain_compiler_synthetic_curve_test_t, adjacent_knots_preserve_published_g
     evaluator = {};
     EXPECT_TRUE(compile(interpretation_t::sensitivity));
     EXPECT_EQ(gain, published);
+}
+
+// Each half of the domain has an area of 0.9 of the largest scalar. The rule and refinement accept both, so only adding
+// the second to the first can report this.
+struct gain_compiler_cache_failure_test_t : gain_compiler_synthetic_curve_test_t
+{
+    static constexpr auto expected = quadrature::antiderivative_cache_error_t<scalar_t>{
+        .reason = quadrature::antiderivative_cache_error_reason_t::area_total_not_finite,
+        .left = midpoint,
+        .right = domain_end,
+    };
+
+    auto author_invalid_curve() -> void
+    {
+        evaluator.intercept = scalar_t{0.9} * max_value / midpoint;
+        evaluator.knots = {midpoint};
+    }
+};
+
+TEST_F(gain_compiler_cache_failure_test_t, real_failure_preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    author_invalid_curve();
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{error_t{.detail = expected}}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
+
+// The production curve evaluator checks every sample itself, and a nonnegative curve cannot overflow a blended mean.
+// The retained antiderivative is therefore never the first to find a defect in a supported curve. This omits the
+// evaluator and output validation so that it is. Everything from quadrature onward is still the production graph.
+struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_test_t
+{
+    struct unvalidated_curve_builder_t
+    {
+        using error_t = synthetic_curve_builder_t::error_t;
+
+        synthetic_evaluator_t const* evaluator;
+
+        auto operator()(auto const&, model::common_curve_config_t const&, scalar_t) const
+            -> std::expected<synthetic_evaluator_t, error_t>
+        {
+            return *evaluator;
+        }
+    };
+
+    using unvalidated_sut_t
+        = gain_compiler_t<spline_policy_t, unvalidated_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
+            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+
+    unvalidated_sut_t const unvalidated_sut{
+        .shape_curve = {.evaluator = &evaluator},
+        .build_critical_points = sut.build_critical_points,
+        .build_gain_target = sut.build_gain_target,
+        .build_sensitivity_target = sut.build_sensitivity_target,
+        .build_spline = sut.build_spline,
+    };
+};
+
+struct target_evaluation_failure_case_t
+{
+    char const* name;
+    scalar_t defect_input;
+    gain_compiler_unvalidated_curve_test_t::error_t::detail_t expected;
+};
+
+struct gain_compiler_target_evaluation_failure_test_t : gain_compiler_unvalidated_curve_test_t,
+                                                        WithParamInterface<target_evaluation_failure_case_t>
+{
+    // proves that construction does not sample the defect, so that only the retained antiderivative can find it
+    auto SetUp() -> void override
+    {
+        std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+        ASSERT_TRUE(unvalidated_sut(gain, curves));
+        evaluator.scalar_defect_input = GetParam().defect_input;
+        evaluator.scalar_defect = inf_value;
+        auto const target = sut.build_sensitivity_target(evaluator, domain_end);
+        ASSERT_FALSE(target.refinement_limited);
+    }
+};
+
+TEST_P(gain_compiler_target_evaluation_failure_test_t, preserves_published_gain_and_recovers)
+{
+    auto const published = gain;
+
+    EXPECT_EQ(unvalidated_sut(gain, curves),
+        (unvalidated_sut_t::result_t{std::unexpected{error_t{.detail = GetParam().expected}}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(unvalidated_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
+
+auto target_evaluation_failure_cases() -> std::vector<target_evaluation_failure_case_t>
+{
+    using fixture_t = gain_compiler_unvalidated_curve_test_t;
+    using antiderivative_error_t = quadrature::antiderivative_error_t<scalar_t>;
+    using enum quadrature::antiderivative_operation_t;
+    auto const integrand_not_finite = quadrature::antiderivative_error_reason_t::integrand_not_finite;
+    auto const end = fixture_t::domain_end;
+    auto const residual = fixture_t::residual_node();
+
+    return {
+        {"gain_at_origin", 0.0,
+            antiderivative_error_t{.reason = integrand_not_finite, .operation = mean, .coordinate = 0.0}},
+        {"transfer_derivative_at_domain_end", end,
+            antiderivative_error_t{.reason = integrand_not_finite, .operation = derivative, .coordinate = end}},
+        // the rule finds this one, so its own diagnostic must survive
+        {"nested_rule_failure", residual / 2,
+            quadrature::rule_error_t<scalar_t>{
+                .reason = quadrature::rule_error_reason_t::result_not_finite,
+                .operation = quadrature::rule_operation_t::average,
+                .left = 0.0,
+                .right = residual,
+            }},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(samples, gain_compiler_target_evaluation_failure_test_t,
+    ValuesIn(target_evaluation_failure_cases()), test_name_generator_t<target_evaluation_failure_case_t>{});
+
+// Connects the compilers above to the production configuration compiler and session. StrictMock rejects the apply
+// request that a failed compilation must never send.
+struct gain_compiler_session_test_t : gain_compiler_unvalidated_curve_test_t
+{
+    using attachment_id_t = control::attachment_id_t;
+    using apply_result_t = std::expected<void, control::error_t>;
+    using bypass_result_t = std::expected<void, control::error_t>;
+    using devices_result_t = std::expected<std::vector<control::attachment_t>, control::error_t>;
+
+    struct mock_client_t
+    {
+        virtual ~mock_client_t() = default;
+        MOCK_METHOD(apply_result_t, apply, (attachment_id_t, runtime_t const&), (const));
+    };
+    StrictMock<mock_client_t> mock_client;
+
+    struct client_t
+    {
+        using devices_result_t = gain_compiler_session_test_t::devices_result_t;
+        using apply_result_t = gain_compiler_session_test_t::apply_result_t;
+        using bypass_result_t = gain_compiler_session_test_t::bypass_result_t;
+        using open_result_t = std::expected<client_t, control::error_t>;
+
+        mock_client_t* mock;
+
+        auto apply(attachment_id_t attachment, runtime_t const& runtime) const -> apply_result_t
+        {
+            return mock->apply(attachment, runtime);
+        }
+    };
+
+    static constexpr auto attachment = attachment_id_t{17};
+
+    model::device_t device;
+    model::profile_t profile;
+
+    auto SetUp() -> void override
+    {
+        device.dpi.value(1000);
+        std::get<0>(profile.curves.configs).interpretation.value(interpretation_t::sensitivity);
+    }
+
+    template <typename gain_compiler_t> auto make_session(gain_compiler_t const& compile_gain)
+    {
+        using output_transform_builder_t
+            = construction::output_transform_builder_t<pipeline::output_transform_t<pipeline_t::gain_t::y_t>>;
+        using config_builder_t
+            = construction::config_builder_t<velocity_scale_builder_t, half_life_builder_t, output_transform_builder_t>;
+        using authored_validator_t = construction::authored_validator_t<half_life_builder_t>;
+        using compiler_t = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t,
+            pipeline_t::validator_t>;
+
+        return control::generic::session_t<compiler_t, client_t>{
+            compiler_t{
+                .validate_authored = authored_validator_t{half_life_builder_t{}},
+                .build_config
+                = config_builder_t{velocity_scale_builder_t{}, half_life_builder_t{}, output_transform_builder_t{}},
+                .compile_gain = compile_gain,
+                .validate_runtime = pipeline_t::validator_t{},
+            },
+            client_t{&mock_client}};
+    }
+
+    auto expect_failure_then_recovery(auto const& session, error_t::detail_t const& expected) -> void
+    {
+        using session_t = std::remove_cvref_t<decltype(session)>;
+        using compiler_error_t = session_t::compiler_error_t;
+
+        EXPECT_EQ(session.apply(device, profile, attachment),
+            (typename session_t::apply_result_t{
+                std::unexpected{typename session_t::apply_error_t{compiler_error_t{error_t{.detail = expected}}}}}));
+        Mock::VerifyAndClearExpectations(&mock_client);
+
+        evaluator = {};
+        EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
+        EXPECT_TRUE(session.apply(device, profile, attachment));
+    }
+};
+
+TEST_F(gain_compiler_session_test_t, cache_failure_sends_nothing_and_corrected_curve_applies)
+{
+    evaluator.intercept = scalar_t{0.9} * max_value / midpoint;
+    evaluator.knots = {midpoint};
+
+    expect_failure_then_recovery(make_session(sut), gain_compiler_cache_failure_test_t::expected);
+}
+
+TEST_F(gain_compiler_session_test_t, retained_evaluation_failure_sends_nothing_and_corrected_curve_applies)
+{
+    evaluator.scalar_defect_input = domain_end;
+    evaluator.scalar_defect = inf_value;
+
+    expect_failure_then_recovery(make_session(unvalidated_sut),
+        quadrature::antiderivative_error_t<scalar_t>{
+            .reason = quadrature::antiderivative_error_reason_t::integrand_not_finite,
+            .operation = quadrature::antiderivative_operation_t::derivative,
+            .coordinate = domain_end,
+        });
 }
 
 // replaces partition building, because the production builder cannot emit an invalid scalar partition

@@ -342,6 +342,63 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unspl
         "Curve accuracy run aborted: adaptive quadrature no_interior_midpoint; interval [3, 3.0000000000000004]\n");
 }
 
+// The rule and refinement accept every segment, but the running total overflows at the last one.
+TEST_F(curve_accuracy_boundary_integration_test_t, real_cache_detects_overflowing_total_and_next_run_completes)
+{
+    constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const run_build = [&](scalar_t height) {
+        return boundary([&] {
+            auto const knots = std::array{scalar_t{1}, scalar_t{2}, scalar_t{3}};
+            output << build_target([=](scalar_t) { return height; }, scalar_t{4}, knots).target.gain(scalar_t{4});
+            return EXIT_SUCCESS;
+        });
+    };
+
+    EXPECT_EQ(run_build(0.3 * max_value), EXIT_FAILURE);
+    EXPECT_EQ(
+        diagnostics.str(), "Curve accuracy run aborted: antiderivative cache area_total_not_finite; segment [3, 4]\n");
+    EXPECT_TRUE(output.str().empty());
+
+    diagnostics.str("");
+    EXPECT_EQ(run_build(2.0), EXIT_SUCCESS);
+    EXPECT_EQ(output.str(), "2");
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+// No rule samples the origin, so the retained antiderivative finds this defect while the sweep is running.
+TEST_F(curve_accuracy_boundary_integration_test_t, real_antiderivative_detects_invalid_mean_and_next_run_completes)
+{
+    auto defect = std::numeric_limits<scalar_t>::infinity();
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const target
+        = build_target([&](scalar_t x) { return x == scalar_t{0} ? defect : scalar_t{2}; }, scalar_t{4}).target;
+    auto const reference = [&target](scalar_t x) { return target.gain(x); };
+    auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
+        approximation_t{&mock_approximation}, reference, output};
+    auto const run_sweep = [&] {
+        return boundary([&] {
+            runner.run_uniform(range_t{fixed_t{0}, fixed_t{3}, fixed_t{1}});
+            return EXIT_SUCCESS;
+        });
+    };
+    EXPECT_CALL(mock_approximation, evaluate(_)).WillRepeatedly(Return(fixed_t{2}));
+
+    EXPECT_EQ(run_sweep(), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: antiderivative mean integrand_not_finite; input 0\n");
+    EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
+
+    defect = 2.0;
+    diagnostics.str("");
+    EXPECT_EQ(run_sweep(), EXIT_SUCCESS);
+    EXPECT_THAT(output.str(), HasSubstr("diff:\nsample count = 3"));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
 TEST_F(curve_accuracy_boundary_integration_test_t, unrelated_reference_exception_is_not_translated)
 {
     EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(foreign_error_t{17}));
