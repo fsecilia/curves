@@ -85,6 +85,7 @@ public:
     ///
     /// \throws partition_exception_t<scalar_t> before evaluating the integrand if the domain or critical points are
     /// invalid
+    /// \throws rule_exception_t<scalar_t> if the default rule cannot produce a valid result over some interval
     template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
         requires detail::quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>
     [[nodiscard]] auto operator()(integrand_t integrand, scalar_t domain_end, scalar_t tolerance,

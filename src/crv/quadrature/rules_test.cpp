@@ -6,12 +6,17 @@
 #include "rules.hpp"
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/rule_error.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
+#include <format>
 #include <gmock/gmock.h>
+#include <limits>
 #include <numbers>
 #include <numeric>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace crv::quadrature::rules {
 namespace {
@@ -110,6 +115,20 @@ static_assert(k15_exact.error > 1e-8);
 constexpr auto demonstrated_failure = rule.estimate(0.0, 1.0, [](scalar_t x) { return power(x, 40); });
 static_assert(abs(demonstrated_failure.sum - (1.0 / 41.0)) > std::numeric_limits<scalar_t>::epsilon());
 static_assert(demonstrated_failure.error > 1e-8);
+
+// reversed bounds negate the area but not the error
+constexpr auto reversed = rule.estimate(1.0, 0.0, [](scalar_t x) { return power(x, 23); });
+static_assert(near(reversed.sum, -1.0 / 24.0));
+static_assert(near(reversed.error, k15_exact.error, 1e-15));
+
+// a zero area, zero error, and zero mean are valid results
+constexpr auto zero_integrand = [](scalar_t) { return 0.0; };
+static_assert(rule.estimate(0.0, 1.0, zero_integrand) == gauss_kronrod_t<scalar_t>::estimate_t{0.0, 0.0});
+static_assert(rule.integrate(0.0, 1.0, zero_integrand) == 0.0);
+static_assert(rule.average(0.0, 1.0, zero_integrand) == 0.0);
+
+// a negative mean is valid
+static_assert(near(rule.average(2.0, 6.0, [](scalar_t x) { return -x; }), -4.0));
 
 // ====================================================================================================================
 // runtime tests
@@ -329,6 +348,201 @@ sampling_case_t const sampling_cases[] = {
     {operation_t::average, 7, true},
 };
 INSTANTIATE_TEST_SUITE_P(sampling, quadrature_rule_sampling_test_t, ValuesIn(sampling_cases));
+
+// --------------------------------------------------------------------------------------------------------------------
+// invalid results
+// --------------------------------------------------------------------------------------------------------------------
+
+constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
+constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
+
+constexpr operation_t operations[] = {operation_t::estimate, operation_t::integrate, operation_t::average};
+
+struct nonfinite_sample_case_t
+{
+    std::string name;
+    operation_t operation;
+    scalar_t coordinate;
+    scalar_t value;
+};
+
+// published K15 nodes mapped by hand onto [2, 6], rather than taken from the rule
+auto nonfinite_sample_cases() -> std::vector<nonfinite_sample_case_t>
+{
+    struct node_t
+    {
+        char const* name;
+        scalar_t coordinate;
+    };
+    struct value_t
+    {
+        char const* name;
+        scalar_t value;
+    };
+    node_t const nodes[] = {
+        {"center", 4.0},
+        {"g7_node_right", 4.0 + 2 * 0.741531185599394},
+        {"k15_only_node_left", 4.0 - 2 * 0.586087235467691},
+        {"outermost_left", 4.0 - 2 * 0.991455371120813},
+    };
+    value_t const values[] = {{"nan", nan_value}, {"positive_infinity", inf_value}, {"negative_infinity", -inf_value}};
+
+    auto result = std::vector<nonfinite_sample_case_t>{};
+    for (auto const operation : operations)
+    {
+        for (auto const& node : nodes)
+        {
+            for (auto const& value : values)
+            {
+                result.push_back({std::format("{}_{}_{}", operation_name(operation), node.name, value.name), operation,
+                    node.coordinate, value.value});
+            }
+        }
+    }
+    return result;
+}
+
+struct quadrature_rule_nonfinite_sample_test_t : quadrature_rule_test_t, WithParamInterface<nonfinite_sample_case_t>
+{};
+
+TEST_P(quadrature_rule_nonfinite_sample_test_t, reports_operation_and_interval)
+{
+    auto const& param = GetParam();
+    auto hits = int_t{0};
+    auto const defective = [&](scalar_t x) {
+        if (!near(x, param.coordinate)) return scalar_t{3};
+        ++hits;
+        return param.value;
+    };
+
+    EXPECT_THAT([&] { static_cast<void>(evaluate(param.operation, 2.0, 6.0, defective)); },
+        throws_diagnostic<rule_error_t<scalar_t>>(rule_error_t<scalar_t>{
+            .reason = rule_error_reason_t::result_not_finite,
+            .operation = param.operation,
+            .left = 2.0,
+            .right = 6.0,
+        }));
+    EXPECT_EQ(hits, 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(samples, quadrature_rule_nonfinite_sample_test_t, ValuesIn(nonfinite_sample_cases()),
+    test_name_generator_t<nonfinite_sample_case_t>{});
+
+struct quadrature_rule_invalid_result_test_t : quadrature_rule_test_t, WithParamInterface<operation_t>
+{
+    using error_t = rule_error_t<scalar_t>;
+
+    auto expect_nonfinite_result(scalar_t left, scalar_t right, auto const& integrand) const -> void
+    {
+        EXPECT_THAT([&] { static_cast<void>(evaluate(GetParam(), left, right, integrand)); },
+            throws_diagnostic<error_t>(error_t{
+                .reason = rule_error_reason_t::result_not_finite,
+                .operation = GetParam(),
+                .left = left,
+                .right = right,
+            }));
+    }
+};
+
+// opposite infinities in one pair add up to NaN
+TEST_P(quadrature_rule_invalid_result_test_t, rejects_opposite_infinities)
+{
+    expect_nonfinite_result(2.0, 6.0, [](scalar_t x) {
+        return x < 2.5 ? -inf_value : x > 5.5 ? inf_value : scalar_t{0};
+    });
+}
+
+// the exact area is max / 2 and the exact mean is max, but each unweighted pair overflows
+TEST_P(quadrature_rule_invalid_result_test_t, rejects_pair_overflow_despite_representable_answer)
+{
+    expect_nonfinite_result(0.0, 0.5, [](scalar_t) { return max_value; });
+}
+
+// every pair sums to max exactly, so only the accumulated sum overflows
+TEST_P(quadrature_rule_invalid_result_test_t, rejects_accumulated_overflow)
+{
+    expect_nonfinite_result(0.0, 0.5, [](scalar_t x) { return x == 0.25 ? max_value : max_value / 2; });
+}
+
+TEST_P(quadrature_rule_invalid_result_test_t, reports_reversed_bounds_as_given)
+{
+    expect_nonfinite_result(6.0, 2.0, [](scalar_t) { return nan_value; });
+}
+
+// a rule failure from a nested quadrature keeps its own operation and interval
+TEST_P(quadrature_rule_invalid_result_test_t, propagates_nested_rule_failure_unchanged)
+{
+    auto const nested = error_t{
+        .reason = rule_error_reason_t::error_not_finite,
+        .operation = operation_t::estimate,
+        .left = 8.0,
+        .right = 9.0,
+    };
+    EXPECT_CALL(mock_integrand, call).WillOnce(throw_diagnostic_t{nested});
+
+    EXPECT_THAT(
+        [&] { static_cast<void>(evaluate(GetParam(), 2.0, 6.0, integrand)); }, throws_diagnostic<error_t>(nested));
+}
+
+INSTANTIATE_TEST_SUITE_P(operations, quadrature_rule_invalid_result_test_t, ValuesIn(operations));
+
+struct quadrature_rule_overflow_test_t : quadrature_rule_test_t
+{
+    using error_t = rule_error_t<scalar_t>;
+
+    // loads the center and G7 nodes of [0, 2], which G7 weighs about twice as heavily as K15 does
+    static auto g7_only_overflow(scalar_t x) -> scalar_t
+    {
+        if (x == 1.0) return max_value;
+        auto const offset = abs(x - 1.0);
+        auto const is_g7_node
+            = near(offset, 0.405845151377397) || near(offset, 0.741531185599394) || near(offset, 0.949107912342759);
+        return is_g7_node ? max_value / 2 : scalar_t{0};
+    }
+};
+
+TEST_F(quadrature_rule_overflow_test_t, estimate_rejects_nonfinite_error_beside_finite_area)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut.estimate(0.0, 2.0, g7_only_overflow)); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = rule_error_reason_t::error_not_finite,
+            .operation = operation_t::estimate,
+            .left = 0.0,
+            .right = 2.0,
+        }));
+}
+
+TEST_F(quadrature_rule_overflow_test_t, integral_without_error_estimate_remains_valid)
+{
+    EXPECT_NEAR(sut.integrate(0.0, 2.0, g7_only_overflow) / max_value, 0.604, 1e-3);
+}
+
+// the exact area is 4 * max
+TEST_F(quadrature_rule_overflow_test_t, integral_rejects_overflow_from_width)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut.integrate(0.0, 16.0, [](scalar_t) { return max_value / 4; })); },
+        throws_diagnostic<error_t>(Field(&error_t::reason, rule_error_reason_t::result_not_finite)));
+}
+
+TEST_F(quadrature_rule_overflow_test_t, mean_remains_valid_when_area_overflows)
+{
+    auto const mean = sut.average(0.0, 16.0, [](scalar_t) { return max_value / 4; });
+    EXPECT_NEAR(mean / max_value, 0.25, 1e-15);
+}
+
+TEST_F(quadrature_rule_test_t, zero_width_mean_rejects_nonfinite_sample)
+{
+    using error_t = rule_error_t<scalar_t>;
+    EXPECT_CALL(mock_integrand, call(2.0)).WillOnce(Return(nan_value));
+    EXPECT_THAT([&] { sut.average(2.0, 2.0, integrand); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = rule_error_reason_t::result_not_finite,
+            .operation = operation_t::average,
+            .left = 2.0,
+            .right = 2.0,
+        }));
+}
 
 } // namespace
 } // namespace crv::quadrature::rules

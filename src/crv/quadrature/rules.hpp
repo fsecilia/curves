@@ -8,6 +8,8 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/abs.hpp>
+#include <crv/quadrature/rule_error.hpp>
+#include <cmath>
 #include <concepts>
 #include <numeric>
 
@@ -17,6 +19,13 @@ namespace crv::quadrature::rules {
 ///
 /// Bounds may be signed, reversed, or equal. At zero width, the integral and its error are exactly zero and the
 /// integrand is not called. The mean is the integrand at that point.
+///
+/// Every returned value is finite. An operation that cannot produce one throws rule_exception_t<scalar_t>. Exceptions
+/// from the integrand propagate unchanged.
+///
+/// Only completed sums are checked. The weights are positive, so a nonfinite sample or partial sum can never become
+/// finite again. A sum may still overflow when the exact integral or mean is representable. That is reported as
+/// result_not_finite rather than repaired.
 template <typename t_scalar_t> struct gauss_kronrod_t
 {
     using scalar_t = t_scalar_t;
@@ -70,6 +79,9 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         static_cast<scalar_t>(0x1.092f69f826d56a7388d1b72c6454p-3Q),
     };
 
+    /// integrates over [left, right], returns area and error estimate
+    ///
+    /// \throws rule_exception_t<scalar_t> if the area or error is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
     {
@@ -117,6 +129,10 @@ template <typename t_scalar_t> struct gauss_kronrod_t
 
         auto const sum = k15_sum * half_width;
 
+        // G7 weighs its samples more heavily than K15 does, so its sum can overflow alone
+        require_finite(sum, rule_error_reason_t::result_not_finite, rule_operation_t::estimate, left, right);
+        require_finite(error, rule_error_reason_t::error_not_finite, rule_operation_t::estimate, left, right);
+
         return estimate_t{sum, error};
     }
 
@@ -124,10 +140,12 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     ///
     /// K15 integral is k15_sum * half_width. Dividing by full width cancels that scale, so the mean is simply
     /// k15_sum / 2. Computing it directly avoids forming a tiny integral first.
+    ///
+    /// \throws rule_exception_t<scalar_t> if the mean is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
-        if (left == right) return integrand(left);
+        if (left == right) return finite_mean(integrand(left), left, right);
 
         auto const midpoint = std::midpoint(left, right);
         auto const half_width = (right - left) / scalar_t{2};
@@ -143,9 +161,12 @@ template <typename t_scalar_t> struct gauss_kronrod_t
             k15_sum += k15_weights[i] * symmetric_sum;
         }
 
-        return k15_sum / scalar_t{2};
+        return finite_mean(k15_sum / scalar_t{2}, left, right);
     }
 
+    /// integrates over [left, right], returns area
+    ///
+    /// \throws rule_exception_t<scalar_t> if the area is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
@@ -168,12 +189,33 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         }
 
         auto const sum = k15_sum * half_width;
+        require_finite(sum, rule_error_reason_t::result_not_finite, rule_operation_t::integrate, left, right);
 
         return sum;
     }
 
     constexpr auto operator<=>(gauss_kronrod_t const&) const noexcept -> auto = default;
     constexpr auto operator==(gauss_kronrod_t const&) const noexcept -> bool = default;
+
+private:
+    static constexpr auto finite_mean(scalar_t mean, scalar_t left, scalar_t right) -> scalar_t
+    {
+        require_finite(mean, rule_error_reason_t::result_not_finite, rule_operation_t::average, left, right);
+        return mean;
+    }
+
+    static constexpr auto require_finite(
+        scalar_t value, rule_error_reason_t reason, rule_operation_t operation, scalar_t left, scalar_t right) -> void
+    {
+        if (!std::isfinite(value)) reject(reason, operation, left, right);
+    }
+
+    [[noreturn]] static auto reject(
+        rule_error_reason_t reason, rule_operation_t operation, scalar_t left, scalar_t right) -> void
+    {
+        throw rule_exception_t<scalar_t>{
+            rule_error_t<scalar_t>{.reason = reason, .operation = operation, .left = left, .right = right}};
+    }
 };
 
 } // namespace crv::quadrature::rules
