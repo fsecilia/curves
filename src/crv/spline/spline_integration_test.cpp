@@ -467,6 +467,30 @@ TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_ga
     expect_published(retry_target, retry_points);
 }
 
+// The transfer is finite at every sample, but its Hermite coefficients are not. The interval before the knot has
+// already been seeded, so the workspace holds a partial result when construction stops.
+TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_polynomial_failure)
+{
+    using polynomial_error_t = segment_polynomial_error_t<scalar_t, x_t>;
+
+    auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    auto const original = spline;
+
+    auto const failure_target = target_t{std::numeric_limits<scalar_t>::max() / (2 * policy_t::domain_end)};
+    EXPECT_THAT([&] { static_cast<void>(generator(spline, failure_target, {x_t{8}})); },
+        throws_diagnostic<polynomial_error_t>(polynomial_error_t{
+            .reason = segment_polynomial_error_reason_t::normalized_coefficient_not_finite,
+            .degree = 2,
+            .left = x_t{8},
+            .right = policy_t::domain_end_fixed,
+        }));
+    expect_preserved(original);
+
+    ASSERT_TRUE(generator(spline, retry_target, retry_points));
+    expect_published(retry_target, retry_points);
+}
+
 struct spline_generator_seed_admission_integration_test_t : spline_generator_reuse_integration_test_t
 {
     static constexpr auto max_segment_count = int_t{policy_t::max_segment_count};

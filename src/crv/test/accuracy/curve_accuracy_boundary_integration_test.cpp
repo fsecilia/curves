@@ -320,6 +320,35 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_transfer_overflo
     EXPECT_TRUE(output.str().empty());
 }
 
+// The transfer is finite at every sample, so only the real interval factory can report this. Sampling the gain at the
+// right endpoint is the last thing construction does before it stops.
+TEST_F(curve_accuracy_boundary_integration_test_t, construction_polynomial_overflow_aborts_before_any_sweep)
+{
+    using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+    using factory_t = spline::spline_factory_t<policy_t, spline::spline_generator_factory_t<policy_t>>;
+    auto const end = static_cast<scalar_t>(policy_t::domain_end);
+    auto const gain = std::numeric_limits<scalar_t>::max() / (scalar_t{2} * end);
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{0})).WillOnce(Return(gain));
+    EXPECT_CALL(mock_curve, evaluate(jet_t{end / scalar_t{2}, 1.0})).WillOnce(Return(jet_t{gain, 0.0}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t{end, 1.0})).WillOnce(Return(jet_t{gain, 0.0}));
+
+    auto const status = boundary([this] {
+        auto const target = spline::gain_curve_target_t{curve};
+        auto approximation = policy_t::spline_t{};
+        auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
+        if (!construction) return report_construction_failure(diagnostics, construction.error());
+        sweep();
+        return EXIT_SUCCESS;
+    });
+
+    EXPECT_EQ(status, EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: segment polynomial normalized_coefficient_not_finite; degree 2; "
+        "interval [0 (0), 1152921504606846976 (256)]\n");
+    EXPECT_TRUE(output.str().empty());
+}
+
 // The real rule detects this failure in a residual mean. No accuracy executable integrates a sensitivity curve yet, so
 // this covers the boundary and sweep runner rather than a shipped tool.
 TEST_F(curve_accuracy_boundary_integration_test_t, real_quadrature_detects_invalid_residual_and_next_run_completes)
