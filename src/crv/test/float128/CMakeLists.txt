@@ -137,7 +137,10 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
         endif()
 
         if (BUILD_TESTING)
-            add_executable(float128_tests float128_test.cpp)
+            add_executable(float128_tests
+                float128_test.cpp
+                quadrature_rules_test.cpp
+            )
             set_target_properties(float128_tests PROPERTIES CXX_EXTENSIONS TRUE)
             target_link_libraries(float128_tests PRIVATE float128 testing)
             add_test(NAME float128_tests COMMAND float128_tests)
