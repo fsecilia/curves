@@ -16,6 +16,7 @@ namespace {
 struct curve_accuracy_boundary_test_t : Test
 {
     using scalar_t = float_t;
+    using x_t = fixed_t<int64_t, 52>;
     using reason_t = shaping::curve_evaluation_error_t;
     using diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
@@ -42,7 +43,7 @@ struct curve_accuracy_boundary_test_t : Test
     };
     run_t const run{&mock_run};
     std::ostringstream diagnostics;
-    curve_accuracy_boundary_t<scalar_t> boundary{diagnostics};
+    curve_accuracy_boundary_t<scalar_t, x_t> boundary{diagnostics};
 };
 
 TEST_F(curve_accuracy_boundary_test_t, returns_the_operations_success_status)
@@ -205,6 +206,69 @@ TEST_F(curve_accuracy_boundary_test_t, curve_target_failure_in_another_precision
         .reason = spline::curve_target_error_reason_t::tangent_not_finite,
         .operation = spline::curve_target_operation_t::transfer_jet,
         .coordinate = 2.5f,
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_test_t, reports_polynomial_tangent_and_exact_interval)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{spline::segment_polynomial_error_t<scalar_t, x_t>{
+            .reason = spline::segment_polynomial_error_reason_t::right_tangent_not_finite,
+            .degree = std::nullopt,
+            .left = x_t{0},
+            .right = to_fixed<x_t>(scalar_t{1} / scalar_t{3}),
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: segment polynomial right_tangent_not_finite; "
+        "interval [0 (0), 1501199875790165 (0.33333333333333326)]\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, reports_polynomial_degree_and_distinguishes_adjacent_endpoints)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{spline::segment_polynomial_error_t<scalar_t, x_t>{
+            .reason = spline::segment_polynomial_error_reason_t::local_coefficient_not_finite,
+            .degree = 3,
+            .left = x_t{2},
+            .right = x_t{2} + x_t::literal(1),
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: segment polynomial local_coefficient_not_finite; degree 3; "
+        "interval [9007199254740992 (2), 9007199254740993 (2)]\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, polynomial_failure_in_another_precision_propagates_without_a_report)
+{
+    using other_diagnostic_t = spline::segment_polynomial_error_t<float32_t, x_t>;
+    auto const error = other_diagnostic_t{
+        .reason = spline::segment_polynomial_error_reason_t::normalized_coefficient_not_finite,
+        .degree = 2,
+        .left = x_t{1},
+        .right = x_t{2},
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_test_t, polynomial_failure_in_another_fixed_format_propagates_without_a_report)
+{
+    using other_x_t = fixed_t<int64_t, 16>;
+    using other_diagnostic_t = spline::segment_polynomial_error_t<scalar_t, other_x_t>;
+    auto const error = other_diagnostic_t{
+        .reason = spline::segment_polynomial_error_reason_t::normalized_coefficient_not_finite,
+        .degree = 2,
+        .left = other_x_t{1},
+        .right = other_x_t{2},
     };
     EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
 

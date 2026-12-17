@@ -6,6 +6,8 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/math/fixed/fixed.hpp>
+#include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/fixed/io.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
@@ -14,6 +16,8 @@
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <concepts>
 #include <cstdlib>
 #include <iomanip>
 #include <limits>
@@ -50,8 +54,10 @@ auto report_construction_failure(std::ostream& diagnostics, spline::spline_const
     return EXIT_FAILURE;
 }
 
-// aborts the entire run on an authored evaluation, quadrature, or target failure; unrelated exceptions propagate
-template <typename scalar_t> struct curve_accuracy_boundary_t
+// aborts the entire run on an authored evaluation, quadrature, target, or polynomial failure
+//
+// Only failures in the given scalar and fixed types are handled. Every other exception propagates.
+template <std::floating_point scalar_t, is_fixed x_t> struct curve_accuracy_boundary_t
 {
     std::ostream& diagnostics;
 
@@ -110,6 +116,16 @@ template <typename scalar_t> struct curve_accuracy_boundary_t
                         << error_name(diagnostic.reason) << "; input "
                         << std::setprecision(std::numeric_limits<scalar_t>::max_digits10) << diagnostic.coordinate
                         << '\n';
+            return EXIT_FAILURE;
+        }
+        catch (spline::segment_polynomial_exception_t<scalar_t, x_t> const& exception)
+        {
+            auto const& diagnostic = exception.diagnostic();
+            diagnostics << "Curve accuracy run aborted: segment polynomial " << error_name(diagnostic.reason);
+            if (diagnostic.degree) diagnostics << "; degree " << *diagnostic.degree;
+            diagnostics << "; interval [" << std::setprecision(std::numeric_limits<scalar_t>::max_digits10)
+                        << diagnostic.left.value << " (" << from_fixed<scalar_t>(diagnostic.left) << "), "
+                        << diagnostic.right.value << " (" << from_fixed<scalar_t>(diagnostic.right) << ")]\n";
             return EXIT_FAILURE;
         }
     }

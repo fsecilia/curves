@@ -30,6 +30,7 @@ struct curve_accuracy_boundary_integration_test_t : Test
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
     using fixed_t = crv::fixed_t<int64_t, 16>;
+    using x_t = spline::prod_pipeline_config_t::x_t;
     using range_t = sweep_range_t<fixed_t>;
     using metrics_t = error_metrics_t<error_metrics_policy_t<fixed_t, scalar_t, fixed_t>>;
     using reason_t = shaping::curve_evaluation_error_t;
@@ -71,7 +72,7 @@ struct curve_accuracy_boundary_integration_test_t : Test
 
     std::ostringstream output;
     std::ostringstream diagnostics;
-    curve_accuracy_boundary_t<scalar_t> boundary{diagnostics};
+    curve_accuracy_boundary_t<scalar_t, x_t> boundary{diagnostics};
     range_t const range{fixed_t{1}, fixed_t{4}, fixed_t{1}};
 
     static auto evaluation_failure(reason_t reason, scalar_t coordinate) -> diagnostic_t

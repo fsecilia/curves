@@ -100,7 +100,8 @@ struct curves_test_t
 
 auto main(int, char*[]) -> int
 {
-    return accuracy::curve_accuracy_boundary_t<reference_float_t>{std::cerr}(curves_test_t{std::cout, std::cerr});
+    using boundary_t = accuracy::curve_accuracy_boundary_t<reference_float_t, curves_test_t::in_t>;
+    return boundary_t{std::cerr}(curves_test_t{std::cout, std::cerr});
 }
 
 } // namespace
