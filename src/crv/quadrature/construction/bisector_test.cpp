@@ -4,8 +4,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "bisector.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -406,6 +408,139 @@ TEST_F(quadrature_bisector_exception_test_t, right_estimate_exception_after_left
     EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
     EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// child estimates
+// --------------------------------------------------------------------------------------------------------------------
+
+using limits_t = std::numeric_limits<float_t>;
+constexpr auto nan_value = limits_t::quiet_NaN();
+constexpr auto inf_value = limits_t::infinity();
+constexpr auto max_value = limits_t::max();
+
+struct invalid_child_case_t
+{
+    char const* name;
+    float_t area;
+    float_t error;
+    adaptive_error_reason_t reason;
+};
+
+struct quadrature_bisector_invalid_child_test_t : quadrature_bisector_exception_test_t,
+                                                  WithParamInterface<invalid_child_case_t>
+{
+    using error_t = adaptive_error_t<scalar_t>;
+
+    estimate_t const invalid{GetParam().area, GetParam().error};
+
+    static auto failure(scalar_t left, scalar_t right) -> error_t
+    {
+        return {.reason = GetParam().reason, .left = left, .right = right};
+    }
+};
+
+TEST_P(quadrature_bisector_invalid_child_test_t, invalid_left_child_stops_before_right)
+{
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(invalid));
+    EXPECT_THAT([&] { sut(integral, parent); }, throws_diagnostic<error_t>(failure(0.0, 3.0)));
+}
+
+TEST_P(quadrature_bisector_invalid_child_test_t, invalid_right_child_is_reported_over_its_own_bounds)
+{
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(invalid));
+    EXPECT_THAT([&] { sut(integral, parent); }, throws_diagnostic<error_t>(failure(3.0, 6.0)));
+}
+
+invalid_child_case_t const invalid_child_cases[] = {
+    {"nan_area", nan_value, 0.0, adaptive_error_reason_t::child_area_not_finite},
+    {"positive_infinite_area", inf_value, 0.0, adaptive_error_reason_t::child_area_not_finite},
+    {"negative_infinite_area", -inf_value, 0.0, adaptive_error_reason_t::child_area_not_finite},
+    {"nan_error", 1.0, nan_value, adaptive_error_reason_t::child_error_not_finite},
+    {"positive_infinite_error", 1.0, inf_value, adaptive_error_reason_t::child_error_not_finite},
+    {"negative_infinite_error", 1.0, -inf_value, adaptive_error_reason_t::child_error_not_finite},
+    {"negative_error", 1.0, -limits_t::denorm_min(), adaptive_error_reason_t::child_error_negative},
+};
+INSTANTIATE_TEST_SUITE_P(children, quadrature_bisector_invalid_child_test_t, ValuesIn(invalid_child_cases),
+    test_name_generator_t<invalid_child_case_t>{});
+
+// --------------------------------------------------------------------------------------------------------------------
+// combined estimates
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_bisector_combination_test_t : quadrature_bisector_exception_test_t
+{
+    auto refine(scalar_t coarse_area, estimate_t left, estimate_t right) -> refinement_t<scalar_t>
+    {
+        EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(left));
+        EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(right));
+        auto segment = parent;
+        segment.coarse_integral = coarse_area;
+        return sut(integral, segment);
+    }
+};
+
+// every operand here is finite, and each case overflows exactly one operation
+struct combination_overflow_case_t
+{
+    char const* name;
+    float_t coarse_area;
+    float_t left_area;
+    float_t left_error;
+    float_t right_area;
+    float_t right_error;
+    adaptive_error_reason_t reason;
+};
+
+struct quadrature_bisector_combination_overflow_test_t : quadrature_bisector_combination_test_t,
+                                                         WithParamInterface<combination_overflow_case_t>
+{};
+
+TEST_P(quadrature_bisector_combination_overflow_test_t, reports_operation_over_parent)
+{
+    using error_t = adaptive_error_t<scalar_t>;
+    auto const& param = GetParam();
+    EXPECT_THAT(
+        [&] { refine(param.coarse_area, {param.left_area, param.left_error}, {param.right_area, param.right_error}); },
+        throws_diagnostic<error_t>(error_t{.reason = param.reason, .left = 0.0, .right = 6.0}));
+}
+
+combination_overflow_case_t const combination_overflow_cases[] = {
+    {"positive_area_sum", 0.0, 0.75 * max_value, 0.0, 0.75 * max_value, 0.0,
+        adaptive_error_reason_t::area_sum_not_finite},
+    {"negative_area_sum", 0.0, -0.75 * max_value, 0.0, -0.75 * max_value, 0.0,
+        adaptive_error_reason_t::area_sum_not_finite},
+    {"error_sum", 0.0, 1.0, 0.75 * max_value, -1.0, 0.75 * max_value, adaptive_error_reason_t::error_sum_not_finite},
+    {"positive_area_difference", -0.75 * max_value, 0.75 * max_value, 0.0, 0.0, 0.0,
+        adaptive_error_reason_t::area_difference_not_finite},
+    {"negative_area_difference", 0.75 * max_value, -0.75 * max_value, 0.0, 0.0, 0.0,
+        adaptive_error_reason_t::area_difference_not_finite},
+};
+INSTANTIATE_TEST_SUITE_P(overflows, quadrature_bisector_combination_overflow_test_t,
+    ValuesIn(combination_overflow_cases), test_name_generator_t<combination_overflow_case_t>{});
+
+TEST_F(quadrature_bisector_combination_test_t, accepts_largest_finite_combination)
+{
+    auto const refinement = refine(0.0, {0.5 * max_value, 0.5 * max_value}, {0.5 * max_value, 0.5 * max_value});
+    EXPECT_EQ(refinement.refined_integral, max_value);
+    EXPECT_EQ(refinement.refined_error, max_value);
+}
+
+TEST_F(quadrature_bisector_combination_test_t, canceling_children_may_have_zero_area_and_error)
+{
+    auto const refinement = refine(0.0, {-4.0, 0.0}, {4.0, 0.0});
+    EXPECT_EQ(refinement.refined_integral, 0.0);
+    EXPECT_EQ(refinement.refined_error, 0.0);
+}
+
+TEST_F(quadrature_bisector_combination_test_t, child_tolerance_may_round_to_zero)
+{
+    auto segment = parent;
+    segment.tolerance = limits_t::denorm_min();
+    EXPECT_CALL(mock_integral, estimate).Times(2).WillRepeatedly(Return(estimate_t{1.0, 0.0}));
+
+    EXPECT_EQ(sut(integral, segment).left.tolerance, 0.0);
 }
 
 } // namespace

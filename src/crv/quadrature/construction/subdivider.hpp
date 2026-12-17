@@ -27,6 +27,10 @@ struct refinement_decision_t
 };
 
 /// decides whether a segment should be refined further
+///
+/// This cannot fail when its inputs meet the contracts of segment_t and refinement_t. The noise margin is below one, so
+/// scaling a finite area by it cannot overflow. It may round to zero, which leaves only the segment's tolerance. If
+/// that is zero too, only a zero error converges.
 template <typename t_scalar_t> struct refinement_predicate_t
 {
     using scalar_t = t_scalar_t;
@@ -53,6 +57,10 @@ template <typename t_scalar_t> struct refinement_predicate_t
 };
 
 /// adaptively subdivides the contents of a segment stack
+///
+/// Each segment is refined before it is judged, even when the limits already forbid splitting it, because the refined
+/// estimate is what gets accepted. A refinement failure propagates before anything is queued or appended for that
+/// segment. The stack then still holds the remaining segments.
 template <std::floating_point t_scalar_t, typename t_refinement_predicate_t, typename t_bisector_t> struct subdivider_t
 {
     using scalar_t = t_scalar_t;

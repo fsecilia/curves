@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "stack_seeder.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
@@ -287,6 +288,66 @@ TEST_F(quadrature_stack_seeder_admission_test_t, admits_adjacent_representable_p
 
     EXPECT_FALSE(seed(8.0, std::array{left, right}));
 }
+
+TEST_F(quadrature_stack_seeder_admission_test_t, tolerance_share_may_round_to_zero)
+{
+    EXPECT_CALL(mock_integral, integrate(_, _)).WillRepeatedly(Return(1.0));
+    sut.seed(stack, integral, 8.0, min_value, std::array{2.0});
+
+    EXPECT_EQ(stack.back().tolerance, 0.0);
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// coarse areas
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_stack_seeder_invalid_area_test_t : quadrature_stack_seeder_admission_test_t,
+                                                     WithParamInterface<scalar_t>
+{
+    using error_t = adaptive_error_t<scalar_t>;
+
+    static auto failure(scalar_t left, scalar_t right) -> error_t
+    {
+        return {.reason = adaptive_error_reason_t::coarse_area_not_finite, .left = left, .right = right};
+    }
+
+    auto seed_partition() -> void { sut.seed(stack, integral, 8.0, global_tolerance, std::array{2.0, 4.0}); }
+};
+
+TEST_P(quadrature_stack_seeder_invalid_area_test_t, rejects_first_seed_without_integrating_more)
+{
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(GetParam()));
+
+    EXPECT_THAT([&] { seed_partition(); }, throws_diagnostic<error_t>(failure(4.0, 8.0)));
+    EXPECT_TRUE(stack.empty());
+}
+
+TEST_P(quadrature_stack_seeder_invalid_area_test_t, rejects_last_seed)
+{
+    auto const sequence = InSequence{};
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(GetParam()));
+
+    EXPECT_THAT([&] { seed_partition(); }, throws_diagnostic<error_t>(failure(0.0, 2.0)));
+}
+
+INSTANTIATE_TEST_SUITE_P(areas, quadrature_stack_seeder_invalid_area_test_t, Values(nan_value, inf_value, -inf_value));
+
+struct quadrature_stack_seeder_valid_area_test_t : quadrature_stack_seeder_admission_test_t,
+                                                   WithParamInterface<scalar_t>
+{};
+
+TEST_P(quadrature_stack_seeder_valid_area_test_t, keeps_area_unchanged)
+{
+    EXPECT_CALL(mock_integral, integrate(0.0, 8.0)).WillOnce(Return(GetParam()));
+    sut.seed(stack, integral, 8.0, global_tolerance, std::array<scalar_t, 0>{});
+
+    EXPECT_EQ(stack.back().coarse_integral, GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(areas, quadrature_stack_seeder_valid_area_test_t,
+    Values(0.0, -1.0, std::numeric_limits<scalar_t>::max(), std::numeric_limits<scalar_t>::lowest()));
 
 // --------------------------------------------------------------------------------------------------------------------
 // death tests

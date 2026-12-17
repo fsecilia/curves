@@ -13,7 +13,11 @@ namespace crv::quadrature::construction {
 
 /// interval plus its current rule estimate
 ///
-/// coarse_integral is one rule evaluation over [left, right] and becomes the parent baseline on the next refinement.
+/// coarse_integral is one rule evaluation over [left, right] and becomes the parent baseline on the next refinement. It
+/// is finite and may have either sign.
+///
+/// tolerance is this interval's share of the global tolerance. It is finite and nonnegative. Unlike the global
+/// tolerance, it may round to zero; the refinement predicate can still accept error within rounding noise.
 template <std::floating_point t_scalar_t> struct segment_t
 {
     using scalar_t = t_scalar_t;
@@ -31,7 +35,8 @@ template <std::floating_point t_scalar_t> struct segment_t
 /// result of refining a parent segment
 ///
 /// left and right hold the child rule estimates. refined_integral is their sum, and refined_error is the resulting
-/// parent error estimate.
+/// parent error estimate. A bisector returns only finite values and a nonnegative error. Consumers rely on this and do
+/// not check again.
 template <std::floating_point t_scalar_t> struct refinement_t
 {
     using scalar_t = t_scalar_t;

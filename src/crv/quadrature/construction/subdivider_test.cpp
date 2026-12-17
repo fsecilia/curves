@@ -6,7 +6,9 @@
 #include "subdivider.hpp"
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <numeric>
+#include <vector>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -134,6 +136,27 @@ static_assert(!sut(inverted_segment, base_area, base_error, base_limit));
 
 // negative error is below any valid positive tolerance
 static_assert(!sut(base_segment, base_area, -1.0, base_limit));
+
+// a tolerance that rounded to zero leaves only the noise floor, which still accepts equality
+constexpr auto zero_tolerance_segment = [] {
+    auto segment = base_segment;
+    segment.tolerance = 0.0;
+    return segment;
+}();
+static_assert(!sut(zero_tolerance_segment, base_area, base_noise, base_limit));
+static_assert(sut(zero_tolerance_segment, base_area, base_noise * 2.0, base_limit));
+
+// with no tolerance and no noise floor, only a zero error converges
+static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit));
+static_assert(sut(zero_tolerance_segment, 0.0, std::numeric_limits<scalar_t>::denorm_min(), base_limit));
+
+// the noise floor of the smallest area rounds to zero
+static_assert(sut(zero_tolerance_segment, std::numeric_limits<scalar_t>::denorm_min(),
+    std::numeric_limits<scalar_t>::denorm_min(), base_limit));
+
+// the noise floor of the largest area stays finite, so it cannot accept every error
+static_assert(sut(
+    zero_tolerance_segment, std::numeric_limits<scalar_t>::max(), std::numeric_limits<scalar_t>::max(), base_limit));
 
 } // namespace refinement_predicate_test
 
@@ -371,6 +394,116 @@ TEST(quadrature_subdivider_bisector_contract_test, refines_once_when_predicate_s
 }
 
 } // namespace subdivider_bisector_contract_test
+
+// ====================================================================================================================
+// subdivider_t interactions
+// ====================================================================================================================
+
+struct quadrature_subdivider_interaction_test_t : Test
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+
+    struct mock_bisector_t
+    {
+        virtual ~mock_bisector_t() = default;
+        MOCK_METHOD(refinement_t, call, (segment_t const&), (const));
+    };
+    StrictMock<mock_bisector_t> mock_bisector;
+
+    struct bisector_t
+    {
+        mock_bisector_t* mock;
+        auto operator()(stub_integral_t const&, segment_t const& segment) const -> refinement_t
+        {
+            return mock->call(segment);
+        }
+    };
+
+    struct mock_predicate_t
+    {
+        virtual ~mock_predicate_t() = default;
+        MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t), (const));
+    };
+    StrictMock<mock_predicate_t> mock_predicate;
+
+    struct predicate_t
+    {
+        mock_predicate_t* mock;
+        auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit) const
+            -> refinement_decision_t
+        {
+            return mock->call(segment, area, error, depth_limit);
+        }
+    };
+
+    struct mock_builder_t
+    {
+        virtual ~mock_builder_t() = default;
+        MOCK_METHOD(void, append, (scalar_t, scalar_t, scalar_t, bool));
+    };
+    StrictMock<mock_builder_t> mock_builder;
+
+    static auto segment(scalar_t left, scalar_t right, int_t depth) -> segment_t
+    {
+        return {.left = left, .right = right, .coarse_integral = right - left, .tolerance = 0.5, .depth = depth};
+    }
+
+    // the area may be negative and the error zero; neither is a reason to stop
+    static auto refinement(segment_t const& parent, scalar_t area, scalar_t error) -> refinement_t
+    {
+        auto const middle = std::midpoint(parent.left, parent.right);
+        return {
+            .left = segment(parent.left, middle, parent.depth + 1),
+            .right = segment(middle, parent.right, parent.depth + 1),
+            .refined_integral = area,
+            .refined_error = error,
+        };
+    }
+
+    static constexpr auto depth_limit = int_t{7};
+    segment_t const first = segment(0.0, 4.0, 0);
+    segment_t const second = segment(4.0, 8.0, 0);
+    stack_t stack{second, first};
+    subdivider_t<scalar_t, predicate_t, bisector_t> const sut{
+        .should_refine = predicate_t{&mock_predicate}, .bisect = bisector_t{&mock_bisector}};
+
+    auto expect_accepted(segment_t const& parent, scalar_t area, scalar_t error, bool limited) -> void
+    {
+        EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement(parent, area, error)));
+        EXPECT_CALL(mock_predicate, call(parent, area, error, depth_limit))
+            .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = limited}));
+        EXPECT_CALL(mock_builder, append(parent.right, area, error, limited));
+    }
+};
+
+TEST_F(quadrature_subdivider_interaction_test_t, refines_and_appends_from_left_to_right)
+{
+    auto const sequence = InSequence{};
+    auto const split = refinement(first, 4.0, 3.0);
+    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
+    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit))
+        .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
+    expect_accepted(split.left, -2.0, 0.0, false);
+    expect_accepted(split.right, 0.0, 0.25, true);
+    expect_accepted(second, 5.0, 0.125, false);
+
+    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
+}
+
+// the strict mocks also prove that the failed segment is neither judged nor appended
+TEST_F(quadrature_subdivider_interaction_test_t, refinement_failure_propagates_after_earlier_segment)
+{
+    auto const sequence = InSequence{};
+    expect_accepted(first, 4.0, 0.0, false);
+    EXPECT_CALL(mock_bisector, call(second)).WillOnce(Throw(exception_t{71}));
+
+    EXPECT_THAT([&] { sut.run(stack, stub_integral_t{}, mock_builder, depth_limit); },
+        Throws<exception_t>(Field(&exception_t::code, 71)));
+    EXPECT_TRUE(stack.empty());
+}
 
 } // namespace
 } // namespace crv::quadrature::construction

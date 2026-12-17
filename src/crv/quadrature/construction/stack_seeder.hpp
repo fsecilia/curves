@@ -7,6 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/integral.hpp>
 #include <crv/quadrature/partition.hpp>
@@ -32,8 +33,15 @@ public:
     /// normalized: after conversion to scalar_t, critical points must be finite, strictly increasing, and inside
     /// (0, domain_end). Any positive width is valid, including segments between adjacent representable scalars.
     ///
+    /// Each segment's share of the tolerance follows its share of the width. That fraction is at most one, so the share
+    /// is always finite, but it may round to zero.
+    ///
+    /// A failure while integrating leaves the segments seeded so far on the stack.
+    ///
     /// \pre stack.empty()
+    /// \pre global_tolerance is finite and positive
     /// \throws partition_exception_t<scalar_t> if the partition is invalid
+    /// \throws adaptive_exception_t<scalar_t> if the integral returns an area that is not finite
     auto seed(auto& stack, quadrature::is_integral<scalar_t> auto const& integral, scalar_t domain_end,
         scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
@@ -48,7 +56,7 @@ public:
             stack.push_back(segment_t<scalar_t>{
                 .left = left,
                 .right = right,
-                .coarse_integral = integral.integrate(left, right),
+                .coarse_integral = integrate(integral, left, right),
                 .tolerance = global_tolerance * ((right - left) / domain_end),
                 .depth = 0,
             });
@@ -59,13 +67,25 @@ public:
         stack.push_back(segment_t<scalar_t>{
             .left = scalar_t{0},
             .right = right,
-            .coarse_integral = integral.integrate(scalar_t{0}, right),
+            .coarse_integral = integrate(integral, scalar_t{0}, right),
             .tolerance = global_tolerance * (right / domain_end),
             .depth = 0,
         });
     }
 
 private:
+    static auto integrate(quadrature::is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
+        -> scalar_t
+    {
+        auto const area = integral.integrate(left, right);
+        if (!std::isfinite(area))
+        {
+            throw adaptive_exception_t<scalar_t>{adaptive_error_t<scalar_t>{
+                .reason = adaptive_error_reason_t::coarse_area_not_finite, .left = left, .right = right}};
+        }
+        return area;
+    }
+
     static auto admit_partition(scalar_t domain_end, critical_point_range<scalar_t> auto const& critical_points) -> void
     {
         using enum partition_error_reason_t;
