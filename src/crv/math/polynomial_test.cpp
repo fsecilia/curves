@@ -6,6 +6,8 @@
 #include "polynomial.hpp"
 #include <crv/math/jet/jet.hpp>
 #include <crv/test/test.hpp>
+#include <cmath>
+#include <limits>
 #include <string>
 
 namespace crv {
@@ -213,6 +215,49 @@ static_assert(cubic_t{2.0, -2.5, -0.5, 0.5} == sut(jet_t{0.5, -0.5}, jet_t{-0.5,
 // p0 = -50, m0 = 10, p1 = 50, m1 = -10 (dp = 100)
 // a = -200 + 10 + (-10) = -200, b = 300 - 20 + 10 = 290, c = 10, d = -50
 static_assert(cubic_t{-200.0, 290.0, 10.0, -50.0} == sut(jet_t{-50.0, 10.0}, jet_t{50.0, -10.0}));
+
+//
+// range limits
+//
+// The converter reports overflow by returning a nonfinite coefficient. These run at runtime because a constant
+// expression may not overflow.
+//
+
+struct hermite_converter_overflow_test_t : Test
+{
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
+};
+
+// y = max/2 * t has the exact cubic {0, 0, max/2, 0}, but 3*dp overflows before the tangents cancel it
+TEST_F(hermite_converter_overflow_test_t, finite_line_overflows_quadratic_coefficient)
+{
+    EXPECT_EQ(
+        (cubic_t{0.0, inf, max_value / 2, 0.0}), sut(jet_t{0.0, max_value / 2}, jet_t{max_value / 2, max_value / 2}));
+}
+
+TEST_F(hermite_converter_overflow_test_t, falling_line_overflows_quadratic_coefficient_negatively)
+{
+    EXPECT_EQ((cubic_t{0.0, -inf, -max_value / 2, 0.0}),
+        sut(jet_t{0.0, -max_value / 2}, jet_t{-max_value / 2, -max_value / 2}));
+}
+
+TEST_F(hermite_converter_overflow_test_t, endpoints_at_opposite_limits_overflow_their_difference)
+{
+    EXPECT_EQ((cubic_t{-inf, inf, 0.0, -max_value}), sut(jet_t{-max_value, 0.0}, jet_t{max_value, 0.0}));
+}
+
+TEST_F(hermite_converter_overflow_test_t, flat_endpoints_with_largest_tangents_overflow)
+{
+    EXPECT_EQ((cubic_t{inf, -inf, max_value, 0.0}), sut(jet_t{0.0, max_value}, jet_t{0.0, max_value}));
+}
+
+// the difference and the scaled left tangent both overflow, with opposite signs
+TEST_F(hermite_converter_overflow_test_t, opposing_overflows_give_nan)
+{
+    auto const cubic = sut(jet_t{-max_value, max_value}, jet_t{max_value, 0.0});
+    EXPECT_TRUE(std::isnan(cubic[1]));
+}
 
 } // namespace hermite_converter_tests
 

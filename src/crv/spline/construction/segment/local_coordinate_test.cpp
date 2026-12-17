@@ -63,5 +63,32 @@ TEST(spline_local_coordinate_test, preserves_endpoint_derivative)
     EXPECT_NEAR(tangent(normalized_endpoint), tangent(local_endpoint), 1e-13);
 }
 
+// The converter reports overflow by returning a nonfinite coefficient.
+struct spline_local_coordinate_overflow_test_t : Test
+{
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
+};
+
+// normalized Hermite cubic that rises from 0 to max/8 with flat ends
+TEST_F(spline_local_coordinate_overflow_test_t, finite_cubic_overflows_over_half_unit_width)
+{
+    auto const normalized = cubic_t<scalar_t>{-max_value / 4, 3 * (max_value / 8), 0.0, 0.0};
+    EXPECT_EQ((cubic_t<scalar_t>{-inf, inf, 0.0, 0.0}), convert(normalized, 0.5));
+}
+
+TEST_F(spline_local_coordinate_overflow_test_t, linear_coefficient_overflows_independently)
+{
+    auto const normalized = cubic_t<scalar_t>{0.0, 0.0, max_value, 1.0};
+    EXPECT_EQ((cubic_t<scalar_t>{0.0, 0.0, inf, 1.0}), convert(normalized, 0.5));
+}
+
+TEST_F(spline_local_coordinate_overflow_test_t, one_quantum_width_overflows_far_below_the_range_limit)
+{
+    auto const width = std::ldexp(scalar_t{1}, -52);
+    auto const normalized = cubic_t<scalar_t>{std::ldexp(scalar_t{1}, 900), 1.0, 1.0, 1.0};
+    EXPECT_EQ(inf, convert(normalized, width)[0]);
+}
+
 } // namespace
 } // namespace crv::spline
