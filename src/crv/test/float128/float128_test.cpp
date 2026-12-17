@@ -151,5 +151,27 @@ TEST_F(float128_expm1_test_t, agrees_with_libquadmath)
     EXPECT_EQ(std::expm1(input), expm1q(input));
 }
 
+// the input is outside the float64 range, and its significand does not fit in float64
+struct float128_frexp_test_t : Test
+{
+    using scalar_t = float128_t;
+
+    static constexpr auto expected_significand = (scalar_t{1} + limits::epsilon()) / 2;
+    static constexpr auto expected_exponent = limits::max_exponent;
+
+    int exponent = 0;
+    scalar_t significand = std::frexp(ldexpq(expected_significand, expected_exponent), &exponent);
+};
+
+TEST_F(float128_frexp_test_t, preserves_float128_significand)
+{
+    EXPECT_EQ(significand, expected_significand);
+}
+
+TEST_F(float128_frexp_test_t, returns_float128_exponent)
+{
+    EXPECT_EQ(exponent, expected_exponent);
+}
+
 } // namespace
 } // namespace crv

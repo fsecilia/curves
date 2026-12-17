@@ -6,6 +6,7 @@
 # handle clang ambiguities with thin polyfills
 option(polyfill_float128_exp2 "Define std::exp2(std::float128_t)" ON)
 option(polyfill_float128_expm1 "Define std::expm1(std::float128_t)" ON)
+option(polyfill_float128_frexp "Define std::frexp(std::float128_t, int*)" ON)
 option(polyfill_float128_isfinite "Define std::isfinite(std::float128_t)" ON)
 option(polyfill_float128_ldexp "Define std::ldexp(std::float128_t, int)" ON)
 option(polyfill_float128_llrint "Define std::llrint(std::float128_t) polyfill" ON)
@@ -91,6 +92,10 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
 
         if (polyfill_float128_expm1)
             target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_EXPM1")
+        endif()
+
+        if (polyfill_float128_frexp)
+            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_FREXP")
         endif()
 
         if (polyfill_float128_isfinite)

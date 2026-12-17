@@ -37,6 +37,13 @@ inline auto expm1(float128_t src) noexcept -> float128_t
 }
 #endif
 
+#if defined CRV_POLYFILL_FLOAT128_FREXP
+inline auto frexp(float128_t src, int* exponent) noexcept -> float128_t
+{
+    return frexpq(src, exponent);
+}
+#endif
+
 #if defined CRV_POLYFILL_FLOAT128_ISFINITE
 inline auto isfinite(float128_t src) noexcept -> bool
 {
