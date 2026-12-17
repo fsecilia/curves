@@ -10,6 +10,7 @@
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <array>
 #include <gmock/gmock.h>
 #include <limits>
 
@@ -57,6 +58,21 @@ TEST_F(float128_adaptive_quadrature_test_t, rejects_area_sum_overflow_at_its_own
     auto const integrand = [](scalar_t x) { return (x == 1.0Q ? 0.95Q : 0.225Q) * limits_t::max(); };
     EXPECT_THAT([&] { static_cast<void>(factory(integrand, 4.0Q, 1e-28Q)); },
         throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_error_reason_t::area_sum_not_finite)));
+}
+
+// adjacent float64 values still have scalars between them at this precision
+TEST_F(float128_adaptive_quadrature_test_t, splits_interval_that_float64_cannot)
+{
+    auto const knots = std::array{scalar_t{3.0Q}, scalar_t{3.0Q + 0x1p-51Q}};
+    EXPECT_FALSE(factory([](scalar_t x) { return x; }, 4.0Q, 1e-28Q, knots).receipt.refinement_limited);
+}
+
+TEST_F(float128_adaptive_quadrature_test_t, reports_unsplittable_interval_at_its_own_spacing)
+{
+    using error_t = adaptive_error_t<scalar_t>;
+    auto const knots = std::array{scalar_t{3.0Q}, scalar_t{3.0Q + 0x1p-111Q}};
+    EXPECT_THAT([&] { static_cast<void>(factory([](scalar_t x) { return x; }, 4.0Q, 1e-28Q, knots)); },
+        throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_error_reason_t::no_interior_midpoint)));
 }
 
 } // namespace

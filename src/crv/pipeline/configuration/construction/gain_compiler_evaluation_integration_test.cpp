@@ -18,6 +18,7 @@
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/test.hpp>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -325,6 +326,29 @@ TEST_F(gain_compiler_synthetic_curve_test_t, real_adaptive_failure_preserves_pub
                                       .reason = quadrature::adaptive_error_reason_t::area_sum_not_finite,
                                       .left = 0.0,
                                       .right = domain_end,
+                                  }};
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
+
+// The production partition builder keeps both adjacent knots. The partition is valid, but the interval between them
+// cannot be split. The interval before them is accepted first, so the failure interrupts a partly built result.
+TEST_F(gain_compiler_synthetic_curve_test_t, adjacent_knots_preserve_published_gain_and_recover)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    auto const left = scalar_t{64};
+    auto const right = std::nextafter(left, domain_end);
+    evaluator.knots = {left, right};
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = quadrature::adaptive_error_reason_t::no_interior_midpoint,
+                                      .left = left,
+                                      .right = right,
                                   }};
     EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
     EXPECT_EQ(gain, published);

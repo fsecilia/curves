@@ -249,5 +249,58 @@ TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recov
 INSTANTIATE_TEST_SUITE_P(samples, pipeline_compiler_smooth_gain_nan_test_t, ValuesIn(smooth_gain_nan_cases()),
     test_name_generator_t<smooth_gain_nan_case_t>{});
 
+// Synchronous has one critical point, at its sync speed. On the last scalar below the domain end, it leaves a final
+// interval between adjacent scalars, which adaptive quadrature cannot split. This is the only registered curve and
+// value known to reach that limitation.
+struct pipeline_compiler_adjacent_knot_test_t : pipeline_compiler_test_t
+{
+    static constexpr auto domain_end
+        = float_t{spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>::domain_end};
+
+    static auto below(float_t x) -> float_t { return std::nextafter(x, float_t{0}); }
+
+    auto compile(model::curve_interpretation_t interpretation, float_t sync_speed) -> compiler_t::result_t
+    {
+        auto& synchronous = std::get<0>(profile.curves.configs);
+        synchronous.interpretation.value(interpretation);
+        synchronous.specific.sync_speed.value(sync_speed);
+        return sut(device, profile);
+    }
+};
+
+TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_reports_unsplittable_interval_and_recovers)
+{
+    using adaptive_error_t = quadrature::adaptive_error_t<float_t>;
+    auto const knot = below(domain_end);
+
+    auto const result = compile(model::curve_interpretation_t::sensitivity, knot);
+
+    ASSERT_FALSE(result);
+    auto const& error = std::get<1>(result.error()).detail;
+    ASSERT_TRUE(std::holds_alternative<adaptive_error_t>(error));
+    EXPECT_EQ(std::get<adaptive_error_t>(error),
+        (adaptive_error_t{
+            .reason = quadrature::adaptive_error_reason_t::no_interior_midpoint, .left = knot, .right = domain_end}));
+
+    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, 5.0));
+}
+
+TEST_F(pipeline_compiler_adjacent_knot_test_t, gain_does_not_integrate_the_interval)
+{
+    EXPECT_TRUE(compile(model::curve_interpretation_t::gain, below(domain_end)));
+}
+
+// one interior scalar is enough to split the interval
+TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_next_lower_knot)
+{
+    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, below(below(domain_end))));
+}
+
+// a knot at the domain end bounds no interval of its own
+TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_knot_at_domain_end)
+{
+    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, domain_end));
+}
+
 } // namespace
 } // namespace crv::pipeline::configuration

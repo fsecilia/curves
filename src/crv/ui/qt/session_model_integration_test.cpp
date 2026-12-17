@@ -140,5 +140,27 @@ TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_co
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_evaluation_integration_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
+// The last scalar below the domain end leaves a final interval that adaptive quadrature cannot split. StrictMock again
+// rejects any apply request sent for the failed compilation.
+TEST_F(session_model_integration_test_t, unsplittable_interval_sends_nothing_and_corrected_curve_applies)
+{
+    device.dpi.value(800);
+    auto const valid_profile = profile;
+    auto& synchronous = std::get<0>(profile.curves.configs);
+    synchronous.interpretation.value(model::curve_interpretation_t::sensitivity);
+    synchronous.specific.sync_speed.value(std::nextafter(float_t{256}, float_t{0}));
+
+    auto const failed = sut.apply(device, profile);
+
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(compiler_error_message(std::get<compiler_t::error_t>(failed.error())),
+        QString{"Could not refine the sensitivity curve: interval [255.99999999999997, 256] is too narrow to check."});
+    Mock::VerifyAndClearExpectations(&mock_io);
+
+    EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
+        .WillOnce(Return(io_result_t{}));
+    EXPECT_TRUE(sut.apply(device, valid_profile).has_value());
+}
+
 } // namespace
 } // namespace crv::qt

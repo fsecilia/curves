@@ -14,6 +14,8 @@
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <array>
+#include <cmath>
 #include <gmock/gmock.h>
 #include <limits>
 #include <sstream>
@@ -321,6 +323,23 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_detects_overf
     EXPECT_EQ(run_build({.base = 2.0, .spike = 2.0}), EXIT_SUCCESS);
     EXPECT_EQ(output.str(), "2");
     EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unsplittable_interval)
+{
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const knots = std::array{scalar_t{3}, std::nextafter(scalar_t{3}, scalar_t{4})};
+
+    auto const status = boundary([&] {
+        static_cast<void>(build_target([](scalar_t x) { return x; }, scalar_t{4}, knots));
+        return EXIT_SUCCESS;
+    });
+
+    EXPECT_EQ(status, EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: adaptive quadrature no_interior_midpoint; interval [3, 3.0000000000000004]\n");
 }
 
 TEST_F(curve_accuracy_boundary_integration_test_t, unrelated_reference_exception_is_not_translated)
