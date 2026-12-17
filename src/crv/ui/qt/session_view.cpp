@@ -219,6 +219,10 @@ static auto adaptive_error_message(adaptive_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("Could not refine the sensitivity curve: the change in result over [{}, {}] is not finite.",
                     error.left, error.right));
+        case no_interior_midpoint:
+            return QString::fromStdString(
+                CRV_TR("Could not refine the sensitivity curve: interval [{}, {}] is too narrow to check.", error.left,
+                    error.right));
     }
     std::unreachable();
 }

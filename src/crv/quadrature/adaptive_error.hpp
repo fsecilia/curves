@@ -16,13 +16,16 @@
 
 namespace crv::quadrature {
 
-/// classifies adaptive arithmetic that has no usable value
+/// classifies adaptive refinement that has no usable result
 ///
 /// The first group rejects what a rule returned. The default rule checks its own results and throws
 /// rule_exception_t instead, so only a substituted rule can cause these.
 ///
 /// The second group rejects arithmetic on valid rule results. Finite operands can still overflow. As with rule errors,
 /// this does not prove that the exact integral is nonfinite.
+///
+/// The last reports an interval that cannot be assessed, because nothing representable lies between its bounds to split
+/// it at. The partition is still valid, and the rule's own result may even be accurate.
 enum class adaptive_error_reason_t : uint8_t
 {
     coarse_area_not_finite,
@@ -33,6 +36,8 @@ enum class adaptive_error_reason_t : uint8_t
     area_sum_not_finite,
     error_sum_not_finite,
     area_difference_not_finite, // between the children's summed area and the parent's coarse area
+
+    no_interior_midpoint,
 };
 
 /// describes a refinement step that has no valid result
@@ -40,8 +45,8 @@ enum class adaptive_error_reason_t : uint8_t
 /// The bounds are those of the rejected rule result, or those of the parent when combining its children. The
 /// integrand sample responsible, if there is one, is not known.
 ///
-/// This reports failed arithmetic. An interval that was assessed but could not reach its tolerance is not an error; it
-/// sets refinement_limited in the receipt.
+/// An interval that was assessed but could not reach its tolerance is not an error; it sets refinement_limited in the
+/// receipt.
 template <std::floating_point scalar_t> struct adaptive_error_t
 {
     adaptive_error_reason_t reason;
@@ -69,6 +74,7 @@ constexpr auto error_name(adaptive_error_reason_t reason) -> std::string_view
         case area_sum_not_finite: return "area_sum_not_finite";
         case error_sum_not_finite: return "error_sum_not_finite";
         case area_difference_not_finite: return "area_difference_not_finite";
+        case no_interior_midpoint: return "no_interior_midpoint";
     }
     std::unreachable();
 }

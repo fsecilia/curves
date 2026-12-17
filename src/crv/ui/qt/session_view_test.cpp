@@ -226,6 +226,8 @@ adaptive_message_case_t const adaptive_message_cases[] = {
         "Could not refine the sensitivity curve: the combined error estimate over [1.5, 2.5] is not finite."},
     {quadrature::adaptive_error_reason_t::area_difference_not_finite,
         "Could not refine the sensitivity curve: the change in result over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::no_interior_midpoint,
+        "Could not refine the sensitivity curve: interval [1.5, 2.5] is too narrow to check."},
 };
 
 struct session_view_adaptive_message_test_t : TestWithParam<adaptive_message_case_t>

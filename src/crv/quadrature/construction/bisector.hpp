@@ -30,20 +30,29 @@ concept is_bisector = requires(bisector_t const& bisector, integral_t const& int
 /// discards a NaN in its second argument. Finite operands are not enough either, because their sum or difference can
 /// overflow.
 ///
+/// The midpoint must lie strictly between the bounds. Between adjacent scalars it rounds to one of them. Splitting
+/// there would give one child no width and repeat the parent as the other, so the subdivision difference would be zero
+/// whatever the true error was. That is reported as a failure to assess the interval. A strict midpoint does not make
+/// the assessment reliable: nodes of a narrow child can still share coordinates.
+///
 /// The child depth needs no check. Refinement stops at the depth limit, so a parent could only reach the largest int_t
 /// after that many bisections.
 struct bisector_t
 {
-    /// \throws adaptive_exception_t<scalar_t> if a child estimate or a combination of them is invalid
+    /// \throws adaptive_exception_t<scalar_t> if the parent has no interior midpoint, or if a child estimate or a
+    /// combination of them is invalid
     template <std::floating_point scalar_t>
     constexpr auto operator()(quadrature::is_integral<scalar_t> auto const& integral,
         segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
     {
+        using enum adaptive_error_reason_t;
         auto const parent_midpoint = std::midpoint(parent.left, parent.right);
+        auto const is_interior = parent_midpoint != parent.left && parent_midpoint != parent.right;
+        require(is_interior, no_interior_midpoint, parent.left, parent.right);
+
         auto const child_tolerance = parent.tolerance / 2;
         auto const child_depth = parent.depth + 1;
 
-        using enum adaptive_error_reason_t;
         auto const left_rule_result = estimate_child(integral, parent.left, parent_midpoint);
         auto const right_rule_result = estimate_child(integral, parent_midpoint, parent.right);
 

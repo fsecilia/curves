@@ -177,19 +177,6 @@ static_assert(nested_refinement.right.left == 1.5);
 static_assert(nested_refinement.right.right == 3.0);
 
 // --------------------------------------------------------------------------------------------------------------------
-// zero-width segment
-// --------------------------------------------------------------------------------------------------------------------
-
-constexpr auto zero_width_parent = make_parent(integral, 5.0, 5.0, initial_tolerance);
-static_assert(zero_width_parent.coarse_integral == 0.0);
-
-constexpr auto zero_width_refinement = sut(integral, zero_width_parent);
-static_assert(zero_width_refinement.left.coarse_integral == 0.0);
-static_assert(zero_width_refinement.right.coarse_integral == 0.0);
-static_assert(zero_width_refinement.refined_integral == 0.0);
-static_assert(zero_width_refinement.refined_error == 0.0);
-
-// --------------------------------------------------------------------------------------------------------------------
 // reversed bounds
 // --------------------------------------------------------------------------------------------------------------------
 
@@ -408,6 +395,58 @@ TEST_F(quadrature_bisector_exception_test_t, right_estimate_exception_after_left
     EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
     EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// interior midpoint
+// --------------------------------------------------------------------------------------------------------------------
+
+struct unsplittable_parent_case_t
+{
+    char const* name;
+    float_t left;
+    float_t right;
+    float_t midpoint;
+};
+
+struct quadrature_bisector_unsplittable_test_t : quadrature_bisector_exception_test_t,
+                                                 WithParamInterface<unsplittable_parent_case_t>
+{};
+
+// the strict integral also proves that neither child is estimated
+TEST_P(quadrature_bisector_unsplittable_test_t, reports_parent_before_estimating)
+{
+    using error_t = adaptive_error_t<scalar_t>;
+    auto const& param = GetParam();
+    ASSERT_EQ(std::midpoint(param.left, param.right), param.midpoint);
+    auto segment = parent;
+    segment.left = param.left;
+    segment.right = param.right;
+
+    EXPECT_THAT([&] { sut(integral, segment); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = adaptive_error_reason_t::no_interior_midpoint, .left = param.left, .right = param.right}));
+}
+
+// rounding to even picks a different bound for each neighbor of 3
+unsplittable_parent_case_t const unsplittable_parent_cases[] = {
+    {"midpoint_at_left", 3.0, 0x1.8000000000001p1, 3.0},
+    {"midpoint_at_right", 0x1.7ffffffffffffp1, 3.0, 3.0},
+    {"reversed", 0x1.8000000000001p1, 3.0, 3.0},
+    {"zero_width", 5.0, 5.0, 5.0},
+};
+INSTANTIATE_TEST_SUITE_P(parents, quadrature_bisector_unsplittable_test_t, ValuesIn(unsplittable_parent_cases),
+    test_name_generator_t<unsplittable_parent_case_t>{});
+
+TEST_F(quadrature_bisector_exception_test_t, splits_parent_with_one_interior_scalar)
+{
+    auto segment = parent;
+    segment.left = 0x1.7ffffffffffffp1;
+    segment.right = 0x1.8000000000001p1;
+    EXPECT_CALL(mock_integral, estimate(segment.left, 3.0)).WillOnce(Return(estimate_t{1.0, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(3.0, segment.right)).WillOnce(Return(estimate_t{1.0, 0.0}));
+
+    EXPECT_EQ(sut(integral, segment).left.right, 3.0);
 }
 
 // --------------------------------------------------------------------------------------------------------------------

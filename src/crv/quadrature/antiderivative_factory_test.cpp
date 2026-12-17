@@ -415,16 +415,20 @@ TEST_F(quadrature_exception_integration_test_t, rejects_negative_depth_limit_wit
     EXPECT_EQ(state.calls, 0);
 }
 
-// A segment between adjacent scalars has no interior midpoint. The current algorithm still accepts it for a smooth
-// integrand: one child has zero width and the other repeats the parent.
-TEST_F(quadrature_exception_integration_test_t, accepts_segment_between_adjacent_scalars)
+// A segment between adjacent scalars is a valid partition, and this smooth integrand is integrated accurately there. It
+// has no interior midpoint, though, so construction cannot assess that and says so.
+TEST_F(quadrature_exception_integration_test_t, reports_segment_between_adjacent_scalars_and_reuses_factory)
 {
+    using error_t = adaptive_error_t<scalar_t>;
     auto const left = scalar_t{3};
     auto const right = std::nextafter(left, domain_end);
-    auto const result = factory(integrand_t{&state, 5.0}, domain_end, tolerance, std::array{left, right});
 
-    EXPECT_FALSE(result.receipt.refinement_limited);
-    expect_valid(result.antiderivative, 5.0);
+    EXPECT_THAT(
+        [&] { static_cast<void>(factory(integrand_t{&state, 5.0}, domain_end, tolerance, std::array{left, right})); },
+        throws_diagnostic<error_t>(
+            error_t{.reason = adaptive_error_reason_t::no_interior_midpoint, .left = left, .right = right}));
+
+    expect_valid(build(5.0).antiderivative, 5.0);
 }
 
 struct construction_failure_case_t

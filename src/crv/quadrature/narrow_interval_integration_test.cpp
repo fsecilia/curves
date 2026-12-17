@@ -17,9 +17,11 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/rules.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
+#include <gmock/gmock.h>
 
 namespace crv::quadrature {
 namespace {
@@ -49,6 +51,13 @@ struct quadrature_narrow_interval_integration_test_t : Test
     static auto construct(step_t const& step, scalar_t left, scalar_t right, scalar_t domain_end) -> receipt_t
     {
         return factory_t{}(step, domain_end, domain_end * relative_tolerance, std::array{left, right}).receipt;
+    }
+
+    static auto cannot_assess(scalar_t left, scalar_t right)
+    {
+        using error_t = adaptive_error_t<scalar_t>;
+        return throws_diagnostic<error_t>(
+            error_t{.reason = adaptive_error_reason_t::no_interior_midpoint, .left = left, .right = right});
     }
 
     rule_t rule;
@@ -100,65 +109,56 @@ struct quadrature_narrow_construction_integration_test_t : quadrature_narrow_int
     scalar_t const k = GetParam();
 };
 
-TEST_P(quadrature_narrow_construction_integration_test_t, partition_above_step_converges)
+// the rule integrates this side exactly, but construction still cannot assess that
+TEST_P(quadrature_narrow_construction_integration_test_t, partition_above_step_cannot_be_assessed)
 {
-    auto const receipt = construct({.location = k}, k, above(k), domain_end);
-    EXPECT_FALSE(receipt.refinement_limited);
+    EXPECT_THAT([&] { construct({.location = k}, k, above(k), domain_end); }, cannot_assess(k, above(k)));
 }
 
-// unresolved: a valid partition is reported as exhausted refinement, although nothing could be refined
-TEST_P(quadrature_narrow_construction_integration_test_t, partition_below_step_is_refinement_limited)
+// this was once reported as exhausted refinement, although nothing could be refined
+TEST_P(quadrature_narrow_construction_integration_test_t, partition_below_step_cannot_be_assessed)
 {
-    auto const receipt = construct({.location = k}, below(k), k, domain_end);
-    EXPECT_TRUE(receipt.refinement_limited);
+    EXPECT_THAT([&] { construct({.location = k}, below(k), k, domain_end); }, cannot_assess(below(k), k));
 }
 
-// unresolved: construction claims convergence while the true error exceeds the interval's share of the tolerance
-//
-// The midpoint equals a bound, so one child repeats its parent and the subdivision difference is zero. Only the
-// understated rule error remains, and here it falls below the tolerance.
-TEST_P(quadrature_narrow_construction_integration_test_t, small_step_converges_falsely)
+// This once claimed convergence while the true error exceeded the interval's share of the tolerance. One child repeated
+// its parent, so the subdivision difference was zero and only the understated rule error remained. The rule still
+// understates it; construction no longer relies on that here.
+TEST_P(quadrature_narrow_construction_integration_test_t, small_step_no_longer_converges_falsely)
 {
     auto const step = step_t{.location = k, .jump = 1e-9};
     auto const left = below(k);
     auto const width = k - left;
     ASSERT_GT(rule.integrate(left, k, step) - width, 5 * relative_tolerance * width);
 
-    auto const receipt = construct(step, left, k, domain_end);
-    EXPECT_FALSE(receipt.refinement_limited);
+    EXPECT_THAT([&] { construct(step, left, k, domain_end); }, cannot_assess(left, k));
+}
+
+// unresolved: one more representable scalar makes the midpoint strict, and the same false convergence returns
+//
+// A strict midpoint keeps subdivision safe. It does not make the assessment of a narrow interval reliable.
+TEST_P(quadrature_narrow_construction_integration_test_t, small_step_still_converges_falsely_when_splittable)
+{
+    auto const step = step_t{.location = k, .jump = 1e-9};
+    auto const left = below(below(k));
+    auto const middle = below(k);
+    auto const width = k - left;
+    auto const area = rule.integrate(left, middle, step) + rule.integrate(middle, k, step);
+    ASSERT_GT(area - width, 2 * relative_tolerance * width);
+
+    EXPECT_FALSE(construct(step, left, k, domain_end).refinement_limited);
 }
 
 INSTANTIATE_TEST_SUITE_P(steps, quadrature_narrow_construction_integration_test_t, Values(2.0, 3.0, 64.0));
 
-// Spacing just below 2048 equals the minimum refinement width, so an interval that cannot be split there is still
-// limited. The same spacing one binade higher exceeds that width. This is outside the production domain of 256.
-struct quadrature_unsplittable_interval_integration_test_t : quadrature_narrow_interval_integration_test_t
+// Spacing just below 2048 equals the minimum refinement width. The same spacing one binade higher exceeds it, so
+// nothing but the midpoint itself stops refinement there. Construction once repeated the interval to the depth limit
+// and cached 67 segments, most with no width. This is outside the production domain of 256.
+TEST_F(quadrature_narrow_interval_integration_test_t, interval_wider_than_minimum_cannot_be_assessed)
 {
-    static constexpr auto k = scalar_t{4096};
-    static constexpr auto domain_end = scalar_t{8192};
-
-    auto construct_below_step() const -> receipt_t { return construct({.location = k}, below(k), k, domain_end); }
-};
-
-#if defined NDEBUG
-
-// unresolved: bisection repeats to the depth limit and caches many zero-width segments
-TEST_F(quadrature_unsplittable_interval_integration_test_t, caches_duplicate_boundaries)
-{
-    auto const receipt = construct_below_step();
-    EXPECT_TRUE(receipt.refinement_limited);
-    EXPECT_EQ(receipt.segment_count, 67);
+    constexpr auto k = scalar_t{4096};
+    EXPECT_THAT([&] { construct({.location = k}, below(k), k, scalar_t{8192}); }, cannot_assess(below(k), k));
 }
-
-#elif defined CRV_ENABLE_DEATH_TESTS
-
-// unresolved: the cache builder asserts on the first zero-width segment
-TEST_F(quadrature_unsplittable_interval_integration_test_t, duplicate_boundary_aborts)
-{
-    EXPECT_DEATH(static_cast<void>(construct_below_step()), "boundaries must be monotonically increasing");
-}
-
-#endif
 
 } // namespace
 } // namespace crv::quadrature
