@@ -6,6 +6,7 @@
 #include "curve_accuracy_boundary.hpp"
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
@@ -246,6 +247,45 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invali
     diagnostics.str("");
     EXPECT_EQ(run_sweep(), EXIT_SUCCESS);
     EXPECT_THAT(output.str(), HasSubstr("diff:\nsample count = 3\nmin = 0"));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+// The real rule detects this failure in a residual mean. No accuracy executable integrates a sensitivity curve yet, so
+// this covers the boundary and sweep runner rather than a shipped tool.
+TEST_F(curve_accuracy_boundary_integration_test_t, real_quadrature_detects_invalid_residual_and_next_run_completes)
+{
+    struct integrand_t
+    {
+        scalar_t const* defect;
+
+        auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{1} ? *defect : scalar_t{2}; }
+    };
+    auto defect = scalar_t{2};
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const target = build_target(integrand_t{&defect}, scalar_t{4}).target;
+    auto const reference = [&target](scalar_t x) { return target.gain(x); };
+    auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
+        approximation_t{&mock_approximation}, reference, output};
+    auto const run_sweeps = [&] {
+        return boundary([&] {
+            runner.run_uniform(range);
+            runner.run_uniform(range);
+            return EXIT_SUCCESS;
+        });
+    };
+    EXPECT_CALL(mock_approximation, evaluate(_)).WillRepeatedly(Return(fixed_t{2}));
+
+    defect = std::numeric_limits<scalar_t>::quiet_NaN();
+    EXPECT_EQ(run_sweeps(), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: quadrature average result_not_finite; interval [0, 2]\n");
+    EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
+
+    defect = 2.0;
+    diagnostics.str("");
+    EXPECT_EQ(run_sweeps(), EXIT_SUCCESS);
+    EXPECT_THAT(output.str(), HasSubstr("diff:\nsample count = 3"));
     EXPECT_TRUE(diagnostics.str().empty());
 }
 

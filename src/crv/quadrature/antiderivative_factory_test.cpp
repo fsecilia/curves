@@ -522,5 +522,120 @@ TEST_F(quadrature_exception_integration_test_t, signed_integrand_retains_negativ
     EXPECT_DOUBLE_EQ(result.antiderivative.derivative(1.0), 0.0);
 }
 
+// Drives invalid arithmetic through the production quadrature graph. The integrand is constant except at one
+// coordinate, where a test can switch on a defect and later repair it.
+struct quadrature_invalid_result_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+    using error_t = rule_error_t<scalar_t>;
+
+    static constexpr auto domain_end = scalar_t{256};
+    static constexpr auto tolerance = scalar_t{1e-8};
+    static constexpr auto nowhere = scalar_t{-1};
+    static constexpr auto samples_per_rule = int_t{15};
+
+    struct state_t
+    {
+        scalar_t defect_coordinate = nowhere;
+        scalar_t defect = std::numeric_limits<scalar_t>::quiet_NaN();
+        int_t calls = 0;
+    };
+    state_t state{};
+
+    struct integrand_t
+    {
+        state_t* state;
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            ++state->calls;
+            return x == state->defect_coordinate ? state->defect : scalar_t{2};
+        }
+    };
+
+    factory_t factory;
+
+    auto build() -> factory_t::result_t<integrand_t> { return factory(integrand_t{&state}, domain_end, tolerance); }
+
+    static auto failure(rule_operation_t operation, scalar_t left, scalar_t right) -> error_t
+    {
+        return {.reason = rule_error_reason_t::result_not_finite, .operation = operation, .left = left, .right = right};
+    }
+};
+
+struct invalid_construction_case_t
+{
+    char const* name;
+    scalar_t defect_coordinate;
+    rule_operation_t operation;
+    scalar_t left;
+    scalar_t right;
+    int_t rule_calls;
+};
+
+struct quadrature_invalid_construction_integration_test_t : quadrature_invalid_result_integration_test_t,
+                                                            WithParamInterface<invalid_construction_case_t>
+{};
+
+TEST_P(quadrature_invalid_construction_integration_test_t, stops_at_failed_rule_and_reuses_factory)
+{
+    auto const& param = GetParam();
+    state.defect_coordinate = param.defect_coordinate;
+
+    EXPECT_THAT([&] { static_cast<void>(build()); },
+        throws_diagnostic<error_t>(failure(param.operation, param.left, param.right)));
+    EXPECT_EQ(state.calls, param.rule_calls * samples_per_rule);
+
+    state = {};
+    auto const result = build();
+    EXPECT_EQ(result.receipt.segment_count, 1);
+    EXPECT_EQ(result.receipt.achieved_error, 0.0);
+    EXPECT_DOUBLE_EQ(result.antiderivative(domain_end), 512.0);
+}
+
+// The center of each interval is sampled by no other interval below. The coarse sum at 128 was once NaN while both
+// children were finite, and the result claimed zero error.
+invalid_construction_case_t const invalid_construction_cases[] = {
+    {"coarse_seed", 128.0, rule_operation_t::integrate, 0.0, 256.0, 1},
+    {"left_child", 64.0, rule_operation_t::estimate, 0.0, 128.0, 2},
+    {"right_child", 192.0, rule_operation_t::estimate, 128.0, 256.0, 3},
+};
+INSTANTIATE_TEST_SUITE_P(construction, quadrature_invalid_construction_integration_test_t,
+    ValuesIn(invalid_construction_cases), test_name_generator_t<invalid_construction_case_t>{});
+
+TEST_F(quadrature_invalid_result_integration_test_t, residual_integral_fails_and_antiderivative_recovers)
+{
+    auto const antiderivative = build().antiderivative;
+    state.defect_coordinate = 1.5;
+    EXPECT_THAT([&] { static_cast<void>(antiderivative(scalar_t{3})); },
+        throws_diagnostic<error_t>(failure(rule_operation_t::integrate, 0.0, 3.0)));
+
+    state = {};
+    EXPECT_DOUBLE_EQ(antiderivative(scalar_t{3}), 6.0);
+}
+
+TEST_F(quadrature_invalid_result_integration_test_t, residual_mean_fails_and_antiderivative_recovers)
+{
+    auto const antiderivative = build().antiderivative;
+    state.defect_coordinate = 1.5;
+    EXPECT_THAT([&] { static_cast<void>(antiderivative.mean_integrand(3.0)); },
+        throws_diagnostic<error_t>(failure(rule_operation_t::average, 0.0, 3.0)));
+
+    state = {};
+    EXPECT_DOUBLE_EQ(antiderivative.mean_integrand(3.0), 2.0);
+}
+
+// the cached prefix is the whole answer on a boundary, so the integrand there does not matter
+TEST_F(quadrature_invalid_result_integration_test_t, cache_boundary_integral_does_not_call_integrand)
+{
+    auto const antiderivative = build().antiderivative;
+    state.defect_coordinate = domain_end;
+    state.calls = 0;
+
+    EXPECT_DOUBLE_EQ(antiderivative(domain_end), 512.0);
+    EXPECT_EQ(state.calls, 0);
+}
+
 } // namespace
 } // namespace crv::quadrature

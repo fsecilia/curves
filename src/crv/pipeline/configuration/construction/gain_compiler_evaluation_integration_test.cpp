@@ -47,11 +47,12 @@ struct synthetic_evaluator_t
     scalar_t tangent_defect_input = nowhere;
     scalar_t tangent_defect{};
     bool all_tangents_defective = false;
+    scalar_t intercept = scalar_t{1};
     std::vector<scalar_t> knots{};
 
     auto operator()(scalar_t x) const -> scalar_t
     {
-        return x == scalar_defect_input ? scalar_defect : scalar_t{1} + slope * x;
+        return x == scalar_defect_input ? scalar_defect : intercept + slope * x;
     }
 
     auto operator()(jet_t x) const -> jet_t
@@ -288,6 +289,27 @@ TEST_P(gain_compiler_seed_budget_test_t, partition_over_budget_preserves_publish
 
 INSTANTIATE_TEST_SUITE_P(
     interpretations, gain_compiler_seed_budget_test_t, Values(interpretation_t::gain, interpretation_t::sensitivity));
+
+// Every sample of this curve is finite and passes validation, but adding two of them overflows.
+TEST_F(gain_compiler_synthetic_curve_test_t, real_rule_failure_preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    evaluator.intercept = scalar_t{0.75} * max_value;
+    auto const expected = error_t{.detail = quadrature::rule_error_t<scalar_t>{
+                                      .reason = quadrature::rule_error_reason_t::result_not_finite,
+                                      .operation = quadrature::rule_operation_t::integrate,
+                                      .left = 0.0,
+                                      .right = domain_end,
+                                  }};
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
 
 // replaces partition building, because the production builder cannot emit an invalid scalar partition
 struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_test_t
