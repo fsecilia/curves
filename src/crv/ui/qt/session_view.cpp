@@ -15,6 +15,7 @@
 #include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
+#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
@@ -41,6 +42,7 @@ using rule_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
 using adaptive_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
 using cache_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
 using antiderivative_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
+using target_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -301,6 +303,59 @@ static auto antiderivative_error_message(antiderivative_error_t const& error) ->
     std::unreachable();
 }
 
+static auto target_gain_error_message(target_error_t const& error) -> QString
+{
+    using enum spline::curve_target_error_reason_t;
+    switch (error.reason)
+    {
+        case input_tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the gain input tangent at input {} is not finite.",
+                    error.coordinate));
+        case primal_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not build the acceleration curve: the gain at input {} is not finite.", error.coordinate));
+        case tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the gain derivative at input {} is not finite.",
+                    error.coordinate));
+    }
+    std::unreachable();
+}
+
+static auto target_transfer_error_message(target_error_t const& error) -> QString
+{
+    using enum spline::curve_target_error_reason_t;
+    switch (error.reason)
+    {
+        case input_tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the transfer input tangent at input {} is not finite.",
+                    error.coordinate));
+        case primal_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not build the acceleration curve: the transfer at input {} is not finite.", error.coordinate));
+        case tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the transfer derivative at input {} is not finite.",
+                    error.coordinate));
+    }
+    std::unreachable();
+}
+
+static auto target_error_message(target_error_t const& error) -> QString
+{
+    using enum spline::curve_target_operation_t;
+    switch (error.operation)
+    {
+        case gain:
+        case gain_jet: return target_gain_error_message(error);
+        case transfer:
+        case transfer_jet: return target_transfer_error_message(error);
+    }
+    std::unreachable();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -347,6 +402,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
             [](adaptive_error_t const& detail) { return adaptive_error_message(detail); },
             [](cache_error_t const& detail) { return cache_error_message(detail); },
             [](antiderivative_error_t const& detail) { return antiderivative_error_message(detail); },
+            [](target_error_t const& detail) { return target_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)

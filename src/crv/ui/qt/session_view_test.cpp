@@ -344,6 +344,55 @@ TEST_P(session_view_antiderivative_message_test_t, reports_reason_and_coordinate
 
 INSTANTIATE_TEST_SUITE_P(reasons, session_view_antiderivative_message_test_t, ValuesIn(antiderivative_message_cases));
 
+struct target_message_case_t
+{
+    spline::curve_target_operation_t operation;
+    spline::curve_target_error_reason_t reason;
+    char const* message;
+};
+
+target_message_case_t const target_message_cases[] = {
+    {spline::curve_target_operation_t::gain, spline::curve_target_error_reason_t::primal_not_finite,
+        "Could not build the acceleration curve: the gain at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::gain_jet, spline::curve_target_error_reason_t::input_tangent_not_finite,
+        "Could not build the acceleration curve: the gain input tangent at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::gain_jet, spline::curve_target_error_reason_t::primal_not_finite,
+        "Could not build the acceleration curve: the gain at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::gain_jet, spline::curve_target_error_reason_t::tangent_not_finite,
+        "Could not build the acceleration curve: the gain derivative at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::transfer, spline::curve_target_error_reason_t::primal_not_finite,
+        "Could not build the acceleration curve: the transfer at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::transfer_jet, spline::curve_target_error_reason_t::input_tangent_not_finite,
+        "Could not build the acceleration curve: the transfer input tangent at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::transfer_jet, spline::curve_target_error_reason_t::primal_not_finite,
+        "Could not build the acceleration curve: the transfer at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::transfer_jet, spline::curve_target_error_reason_t::tangent_not_finite,
+        "Could not build the acceleration curve: the transfer derivative at input 2.5 is not finite."},
+};
+
+struct session_view_target_message_test_t : TestWithParam<target_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using curve_target_error_t = spline::curve_target_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_target_message_test_t, reports_quantity_reason_and_coordinate)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = curve_target_error_t{
+                                                         .reason = GetParam().reason,
+                                                         .operation = GetParam().operation,
+                                                         .coordinate = 2.5,
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(quantities, session_view_target_message_test_t, ValuesIn(target_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 

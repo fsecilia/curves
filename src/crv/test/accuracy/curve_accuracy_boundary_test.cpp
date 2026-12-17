@@ -184,6 +184,34 @@ TEST_F(curve_accuracy_boundary_test_t, antiderivative_failure_in_another_precisi
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
+TEST_F(curve_accuracy_boundary_test_t, reports_curve_target_operation_reason_and_full_precision_coordinate)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{spline::curve_target_error_t<scalar_t>{
+            .reason = spline::curve_target_error_reason_t::tangent_not_finite,
+            .operation = spline::curve_target_operation_t::transfer_jet,
+            .coordinate = scalar_t{1} / scalar_t{3},
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: curve target transfer jet tangent_not_finite; input 0.33333333333333331\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, curve_target_failure_in_another_precision_propagates_without_a_report)
+{
+    using other_diagnostic_t = spline::curve_target_error_t<float32_t>;
+    auto const error = other_diagnostic_t{
+        .reason = spline::curve_target_error_reason_t::tangent_not_finite,
+        .operation = spline::curve_target_operation_t::transfer_jet,
+        .coordinate = 2.5f,
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
 TEST_F(curve_accuracy_boundary_test_t, unrelated_runtime_error_propagates_without_a_report)
 {
     EXPECT_CALL(mock_run, call()).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
