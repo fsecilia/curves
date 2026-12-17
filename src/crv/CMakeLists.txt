@@ -114,6 +114,7 @@ set(lib_files
     serialization/toml/writer_adapter.hpp
     serialization/writer.hpp
     spline/construction/curve_target.hpp
+    spline/construction/curve_target_error.hpp
     spline/construction/error.hpp
     spline/construction/gain_tolerance_error.hpp
     spline/construction/segment/amr/approximant.hpp
@@ -365,6 +366,7 @@ set(regression_test_files
     serialization/toml/reader_adapter_test.cpp
     serialization/toml/writer_adapter_test.cpp
     serialization/writer_test.cpp
+    spline/construction/curve_target_error_test.cpp
     spline/construction/curve_target_test.cpp
     spline/construction/gain_tolerance_error_test.cpp
     spline/construction/segment/amr/approximant_test.cpp
