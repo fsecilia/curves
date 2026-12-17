@@ -205,6 +205,49 @@ TEST_P(session_view_rule_message_test_t, reports_reason_and_bounds)
 
 INSTANTIATE_TEST_SUITE_P(reasons, session_view_rule_message_test_t, ValuesIn(rule_message_cases));
 
+struct adaptive_message_case_t
+{
+    quadrature::adaptive_error_reason_t reason;
+    char const* message;
+};
+
+adaptive_message_case_t const adaptive_message_cases[] = {
+    {quadrature::adaptive_error_reason_t::coarse_area_not_finite,
+        "Could not integrate the sensitivity curve: the result over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::child_area_not_finite,
+        "Could not integrate the sensitivity curve: the result over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::child_error_not_finite,
+        "Could not integrate the sensitivity curve: the error estimate over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::child_error_negative,
+        "Could not integrate the sensitivity curve: the error estimate over [1.5, 2.5] is negative."},
+    {quadrature::adaptive_error_reason_t::area_sum_not_finite,
+        "Could not refine the sensitivity curve: the combined result over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::error_sum_not_finite,
+        "Could not refine the sensitivity curve: the combined error estimate over [1.5, 2.5] is not finite."},
+    {quadrature::adaptive_error_reason_t::area_difference_not_finite,
+        "Could not refine the sensitivity curve: the change in result over [1.5, 2.5] is not finite."},
+};
+
+struct session_view_adaptive_message_test_t : TestWithParam<adaptive_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using adaptive_error_t = quadrature::adaptive_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_adaptive_message_test_t, reports_reason_and_bounds)
+{
+    auto const error = compiler_error_t{
+        gain_error_t{.detail = adaptive_error_t{.reason = GetParam().reason, .left = 1.5, .right = 2.5}}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_adaptive_message_test_t, ValuesIn(adaptive_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 

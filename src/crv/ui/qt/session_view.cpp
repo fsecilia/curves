@@ -10,6 +10,7 @@
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/validator.hpp>
+#include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/error.hpp>
@@ -35,6 +36,7 @@ using critical_point_error_t = std::variant_alternative_t<3, gain_error_t::detai
 using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
 using partition_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
 using rule_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
+using adaptive_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -187,6 +189,40 @@ static auto rule_error_message(rule_error_t const& error) -> QString
     std::unreachable();
 }
 
+static auto adaptive_error_message(adaptive_error_t const& error) -> QString
+{
+    using enum quadrature::adaptive_error_reason_t;
+    switch (error.reason)
+    {
+        case coarse_area_not_finite:
+        case child_area_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the result over [{}, {}] is not finite.", error.left,
+                    error.right));
+        case child_error_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the error estimate over [{}, {}] is not finite.",
+                    error.left, error.right));
+        case child_error_negative:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the error estimate over [{}, {}] is negative.",
+                    error.left, error.right));
+        case area_sum_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not refine the sensitivity curve: the combined result over [{}, {}] is not finite.",
+                    error.left, error.right));
+        case error_sum_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not refine the sensitivity curve: the combined error estimate over [{}, {}] is not finite.",
+                error.left, error.right));
+        case area_difference_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not refine the sensitivity curve: the change in result over [{}, {}] is not finite.",
+                    error.left, error.right));
+    }
+    std::unreachable();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -230,6 +266,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
             [](partition_error_t const& detail) { return partition_error_message(detail); },
             [](rule_error_t const& detail) { return rule_error_message(detail); },
+            [](adaptive_error_t const& detail) { return adaptive_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)

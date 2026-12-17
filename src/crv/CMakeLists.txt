@@ -79,6 +79,7 @@ set(lib_files
     pipeline/control/linux_io.cpp
     pipeline/control/linux_io.hpp
     priority_queue.hpp
+    quadrature/adaptive_error.hpp
     quadrature/antiderivative.hpp
     quadrature/antiderivative_cache.hpp
     quadrature/construction/adaptive_integrator.hpp
@@ -329,6 +330,7 @@ set(regression_test_files
     pipeline_test.cpp
     prefetcher_test.cpp
     priority_queue_test.cpp
+    quadrature/adaptive_error_test.cpp
     quadrature/antiderivative_cache_test.cpp
     quadrature/antiderivative_test.cpp
     quadrature/construction/adaptive_integrator_test.cpp

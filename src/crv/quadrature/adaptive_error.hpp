@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+
+/// \file
+/// \brief diagnostics for adaptive refinement that cannot produce a valid result
+/// \copyright Copyright (C) 2026 Frank Secilia
+
+#pragma once
+
+#include <crv/lib.hpp>
+#include <crv/diagnostic_exception.hpp>
+#include <concepts>
+#include <format>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace crv::quadrature {
+
+/// classifies adaptive arithmetic that has no usable value
+///
+/// The first group rejects what a rule returned. The default rule checks its own results and throws
+/// rule_exception_t instead, so only a substituted rule can cause these.
+///
+/// The second group rejects arithmetic on valid rule results. Finite operands can still overflow. As with rule errors,
+/// this does not prove that the exact integral is nonfinite.
+enum class adaptive_error_reason_t : uint8_t
+{
+    coarse_area_not_finite,
+    child_area_not_finite,
+    child_error_not_finite,
+    child_error_negative,
+
+    area_sum_not_finite,
+    error_sum_not_finite,
+    area_difference_not_finite, // between the children's summed area and the parent's coarse area
+};
+
+/// describes a refinement step that has no valid result
+///
+/// The bounds are those of the rejected rule result, or those of the parent when combining its children. The
+/// integrand sample responsible, if there is one, is not known.
+///
+/// This reports failed arithmetic. An interval that was assessed but could not reach its tolerance is not an error; it
+/// sets refinement_limited in the receipt.
+template <std::floating_point scalar_t> struct adaptive_error_t
+{
+    adaptive_error_reason_t reason;
+    scalar_t left;
+    scalar_t right;
+
+    constexpr auto operator==(adaptive_error_t const&) const noexcept -> bool = default;
+};
+
+/// reports a failed refinement step to hosted consumers
+///
+/// Handlers match on the exact scalar type.
+template <std::floating_point scalar_t> using adaptive_exception_t = diagnostic_exception_t<adaptive_error_t<scalar_t>>;
+
+/// names the reason in untranslated diagnostics
+constexpr auto error_name(adaptive_error_reason_t reason) -> std::string_view
+{
+    using enum adaptive_error_reason_t;
+    switch (reason)
+    {
+        case coarse_area_not_finite: return "coarse_area_not_finite";
+        case child_area_not_finite: return "child_area_not_finite";
+        case child_error_not_finite: return "child_error_not_finite";
+        case child_error_negative: return "child_error_negative";
+        case area_sum_not_finite: return "area_sum_not_finite";
+        case error_sum_not_finite: return "error_sum_not_finite";
+        case area_difference_not_finite: return "area_difference_not_finite";
+    }
+    std::unreachable();
+}
+
+/// supplies what() for adaptive_exception_t
+template <std::floating_point scalar_t>
+auto diagnostic_message(adaptive_error_t<scalar_t> const& diagnostic) -> std::string
+{
+    return std::format("adaptive quadrature failed: {} over [{}, {}]", error_name(diagnostic.reason), diagnostic.left,
+        diagnostic.right);
+}
+
+} // namespace crv::quadrature

@@ -348,6 +348,29 @@ TEST_F(gain_compiler_test_t, quadrature_partition_failure_is_preserved)
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = failure}}}));
 }
 
+// a wrapped failure belongs to whoever wrapped it
+TEST_F(gain_compiler_test_t, adaptive_failure_nested_in_unrelated_exception_propagates)
+{
+    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
+    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce([](auto const&...) -> target_result_t {
+        try
+        {
+            throw quadrature::adaptive_exception_t<scalar_t>{{
+                .reason = quadrature::adaptive_error_reason_t::area_sum_not_finite,
+                .left = 1.5,
+                .right = 2.5,
+            }};
+        }
+        catch (quadrature::adaptive_exception_t<scalar_t> const&)
+        {
+            std::throw_with_nested(std::runtime_error{"unrelated failure"});
+        }
+    });
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
+}
+
 struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
 {};
 
@@ -504,6 +527,32 @@ TEST_P(gain_compiler_exception_test_t, quadrature_rule_failure_in_another_precis
     auto const error = other_diagnostic_t{
         .reason = quadrature::rule_error_reason_t::result_not_finite,
         .operation = quadrature::rule_operation_t::average,
+        .left = 1.5f,
+        .right = 2.5f,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
+}
+
+TEST_P(gain_compiler_exception_test_t, adaptive_failure_is_translated)
+{
+    auto const error = quadrature::adaptive_error_t<scalar_t>{
+        .reason = quadrature::adaptive_error_reason_t::area_sum_not_finite,
+        .left = 1.5,
+        .right = 2.5,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
+}
+
+TEST_P(gain_compiler_exception_test_t, adaptive_failure_in_another_precision_propagates)
+{
+    using other_diagnostic_t = quadrature::adaptive_error_t<float32_t>;
+    static_assert(!std::same_as<other_diagnostic_t, quadrature::adaptive_error_t<scalar_t>>);
+    auto const error = other_diagnostic_t{
+        .reason = quadrature::adaptive_error_reason_t::area_sum_not_finite,
         .left = 1.5f,
         .right = 2.5f,
     };
