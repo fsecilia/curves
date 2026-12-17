@@ -4,10 +4,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "partition.hpp"
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <concepts>
 #include <forward_list>
+#include <gmock/gmock.h>
+#include <limits>
 #include <list>
 #include <stdexcept>
 #include <string>
@@ -65,6 +68,40 @@ partition_message_case_t const partition_message_cases[] = {
         "quadrature partition rejected: critical_points_not_increasing; critical point 2.5 at index 3"},
 };
 INSTANTIATE_TEST_SUITE_P(reasons, partition_message_test_t, ValuesIn(partition_message_cases));
+
+using limits_t = std::numeric_limits<scalar_t>;
+
+static_assert((require_domain_end(limits_t::denorm_min()), true));
+static_assert((require_domain_end(limits_t::max()), true));
+
+struct invalid_domain_end_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    partition_error_reason_t reason;
+};
+
+struct require_domain_end_test_t : TestWithParam<invalid_domain_end_case_t>
+{
+    using error_t = partition_error_t<scalar_t>;
+};
+
+TEST_P(require_domain_end_test_t, reports_reason_and_coordinate)
+{
+    EXPECT_THAT([] { require_domain_end(GetParam().domain_end); },
+        throws_diagnostic<error_t>(AllOf(Field(&error_t::reason, GetParam().reason), Field(&error_t::index, 0),
+            Field(&error_t::coordinate, NanSensitiveDoubleEq(GetParam().domain_end)))));
+}
+
+invalid_domain_end_case_t const invalid_domain_end_cases[] = {
+    {"nan", limits_t::quiet_NaN(), partition_error_reason_t::domain_end_not_finite},
+    {"positive_infinity", limits_t::infinity(), partition_error_reason_t::domain_end_not_finite},
+    {"negative_infinity", -limits_t::infinity(), partition_error_reason_t::domain_end_not_finite},
+    {"zero", 0.0, partition_error_reason_t::domain_end_not_positive},
+    {"negative", -limits_t::denorm_min(), partition_error_reason_t::domain_end_not_positive},
+};
+INSTANTIATE_TEST_SUITE_P(domain_ends, require_domain_end_test_t, ValuesIn(invalid_domain_end_cases),
+    test_name_generator_t<invalid_domain_end_case_t>{});
 
 } // namespace
 } // namespace crv::quadrature

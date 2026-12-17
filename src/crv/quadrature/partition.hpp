@@ -9,6 +9,7 @@
 #include <crv/lib.hpp>
 #include <crv/diagnostic_exception.hpp>
 #include <crv/ranges.hpp>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <format>
@@ -84,6 +85,23 @@ auto diagnostic_message(partition_error_t<scalar_t> const& diagnostic) -> std::s
                 error_name(diagnostic.reason), diagnostic.coordinate, diagnostic.index);
     }
     std::unreachable();
+}
+
+/// rejects a domain end that cannot bound a partition
+///
+/// Use this when the domain end is needed before the rest of the partition is checked.
+///
+/// \throws partition_exception_t<scalar_t> unless the domain end is finite and positive
+template <std::floating_point scalar_t> constexpr auto require_domain_end(scalar_t domain_end) -> void
+{
+    using enum partition_error_reason_t;
+    auto const reject = [domain_end](partition_error_reason_t reason) {
+        throw partition_exception_t<scalar_t>{
+            partition_error_t<scalar_t>{.reason = reason, .index = 0, .coordinate = domain_end}};
+    };
+
+    if (!std::isfinite(domain_end)) reject(domain_end_not_finite);
+    if (domain_end <= scalar_t{0}) reject(domain_end_not_positive);
 }
 
 } // namespace crv::quadrature

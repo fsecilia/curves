@@ -113,6 +113,7 @@ set(lib_files
     serialization/writer.hpp
     spline/construction/curve_target.hpp
     spline/construction/error.hpp
+    spline/construction/gain_tolerance_error.hpp
     spline/construction/segment/amr/approximant.hpp
     spline/construction/segment/amr/bisection.hpp
     spline/construction/segment/amr/error_metric.hpp
@@ -361,6 +362,7 @@ set(regression_test_files
     serialization/toml/writer_adapter_test.cpp
     serialization/writer_test.cpp
     spline/construction/curve_target_test.cpp
+    spline/construction/gain_tolerance_error_test.cpp
     spline/construction/segment/amr/approximant_test.cpp
     spline/construction/segment/amr/bisection_test.cpp
     spline/construction/segment/amr/error_metric_test.cpp

@@ -45,6 +45,13 @@ class compiler_t
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
+    // These limits are fixed here and proven valid, so neither spline::gain_tolerance_error_t nor
+    // quadrature::adaptive_argument_error_t is a compilation error.
+    static_assert(spline::gain_tolerance_to_integral_tolerance(spline_policy_t::scalar_t{spline_policy_t::domain_end},
+                      spline_policy_t::sensitivity_gain_tolerance)
+        > spline_policy_t::scalar_t{0});
+    static_assert(spline_policy_t::sensitivity_depth_limit >= int_t{0});
+
 public:
     using error_t = construction_compiler_t::error_t;
     using result_t = construction_compiler_t::result_t;

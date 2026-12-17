@@ -8,8 +8,10 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/quadrature/partition.hpp>
 #include <crv/ranges.hpp>
-#include <cassert>
+#include <crv/spline/construction/gain_tolerance_error.hpp>
+#include <cmath>
 #include <concepts>
 #include <type_traits>
 #include <utility>
@@ -87,14 +89,32 @@ sensitivity_curve_target_t(antiderivative_t) -> sensitivity_curve_target_t<antid
 /// converts gain error tolerance to quadrature area tolerance
 ///
 /// Quadrature splits the global area tolerance by interval width and preserves that split during bisection. For domain
-/// width X, epsilon_T = X * epsilon_G keeps prefix error near a * epsilon_G for a prefix of length a. Dividing by a
+/// [0, X], epsilon_T = X * epsilon_G keeps prefix error near a * epsilon_G for a prefix of length a. Dividing by a
 /// leaves the cached mean on the requested gain-error scale.
+///
+/// The result is always finite and positive, as adaptive construction requires. The domain end is checked first, so an
+/// invalid one is reported as such rather than as the invalid tolerance it would produce.
+///
+/// \throws quadrature::partition_exception_t<scalar_t> if the domain end is not finite and positive
+/// \throws gain_tolerance_exception_t<scalar_t> if the gain tolerance, or its product with the domain end, is not
+/// finite and positive
 template <std::floating_point scalar_t>
-constexpr auto gain_tolerance_to_integral_tolerance(scalar_t domain_width, scalar_t gain_tolerance) noexcept -> scalar_t
+constexpr auto gain_tolerance_to_integral_tolerance(scalar_t domain_end, scalar_t gain_tolerance) -> scalar_t
 {
-    assert(domain_width >= scalar_t{0});
-    assert(gain_tolerance >= scalar_t{0});
-    return domain_width * gain_tolerance;
+    using enum gain_tolerance_error_reason_t;
+    auto const reject = [=](gain_tolerance_error_reason_t reason) {
+        throw gain_tolerance_exception_t<scalar_t>{gain_tolerance_error_t<scalar_t>{
+            .reason = reason, .domain_end = domain_end, .gain_tolerance = gain_tolerance}};
+    };
+
+    quadrature::require_domain_end(domain_end);
+    if (!std::isfinite(gain_tolerance)) reject(gain_tolerance_not_finite);
+    if (gain_tolerance <= scalar_t{0}) reject(gain_tolerance_not_positive);
+
+    auto const result = domain_end * gain_tolerance;
+    if (!std::isfinite(result)) reject(integral_tolerance_not_finite);
+    if (result == scalar_t{0}) reject(integral_tolerance_rounds_to_zero);
+    return result;
 }
 
 /// sensitivity-target construction result
@@ -113,6 +133,9 @@ template <typename t_target_t> struct sensitivity_curve_target_result_t
 };
 
 /// constructs a sensitivity target by adaptively integrating the authored sensitivity curve
+///
+/// The domain end and gain tolerance are checked before the factory is called, as described by
+/// gain_tolerance_to_integral_tolerance. The factory checks the critical points and depth limit.
 template <typename t_antiderivative_factory_t> struct sensitivity_curve_target_builder_t
 {
     using antiderivative_factory_t = t_antiderivative_factory_t;
@@ -130,7 +153,6 @@ template <typename t_antiderivative_factory_t> struct sensitivity_curve_target_b
 
     template <typename curve_t> auto operator()(curve_t curve, scalar_t domain_end) const -> result_t<curve_t>
     {
-        assert(domain_end > scalar_t{0});
         auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
         auto result = build_antiderivative(std::move(curve), domain_end, integral_tolerance, depth_limit);
         auto target = target_t<curve_t>{std::move(result.antiderivative)};
@@ -147,7 +169,6 @@ template <typename t_antiderivative_factory_t> struct sensitivity_curve_target_b
     auto operator()(curve_t curve, scalar_t domain_end, compatible_range<scalar_t> auto const& critical_points) const
         -> result_t<curve_t>
     {
-        assert(domain_end > scalar_t{0});
         auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
         auto result
             = build_antiderivative(std::move(curve), domain_end, integral_tolerance, critical_points, depth_limit);

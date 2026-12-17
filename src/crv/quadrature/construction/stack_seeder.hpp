@@ -70,8 +70,7 @@ private:
     {
         using enum partition_error_reason_t;
 
-        if (!std::isfinite(domain_end)) reject(domain_end_not_finite, 0, domain_end);
-        if (domain_end <= scalar_t{0}) reject(domain_end_not_positive, 0, domain_end);
+        require_domain_end(domain_end);
 
         auto index = std::size_t{};
         auto previous = scalar_t{0};

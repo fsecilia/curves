@@ -6,6 +6,7 @@
 #include "curve_target.hpp"
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
@@ -239,6 +240,12 @@ TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_evaluates_mean_th
 
 static_assert(gain_tolerance_to_integral_tolerance(scalar_t{256}, scalar_t{0x1p-40}) == scalar_t{0x1p-32});
 
+using limits_t = std::numeric_limits<scalar_t>;
+
+// the extreme finite products are ordinary results
+static_assert(gain_tolerance_to_integral_tolerance(scalar_t{1}, limits_t::max()) == limits_t::max());
+static_assert(gain_tolerance_to_integral_tolerance(scalar_t{1}, limits_t::denorm_min()) == limits_t::denorm_min());
+
 struct sensitivity_curve_target_builder_test_t : Test
 {
     using receipt_t = quadrature::adaptive_integration_receipt_t<scalar_t>;
@@ -329,6 +336,110 @@ TEST_F(sensitivity_curve_target_builder_test_t, forwards_receipt_diagnostics)
 
     EXPECT_EQ(result.achieved_error, achieved_error);
 }
+
+// --------------------------------------------------------------------------------------------------------------------
+// admission
+// --------------------------------------------------------------------------------------------------------------------
+
+// runs one case through both overloads; the strict factory proves that construction never starts
+struct sensitivity_curve_target_builder_admission_test_t : sensitivity_curve_target_builder_test_t
+{
+    static constexpr auto curve = fractional_power_t{.alpha = scalar_t{0.5}};
+
+    auto build(scalar_t end) const -> void { static_cast<void>(sut(curve, end)); }
+    auto build_with_critical_points(scalar_t end) const -> void { static_cast<void>(sut(curve, end, std::array{1.0})); }
+};
+
+struct invalid_domain_end_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    scalar_t gain_tolerance;
+    quadrature::partition_error_reason_t reason;
+};
+
+struct sensitivity_curve_target_builder_invalid_domain_end_test_t : sensitivity_curve_target_builder_admission_test_t,
+                                                                    WithParamInterface<invalid_domain_end_case_t>
+{
+    using error_t = quadrature::partition_error_t<scalar_t>;
+
+    static auto throws_expected()
+    {
+        return throws_diagnostic<error_t>(AllOf(Field(&error_t::reason, GetParam().reason), Field(&error_t::index, 0),
+            Field(&error_t::coordinate, NanSensitiveDoubleEq(GetParam().domain_end))));
+    }
+
+    auto SetUp() -> void override { sut.gain_tolerance = GetParam().gain_tolerance; }
+};
+
+TEST_P(sensitivity_curve_target_builder_invalid_domain_end_test_t, reports_partition_error)
+{
+    EXPECT_THAT([&] { build(GetParam().domain_end); }, throws_expected());
+}
+
+TEST_P(sensitivity_curve_target_builder_invalid_domain_end_test_t, reports_partition_error_with_critical_points)
+{
+    EXPECT_THAT([&] { build_with_critical_points(GetParam().domain_end); }, throws_expected());
+}
+
+invalid_domain_end_case_t const invalid_domain_end_cases[] = {
+    {"nan", limits_t::quiet_NaN(), 1e-10, quadrature::partition_error_reason_t::domain_end_not_finite},
+    {"positive_infinity", limits_t::infinity(), 1e-10, quadrature::partition_error_reason_t::domain_end_not_finite},
+    {"negative_infinity", -limits_t::infinity(), 1e-10, quadrature::partition_error_reason_t::domain_end_not_finite},
+    {"zero", 0.0, 1e-10, quadrature::partition_error_reason_t::domain_end_not_positive},
+    {"negative", -1.0, 1e-10, quadrature::partition_error_reason_t::domain_end_not_positive},
+    {"before_gain_tolerance", -1.0, limits_t::quiet_NaN(),
+        quadrature::partition_error_reason_t::domain_end_not_positive},
+};
+INSTANTIATE_TEST_SUITE_P(domain_ends, sensitivity_curve_target_builder_invalid_domain_end_test_t,
+    ValuesIn(invalid_domain_end_cases), test_name_generator_t<invalid_domain_end_case_t>{});
+
+struct invalid_gain_tolerance_case_t
+{
+    char const* name;
+    scalar_t domain_end;
+    scalar_t gain_tolerance;
+    gain_tolerance_error_reason_t reason;
+};
+
+struct sensitivity_curve_target_builder_invalid_gain_tolerance_test_t
+    : sensitivity_curve_target_builder_admission_test_t,
+      WithParamInterface<invalid_gain_tolerance_case_t>
+{
+    using error_t = gain_tolerance_error_t<scalar_t>;
+
+    static auto throws_expected()
+    {
+        return throws_diagnostic<error_t>(
+            AllOf(Field(&error_t::reason, GetParam().reason), Field(&error_t::domain_end, GetParam().domain_end),
+                Field(&error_t::gain_tolerance, NanSensitiveDoubleEq(GetParam().gain_tolerance))));
+    }
+
+    auto SetUp() -> void override { sut.gain_tolerance = GetParam().gain_tolerance; }
+};
+
+TEST_P(sensitivity_curve_target_builder_invalid_gain_tolerance_test_t, reports_reason_and_factors)
+{
+    EXPECT_THAT([&] { build(GetParam().domain_end); }, throws_expected());
+}
+
+TEST_P(sensitivity_curve_target_builder_invalid_gain_tolerance_test_t, reports_reason_and_factors_with_critical_points)
+{
+    EXPECT_THAT([&] { build_with_critical_points(GetParam().domain_end); }, throws_expected());
+}
+
+invalid_gain_tolerance_case_t const invalid_gain_tolerance_cases[] = {
+    {"nan", 64.0, limits_t::quiet_NaN(), gain_tolerance_error_reason_t::gain_tolerance_not_finite},
+    {"positive_infinity", 64.0, limits_t::infinity(), gain_tolerance_error_reason_t::gain_tolerance_not_finite},
+    {"negative_infinity", 64.0, -limits_t::infinity(), gain_tolerance_error_reason_t::gain_tolerance_not_finite},
+    {"zero", 64.0, 0.0, gain_tolerance_error_reason_t::gain_tolerance_not_positive},
+    {"negative", 64.0, -1e-10, gain_tolerance_error_reason_t::gain_tolerance_not_positive},
+    {"overflowing_product", 64.0, limits_t::max(), gain_tolerance_error_reason_t::integral_tolerance_not_finite},
+    {"underflowing_product", 0.25, limits_t::denorm_min(),
+        gain_tolerance_error_reason_t::integral_tolerance_rounds_to_zero},
+};
+INSTANTIATE_TEST_SUITE_P(gain_tolerances, sensitivity_curve_target_builder_invalid_gain_tolerance_test_t,
+    ValuesIn(invalid_gain_tolerance_cases), test_name_generator_t<invalid_gain_tolerance_case_t>{});
 
 TEST(curve_target_sensitivity_test, builder_scales_gain_tolerance_into_integral_units)
 {
