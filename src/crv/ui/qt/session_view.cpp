@@ -11,6 +11,8 @@
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/validator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
+#include <crv/quadrature/antiderivative_cache_error.hpp>
+#include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/error.hpp>
@@ -37,6 +39,8 @@ using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>
 using partition_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
 using rule_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
 using adaptive_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
+using cache_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
+using antiderivative_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -227,6 +231,76 @@ static auto adaptive_error_message(adaptive_error_t const& error) -> QString
     std::unreachable();
 }
 
+static auto cache_error_message(cache_error_t const& error) -> QString
+{
+    using enum quadrature::antiderivative_cache_error_reason_t;
+    switch (error.reason)
+    {
+        case boundary_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: interval [{}, {}] has a bound that is not finite.",
+                    error.left, error.right));
+        case boundary_not_increasing:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: interval [{}, {}] is out of order.", error.left,
+                    error.right));
+        case area_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the result over [{}, {}] is not finite.", error.left,
+                    error.right));
+        case error_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the error estimate over [{}, {}] is not finite.",
+                    error.left, error.right));
+        case error_negative:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: the error estimate over [{}, {}] is negative.",
+                    error.left, error.right));
+        case area_total_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not integrate the sensitivity curve: the total through input {} is not finite.", error.right));
+        case error_total_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not integrate the sensitivity curve: the total error estimate through input {} is not finite.",
+                error.right));
+    }
+    std::unreachable();
+}
+
+static auto antiderivative_error_message(antiderivative_error_t const& error) -> QString
+{
+    using enum quadrature::antiderivative_error_reason_t;
+    switch (error.reason)
+    {
+        case coordinate_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not evaluate the integrated curve: input {} is not finite.", error.coordinate));
+        case coordinate_outside_domain:
+            return QString::fromStdString(
+                CRV_TR("Could not evaluate the integrated curve: input {} is outside its domain.", error.coordinate));
+        case input_tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not evaluate the integrated curve: the input tangent at input {} is not finite.",
+                    error.coordinate));
+        case integral_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not evaluate the integrated curve: the total at input {} is not finite.", error.coordinate));
+        case integrand_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not evaluate the integrated curve: the sensitivity at input {} is not finite.",
+                    error.coordinate));
+        case tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not evaluate the integrated curve: the derivative at input {} is not finite.",
+                    error.coordinate));
+        case prefix_mean_not_finite:
+        case mean_not_finite:
+            return QString::fromStdString(CRV_TR(
+                "Could not evaluate the integrated curve: the mean at input {} is not finite.", error.coordinate));
+    }
+    std::unreachable();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -271,6 +345,8 @@ static auto gain_error_message(gain_error_t const& error) -> QString
             [](partition_error_t const& detail) { return partition_error_message(detail); },
             [](rule_error_t const& detail) { return rule_error_message(detail); },
             [](adaptive_error_t const& detail) { return adaptive_error_message(detail); },
+            [](cache_error_t const& detail) { return cache_error_message(detail); },
+            [](antiderivative_error_t const& detail) { return antiderivative_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)

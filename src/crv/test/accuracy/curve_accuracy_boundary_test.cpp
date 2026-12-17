@@ -128,6 +128,62 @@ TEST_F(curve_accuracy_boundary_test_t, adaptive_failure_in_another_precision_pro
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
+TEST_F(curve_accuracy_boundary_test_t, reports_cache_reason_and_full_precision_segment)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{quadrature::antiderivative_cache_error_t<scalar_t>{
+            .reason = quadrature::antiderivative_cache_error_reason_t::error_total_not_finite,
+            .left = scalar_t{1} / scalar_t{3},
+            .right = scalar_t{2},
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: antiderivative cache error_total_not_finite; segment [0.33333333333333331, 2]\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, cache_failure_in_another_precision_propagates_without_a_report)
+{
+    using other_diagnostic_t = quadrature::antiderivative_cache_error_t<float32_t>;
+    auto const error = other_diagnostic_t{
+        .reason = quadrature::antiderivative_cache_error_reason_t::error_total_not_finite,
+        .left = 1.5f,
+        .right = 2.5f,
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_test_t, reports_antiderivative_operation_reason_and_full_precision_coordinate)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{quadrature::antiderivative_error_t<scalar_t>{
+            .reason = quadrature::antiderivative_error_reason_t::prefix_mean_not_finite,
+            .operation = quadrature::antiderivative_operation_t::mean,
+            .coordinate = scalar_t{1} / scalar_t{3},
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: antiderivative mean prefix_mean_not_finite; input 0.33333333333333331\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, antiderivative_failure_in_another_precision_propagates_without_a_report)
+{
+    using other_diagnostic_t = quadrature::antiderivative_error_t<float32_t>;
+    auto const error = other_diagnostic_t{
+        .reason = quadrature::antiderivative_error_reason_t::prefix_mean_not_finite,
+        .operation = quadrature::antiderivative_operation_t::mean,
+        .coordinate = 2.5f,
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
 TEST_F(curve_accuracy_boundary_test_t, unrelated_runtime_error_propagates_without_a_report)
 {
     EXPECT_CALL(mock_run, call()).WillOnce(Throw(std::runtime_error{"unrelated failure"}));

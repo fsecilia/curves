@@ -9,6 +9,8 @@
 #include <crv/math/fixed/io.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
+#include <crv/quadrature/antiderivative_cache_error.hpp>
+#include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <cstdlib>
@@ -47,8 +49,7 @@ auto report_construction_failure(std::ostream& diagnostics, spline::spline_const
     return EXIT_FAILURE;
 }
 
-// aborts the entire run on an authored evaluation, quadrature rule, or adaptive refinement failure; unrelated
-// exceptions propagate
+// aborts the entire run on an authored evaluation or quadrature failure; unrelated exceptions propagate
 template <typename scalar_t> struct curve_accuracy_boundary_t
 {
     std::ostream& diagnostics;
@@ -82,6 +83,23 @@ template <typename scalar_t> struct curve_accuracy_boundary_t
             diagnostics << "Curve accuracy run aborted: adaptive quadrature " << error_name(diagnostic.reason)
                         << "; interval [" << std::setprecision(std::numeric_limits<scalar_t>::max_digits10)
                         << diagnostic.left << ", " << diagnostic.right << "]\n";
+            return EXIT_FAILURE;
+        }
+        catch (quadrature::antiderivative_cache_exception_t<scalar_t> const& exception)
+        {
+            auto const& diagnostic = exception.diagnostic();
+            diagnostics << "Curve accuracy run aborted: antiderivative cache " << error_name(diagnostic.reason)
+                        << "; segment [" << std::setprecision(std::numeric_limits<scalar_t>::max_digits10)
+                        << diagnostic.left << ", " << diagnostic.right << "]\n";
+            return EXIT_FAILURE;
+        }
+        catch (quadrature::antiderivative_exception_t<scalar_t> const& exception)
+        {
+            auto const& diagnostic = exception.diagnostic();
+            diagnostics << "Curve accuracy run aborted: antiderivative " << operation_name(diagnostic.operation) << ' '
+                        << error_name(diagnostic.reason) << "; input "
+                        << std::setprecision(std::numeric_limits<scalar_t>::max_digits10) << diagnostic.coordinate
+                        << '\n';
             return EXIT_FAILURE;
         }
     }

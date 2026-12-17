@@ -15,6 +15,8 @@
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
+#include <crv/quadrature/antiderivative_cache_error.hpp>
+#include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/error.hpp>
@@ -151,7 +153,8 @@ template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> 
     using detail_t = std::variant<shaping_error_t, sensitivity_refinement_error_t<scalar_t>,
         spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
         shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
-        quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>>;
+        quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
+        quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>>;
 
     detail_t detail;
 
@@ -214,6 +217,14 @@ struct gain_compiler_t
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
         catch (quadrature::adaptive_exception_t<scalar_t> const& exception)
+        {
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
+        }
+        catch (quadrature::antiderivative_cache_exception_t<scalar_t> const& exception)
+        {
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
+        }
+        catch (quadrature::antiderivative_exception_t<scalar_t> const& exception)
         {
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }

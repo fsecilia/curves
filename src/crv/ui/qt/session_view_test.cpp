@@ -250,6 +250,100 @@ TEST_P(session_view_adaptive_message_test_t, reports_reason_and_bounds)
 
 INSTANTIATE_TEST_SUITE_P(reasons, session_view_adaptive_message_test_t, ValuesIn(adaptive_message_cases));
 
+struct cache_message_case_t
+{
+    quadrature::antiderivative_cache_error_reason_t reason;
+    char const* message;
+};
+
+cache_message_case_t const cache_message_cases[] = {
+    {quadrature::antiderivative_cache_error_reason_t::boundary_not_finite,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] has a bound that is not finite."},
+    {quadrature::antiderivative_cache_error_reason_t::boundary_not_increasing,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] is out of order."},
+    {quadrature::antiderivative_cache_error_reason_t::area_not_finite,
+        "Could not integrate the sensitivity curve: the result over [1.5, 2.5] is not finite."},
+    {quadrature::antiderivative_cache_error_reason_t::error_not_finite,
+        "Could not integrate the sensitivity curve: the error estimate over [1.5, 2.5] is not finite."},
+    {quadrature::antiderivative_cache_error_reason_t::error_negative,
+        "Could not integrate the sensitivity curve: the error estimate over [1.5, 2.5] is negative."},
+    {quadrature::antiderivative_cache_error_reason_t::area_total_not_finite,
+        "Could not integrate the sensitivity curve: the total through input 2.5 is not finite."},
+    {quadrature::antiderivative_cache_error_reason_t::error_total_not_finite,
+        "Could not integrate the sensitivity curve: the total error estimate through input 2.5 is not finite."},
+};
+
+struct session_view_cache_message_test_t : TestWithParam<cache_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using antiderivative_cache_error_t = quadrature::antiderivative_cache_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_cache_message_test_t, reports_reason_and_segment)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = antiderivative_cache_error_t{
+                                                         .reason = GetParam().reason,
+                                                         .left = 1.5,
+                                                         .right = 2.5,
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_cache_message_test_t, ValuesIn(cache_message_cases));
+
+struct antiderivative_message_case_t
+{
+    quadrature::antiderivative_error_reason_t reason;
+    char const* message;
+};
+
+antiderivative_message_case_t const antiderivative_message_cases[] = {
+    {quadrature::antiderivative_error_reason_t::coordinate_not_finite,
+        "Could not evaluate the integrated curve: input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::coordinate_outside_domain,
+        "Could not evaluate the integrated curve: input 2.5 is outside its domain."},
+    {quadrature::antiderivative_error_reason_t::input_tangent_not_finite,
+        "Could not evaluate the integrated curve: the input tangent at input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::integral_not_finite,
+        "Could not evaluate the integrated curve: the total at input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::integrand_not_finite,
+        "Could not evaluate the integrated curve: the sensitivity at input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::tangent_not_finite,
+        "Could not evaluate the integrated curve: the derivative at input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::prefix_mean_not_finite,
+        "Could not evaluate the integrated curve: the mean at input 2.5 is not finite."},
+    {quadrature::antiderivative_error_reason_t::mean_not_finite,
+        "Could not evaluate the integrated curve: the mean at input 2.5 is not finite."},
+};
+
+struct session_view_antiderivative_message_test_t : TestWithParam<antiderivative_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using antiderivative_error_t = quadrature::antiderivative_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_antiderivative_message_test_t, reports_reason_and_coordinate)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = antiderivative_error_t{
+                                                         .reason = GetParam().reason,
+                                                         .operation = quadrature::antiderivative_operation_t::mean,
+                                                         .coordinate = 2.5,
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_antiderivative_message_test_t, ValuesIn(antiderivative_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 
