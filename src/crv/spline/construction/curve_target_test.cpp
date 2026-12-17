@@ -156,6 +156,223 @@ TEST_F(gain_curve_target_exception_test_t, origin_transfer_jet_uses_only_scalar_
     EXPECT_EQ(sut.transfer(jet_t{0.0, 2.0}), (jet_t{0.0, 10.0}));
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// gain target admission
+// --------------------------------------------------------------------------------------------------------------------
+
+using limits_t = std::numeric_limits<scalar_t>;
+using target_error_t = curve_target_error_t<scalar_t>;
+using target_reason_t = curve_target_error_reason_t;
+using target_operation_t = curve_target_operation_t;
+
+auto throws_target_error(target_reason_t reason, target_operation_t operation, scalar_t coordinate)
+{
+    return throws_diagnostic<target_error_t>(
+        target_error_t{.reason = reason, .operation = operation, .coordinate = coordinate});
+}
+
+struct nonfinite_value_case_t
+{
+    char const* name;
+    scalar_t value;
+};
+
+nonfinite_value_case_t const nonfinite_value_cases[] = {
+    {"nan", limits_t::quiet_NaN()},
+    {"positive_infinity", limits_t::infinity()},
+    {"negative_infinity", -limits_t::infinity()},
+};
+
+// substitutes results that a validated curve would never return
+struct gain_curve_target_nonfinite_test_t : gain_curve_target_exception_test_t,
+                                            WithParamInterface<nonfinite_value_case_t>
+{
+    scalar_t const value = GetParam().value;
+};
+
+TEST_P(gain_curve_target_nonfinite_test_t, gain_scalar_is_rejected)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(3.0)).WillOnce(Return(value));
+    EXPECT_THAT(
+        [&] { sut.gain(3.0); }, throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, gain_jet_primal_is_rejected)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{value, 7.0}));
+    EXPECT_THAT([&] { sut.gain(x); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, gain_jet_tangent_is_rejected)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{5.0, value}));
+    EXPECT_THAT([&] { sut.gain(x); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+// the gain is at fault in the next four, not the transfer arithmetic
+TEST_P(gain_curve_target_nonfinite_test_t, transfer_scalar_identifies_gain)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(3.0)).WillOnce(Return(value));
+    EXPECT_THAT([&] { sut.transfer(3.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, transfer_jet_identifies_gain_primal)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{value, 7.0}));
+    EXPECT_THAT([&] { sut.transfer(x); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, transfer_jet_identifies_gain_tangent)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{5.0, value}));
+    EXPECT_THAT([&] { sut.transfer(x); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, origin_transfer_jet_identifies_gain)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(value));
+    EXPECT_THAT([&] { sut.transfer(jet_t{0.0, 0.0}); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain, 0.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, origin_transfer_jet_rejects_input_tangent_before_evaluation)
+{
+    EXPECT_THAT([&] { sut.transfer(jet_t{0.0, value}); },
+        throws_target_error(target_reason_t::input_tangent_not_finite, target_operation_t::transfer_jet, 0.0));
+}
+
+// away from the origin the curve sees the whole input, so it applies its own policy
+TEST_P(gain_curve_target_nonfinite_test_t, positive_transfer_jet_presents_input_tangent_to_curve)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(AllOf(Field(&jet_t::f, 3.0), Field(&jet_t::df, NanSensitiveDoubleEq(value)))))
+        .WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, value}); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+INSTANTIATE_TEST_SUITE_P(values, gain_curve_target_nonfinite_test_t, ValuesIn(nonfinite_value_cases),
+    test_name_generator_t<nonfinite_value_case_t>{});
+
+TEST_F(gain_curve_target_exception_test_t, transfer_scalar_rejects_overflowing_product)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(4.0)).WillOnce(Return(limits_t::max() / 2.0));
+    EXPECT_THAT([&] { sut.transfer(4.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::transfer, 4.0));
+}
+
+TEST_F(gain_curve_target_exception_test_t, origin_transfer_jet_rejects_overflowing_tangent)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(limits_t::max() / 2.0));
+    EXPECT_THAT([&] { sut.transfer(jet_t{0.0, 4.0}); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::transfer_jet, 0.0));
+}
+
+// every input and every curve result here is finite
+struct transfer_jet_overflow_case_t
+{
+    char const* name;
+    jet_t input;
+    jet_t gain;
+    target_reason_t reason;
+};
+
+struct gain_curve_target_transfer_jet_overflow_test_t : gain_curve_target_exception_test_t,
+                                                        WithParamInterface<transfer_jet_overflow_case_t>
+{};
+
+TEST_P(gain_curve_target_transfer_jet_overflow_test_t, reports_rejected_part)
+{
+    auto const x = GetParam().input;
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(GetParam().gain));
+    EXPECT_THAT(
+        [&] { sut.transfer(x); }, throws_target_error(GetParam().reason, target_operation_t::transfer_jet, primal(x)));
+}
+
+transfer_jet_overflow_case_t const transfer_jet_overflow_cases[] = {
+    {"primal", {4.0, 1.0}, {limits_t::max() / 2.0, 0.0}, target_reason_t::primal_not_finite},
+    {"negative_primal", {4.0, 1.0}, {limits_t::lowest() / 2.0, 0.0}, target_reason_t::primal_not_finite},
+    {"derivative_term", {4.0, 1.0}, {1.0, limits_t::max() / 2.0}, target_reason_t::tangent_not_finite},
+    {"negative_derivative_term", {4.0, 1.0}, {1.0, limits_t::lowest() / 2.0}, target_reason_t::tangent_not_finite},
+    {"gain_term", {0.5, 4.0}, {limits_t::max() / 2.0, 0.0}, target_reason_t::tangent_not_finite},
+    {"sum_of_finite_terms", {0.5, 1.0}, {0.75 * limits_t::max(), limits_t::max()}, target_reason_t::tangent_not_finite},
+    // both terms overflow with opposite signs, so the computed tangent is NaN
+    {"opposing_terms", {4.0, 16.0}, {limits_t::max() / 8.0, limits_t::lowest() / 2.0},
+        target_reason_t::tangent_not_finite},
+};
+INSTANTIATE_TEST_SUITE_P(arithmetic, gain_curve_target_transfer_jet_overflow_test_t,
+    ValuesIn(transfer_jet_overflow_cases), test_name_generator_t<transfer_jet_overflow_case_t>{});
+
+struct finite_transfer_jet_case_t
+{
+    char const* name;
+    jet_t input;
+    jet_t gain;
+    jet_t expected;
+};
+
+struct gain_curve_target_finite_transfer_jet_test_t : gain_curve_target_exception_test_t,
+                                                      WithParamInterface<finite_transfer_jet_case_t>
+{};
+
+TEST_P(gain_curve_target_finite_transfer_jet_test_t, applies_product_rule)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(GetParam().input)).WillOnce(Return(GetParam().gain));
+    EXPECT_EQ(sut.transfer(GetParam().input), GetParam().expected);
+}
+
+finite_transfer_jet_case_t const finite_transfer_jet_cases[] = {
+    {"negative_gain", {3.0, 2.0}, {-5.0, 7.0}, {-15.0, 11.0}},
+    {"negative_input_tangent", {3.0, -2.0}, {5.0, -7.0}, {15.0, -31.0}},
+    {"zero_input_tangent", {3.0, 0.0}, {5.0, 0.0}, {15.0, 0.0}},
+    {"zero_gain", {3.0, 2.0}, {0.0, 0.0}, {0.0, 0.0}},
+    {"largest_finite_primal", {2.0, 0.0}, {limits_t::max() / 2.0, 0.0}, {limits_t::max(), 0.0}},
+    {"largest_finite_tangent", {1.0, 1.0}, {0.0, limits_t::max()}, {0.0, limits_t::max()}},
+};
+INSTANTIATE_TEST_SUITE_P(values, gain_curve_target_finite_transfer_jet_test_t, ValuesIn(finite_transfer_jet_cases),
+    test_name_generator_t<finite_transfer_jet_case_t>{});
+
+struct finite_origin_transfer_case_t
+{
+    char const* name;
+    scalar_t input_tangent;
+    scalar_t gain;
+    scalar_t expected_tangent;
+};
+
+struct gain_curve_target_finite_origin_test_t : gain_curve_target_exception_test_t,
+                                                WithParamInterface<finite_origin_transfer_case_t>
+{};
+
+TEST_P(gain_curve_target_finite_origin_test_t, scales_input_tangent_by_gain)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(GetParam().gain));
+    EXPECT_EQ(sut.transfer(jet_t{0.0, GetParam().input_tangent}), (jet_t{0.0, GetParam().expected_tangent}));
+}
+
+finite_origin_transfer_case_t const finite_origin_transfer_cases[] = {
+    {"negative_gain", 2.0, -5.0, -10.0},
+    {"negative_input_tangent", -2.0, 5.0, -10.0},
+    {"zero_input_tangent", 0.0, 5.0, 0.0},
+    {"largest_finite_gain", 1.0, limits_t::max(), limits_t::max()},
+};
+INSTANTIATE_TEST_SUITE_P(values, gain_curve_target_finite_origin_test_t, ValuesIn(finite_origin_transfer_cases),
+    test_name_generator_t<finite_origin_transfer_case_t>{});
+
+TEST_F(gain_curve_target_exception_test_t, gain_jet_accepts_signed_result)
+{
+    auto const x = jet_t{3.0, 2.0};
+    EXPECT_CALL(mock_curve, evaluate_jet(x)).WillOnce(Return(jet_t{-5.0, -7.0}));
+    EXPECT_EQ(sut.gain(x), (jet_t{-5.0, -7.0}));
+}
+
 struct fake_antiderivative_t
 {
     using scalar_t = float_t;
@@ -238,9 +455,105 @@ TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_evaluates_mean_th
     EXPECT_EQ(sut.transfer(jet_t{3.0, 2.0}), (jet_t{15.0, 14.0}));
 }
 
-static_assert(gain_tolerance_to_integral_tolerance(scalar_t{256}, scalar_t{0x1p-40}) == scalar_t{0x1p-32});
+// --------------------------------------------------------------------------------------------------------------------
+// sensitivity target admission
+// --------------------------------------------------------------------------------------------------------------------
 
-using limits_t = std::numeric_limits<scalar_t>;
+// substitutes values that the real antiderivative promises never to return
+struct sensitivity_curve_target_nonfinite_test_t : sensitivity_curve_target_exception_test_t,
+                                                   WithParamInterface<nonfinite_value_case_t>
+{
+    scalar_t const value = GetParam().value;
+};
+
+TEST_P(sensitivity_curve_target_nonfinite_test_t, transfer_scalar_rejects_mean)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(value));
+    EXPECT_THAT([&] { sut.transfer(3.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::transfer, 3.0));
+}
+
+TEST_P(sensitivity_curve_target_nonfinite_test_t, transfer_jet_rejects_mean)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(value));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Return(7.0));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, 2.0}); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::transfer_jet, 3.0));
+}
+
+TEST_P(sensitivity_curve_target_nonfinite_test_t, transfer_jet_rejects_derivative)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Return(value));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, 2.0}); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::transfer_jet, 3.0));
+}
+
+TEST_P(sensitivity_curve_target_nonfinite_test_t, transfer_jet_rejects_input_tangent_before_evaluation)
+{
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, value}); },
+        throws_target_error(target_reason_t::input_tangent_not_finite, target_operation_t::transfer_jet, 3.0));
+}
+
+INSTANTIATE_TEST_SUITE_P(values, sensitivity_curve_target_nonfinite_test_t, ValuesIn(nonfinite_value_cases),
+    test_name_generator_t<nonfinite_value_case_t>{});
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_scalar_rejects_overflowing_product)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(4.0)).WillOnce(Return(limits_t::max() / 2.0));
+    EXPECT_THAT([&] { sut.transfer(4.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::transfer, 4.0));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_rejects_overflowing_primal)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(4.0)).WillOnce(Return(limits_t::max() / 2.0));
+    EXPECT_CALL(mock_antiderivative, derivative(4.0)).WillOnce(Return(7.0));
+    EXPECT_THAT([&] { sut.transfer(jet_t{4.0, 1.0}); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::transfer_jet, 4.0));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_rejects_overflowing_tangent)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Return(limits_t::max() / 2.0));
+    EXPECT_THAT([&] { sut.transfer(jet_t{3.0, 4.0}); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::transfer_jet, 3.0));
+}
+
+struct finite_sensitivity_transfer_case_t
+{
+    char const* name;
+    jet_t input;
+    scalar_t mean;
+    scalar_t derivative;
+    jet_t expected;
+};
+
+struct sensitivity_curve_target_finite_transfer_test_t : sensitivity_curve_target_exception_test_t,
+                                                         WithParamInterface<finite_sensitivity_transfer_case_t>
+{};
+
+TEST_P(sensitivity_curve_target_finite_transfer_test_t, scales_mean_and_derivative)
+{
+    auto const x = primal(GetParam().input);
+    EXPECT_CALL(mock_antiderivative, mean_integrand(x)).WillOnce(Return(GetParam().mean));
+    EXPECT_CALL(mock_antiderivative, derivative(x)).WillOnce(Return(GetParam().derivative));
+    EXPECT_EQ(sut.transfer(GetParam().input), GetParam().expected);
+}
+
+finite_sensitivity_transfer_case_t const finite_sensitivity_transfer_cases[] = {
+    {"negative_mean", {3.0, 2.0}, -5.0, 7.0, {-15.0, 14.0}},
+    {"negative_derivative", {3.0, 2.0}, 5.0, -7.0, {15.0, -14.0}},
+    {"negative_input_tangent", {3.0, -2.0}, 5.0, 7.0, {15.0, -14.0}},
+    {"zero_input_tangent", {3.0, 0.0}, 5.0, 7.0, {15.0, 0.0}},
+    {"origin", {0.0, 2.0}, 5.0, 5.0, {0.0, 10.0}},
+    {"largest_finite_values", {2.0, 1.0}, limits_t::max() / 2.0, limits_t::max(), {limits_t::max(), limits_t::max()}},
+};
+INSTANTIATE_TEST_SUITE_P(values, sensitivity_curve_target_finite_transfer_test_t,
+    ValuesIn(finite_sensitivity_transfer_cases), test_name_generator_t<finite_sensitivity_transfer_case_t>{});
+
+static_assert(gain_tolerance_to_integral_tolerance(scalar_t{256}, scalar_t{0x1p-40}) == scalar_t{0x1p-32});
 
 // the extreme finite products are ordinary results
 static_assert(gain_tolerance_to_integral_tolerance(scalar_t{1}, limits_t::max()) == limits_t::max());

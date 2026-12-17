@@ -10,6 +10,7 @@
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/spline/validator.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <algorithm>
 #include <array>
@@ -284,6 +285,50 @@ TEST(sensitivity_curve_target_integration_test,
         EXPECT_DOUBLE_EQ(actual_transfer, actual_jet.f);
         EXPECT_DOUBLE_EQ(sensitivity * input_tangent, actual_jet.df);
     }
+}
+
+// Uses the real antiderivative and cache. The cached total is the largest finite value, and its mean over [0, 3] rounds
+// up, so multiplying the mean by 3 again overflows. Production quadrature can reach the same total for curves near the
+// range limit, but which ones depends on how its rule rounds. Writing the cache by hand leaves only IEEE division and
+// multiplication.
+struct sensitivity_curve_target_rounding_test_t : Test
+{
+    struct integrand_t
+    {
+        auto operator()(scalar_t) const -> scalar_t { return scalar_t{1}; }
+    };
+
+    using factory_t = quadrature::antiderivative_factory_t<scalar_t>;
+    using antiderivative_t = factory_t::antiderivative_t<integrand_t>;
+    using cache_t = antiderivative_t::cache_t;
+    using integral_t = antiderivative_t::integral_t;
+    using error_t = curve_target_error_t<scalar_t>;
+
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+
+    sensitivity_curve_target_t<antiderivative_t> const sut{
+        antiderivative_t{integral_t{integrand_t{}, {}}, cache_t{{0.0, 3.0}, {0.0, max_value}}}};
+};
+
+TEST_F(sensitivity_curve_target_rounding_test_t, cached_mean_is_finite)
+{
+    EXPECT_EQ(sut.gain(3.0), max_value / 3.0);
+}
+
+TEST_F(sensitivity_curve_target_rounding_test_t, scalar_transfer_overflow_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut.transfer(3.0)); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
+            .operation = curve_target_operation_t::transfer,
+            .coordinate = 3.0}));
+}
+
+TEST_F(sensitivity_curve_target_rounding_test_t, jet_transfer_overflow_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut.transfer(jet_t<scalar_t>{3.0, 1.0})); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
+            .operation = curve_target_operation_t::transfer_jet,
+            .coordinate = 3.0}));
 }
 
 TEST(spline_factory_integration_test, knot_ownership_and_tail_are_continuous_in_gain_space)

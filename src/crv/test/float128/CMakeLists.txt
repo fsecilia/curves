@@ -138,6 +138,7 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
 
         if (BUILD_TESTING)
             add_executable(float128_tests
+                curve_target_test.cpp
                 float128_test.cpp
                 quadrature_adaptive_test.cpp
                 quadrature_rules_test.cpp

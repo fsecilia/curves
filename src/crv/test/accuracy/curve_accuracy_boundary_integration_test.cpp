@@ -252,6 +252,73 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invali
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
+// The evaluator allows positive infinity, because a limiter could still use it. The accuracy executable has no limiter,
+// so its gain target must stop the sweep.
+TEST_F(curve_accuracy_boundary_integration_test_t, real_gain_target_detects_overflowed_gain_and_next_run_completes)
+{
+    struct evaluator_t
+    {
+        using scalar_t = curve_accuracy_boundary_integration_test_t::scalar_t;
+
+        scalar_t const* defect;
+
+        auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{2} ? *defect : x; }
+        auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), tangent(x)}; }
+        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, 4.0}; }
+        auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+    auto defect = std::numeric_limits<scalar_t>::infinity();
+    auto const target = spline::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
+    auto const reference = [&target](scalar_t x) { return target.gain(x); };
+    auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
+        approximation_t{&mock_approximation}, reference, output};
+    auto const run_sweeps = [&] {
+        return boundary([&] {
+            runner.run_uniform(range);
+            runner.run_uniform(range);
+            return EXIT_SUCCESS;
+        });
+    };
+    EXPECT_CALL(mock_approximation, evaluate(_)).WillRepeatedly(ReturnArg<0>());
+
+    EXPECT_EQ(run_sweeps(), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(), "Curve accuracy run aborted: curve target gain primal_not_finite; input 2\n");
+    EXPECT_THAT(output.str(), Not(HasSubstr("diff:")));
+
+    defect = 2.0;
+    diagnostics.str("");
+    EXPECT_EQ(run_sweeps(), EXIT_SUCCESS);
+    EXPECT_THAT(output.str(), HasSubstr("diff:\nsample count = 3\nmin = 0"));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+// The curve results are finite, so only the target's product rule can fail. The executable builds its spline this way
+// before any sweep.
+TEST_F(curve_accuracy_boundary_integration_test_t, construction_transfer_overflow_aborts_before_any_sweep)
+{
+    using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+    using factory_t = spline::spline_factory_t<policy_t, spline::spline_generator_factory_t<policy_t>>;
+    auto const midpoint = static_cast<scalar_t>(policy_t::domain_end) / scalar_t{2};
+    InSequence sequence;
+    EXPECT_CALL(mock_curve, evaluate(scalar_t{0})).WillOnce(Return(scalar_t{1}));
+    EXPECT_CALL(mock_curve, evaluate(jet_t{midpoint, 1.0}))
+        .WillOnce(Return(jet_t{1.0, std::numeric_limits<scalar_t>::max()}));
+
+    auto const status = boundary([this] {
+        auto const target = spline::gain_curve_target_t{curve};
+        auto approximation = policy_t::spline_t{};
+        auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
+        if (!construction) return report_construction_failure(diagnostics, construction.error());
+        sweep();
+        return EXIT_SUCCESS;
+    });
+
+    EXPECT_EQ(status, EXIT_FAILURE);
+    EXPECT_EQ(
+        diagnostics.str(), "Curve accuracy run aborted: curve target transfer jet tangent_not_finite; input 128\n");
+    EXPECT_TRUE(output.str().empty());
+}
+
 // The real rule detects this failure in a residual mean. No accuracy executable integrates a sensitivity curve yet, so
 // this covers the boundary and sweep runner rather than a shipped tool.
 TEST_F(curve_accuracy_boundary_integration_test_t, real_quadrature_detects_invalid_residual_and_next_run_completes)

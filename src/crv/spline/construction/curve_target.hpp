@@ -10,6 +10,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/ranges.hpp>
+#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/gain_tolerance_error.hpp>
 #include <cmath>
 #include <concepts>
@@ -22,30 +23,56 @@ namespace crv::spline {
 ///
 /// A finite gain can still have a cusp or singular derivative at the origin. Interpolating transfer
 /// T(x) = x G(x) removes that problem, so Hermite construction works in transfer space.
+///
+/// Every returned value is finite. An evaluation that cannot produce one throws curve_target_exception_t<scalar_t>.
+/// Each result is checked because scalar evaluation of an authored curve may return positive infinity, and because a
+/// finite gain does not guarantee a finite product with x.
+///
+/// The curve owns its input domain. The target checks an input itself only when the curve never sees it. Exceptions
+/// from the curve propagate unchanged.
 template <typename t_curve_t> struct gain_curve_target_t
 {
     using curve_t = t_curve_t;
 
     curve_t curve;
 
-    template <typename value_t> constexpr auto gain(value_t x) const -> value_t { return curve(x); }
-
-    template <std::floating_point scalar_t> constexpr auto transfer(scalar_t x) const -> scalar_t
+    /// \throws curve_target_exception_t<scalar_t> if G(x) is not finite
+    template <std::floating_point scalar_t> constexpr auto gain(scalar_t x) const -> scalar_t
     {
-        return x * curve(x);
+        return require_finite_result<scalar_t>(curve(x), curve_target_operation_t::gain, x);
     }
 
+    /// \throws curve_target_exception_t<scalar_t> if G(x) or its tangent is not finite
+    template <std::floating_point scalar_t> constexpr auto gain(jet_t<scalar_t> x) const -> jet_t<scalar_t>
+    {
+        return require_finite_result(jet_t<scalar_t>{curve(x)}, curve_target_operation_t::gain_jet, primal(x));
+    }
+
+    /// \throws curve_target_exception_t<scalar_t> if G(x) or T(x) is not finite
+    template <std::floating_point scalar_t> constexpr auto transfer(scalar_t x) const -> scalar_t
+    {
+        return require_finite_result(x * gain(x), curve_target_operation_t::transfer, x);
+    }
+
+    /// \throws curve_target_exception_t<scalar_t> if G(x), T(x), or a tangent is not finite
     template <std::floating_point scalar_t> constexpr auto transfer(jet_t<scalar_t> x) const -> jet_t<scalar_t>
     {
+        constexpr auto operation = curve_target_operation_t::transfer_jet;
         auto const primal_x = primal(x);
 
         // use limit definition to avoid evaluating gain derivative at origin
         //
         // A gain such as x^alpha, 0 < alpha < 1, has finite f(0) but singular f'(0). Using the product rule there
         // would create 0 * inf -> NaN even though transfer is regular and T'(0) = f(0).
-        if (primal_x == scalar_t{0}) return {scalar_t{0}, curve(primal_x) * tangent(x)};
+        if (primal_x == scalar_t{0})
+        {
+            // the curve only sees the coordinate here
+            require_finite(tangent(x), curve_target_error_reason_t::input_tangent_not_finite, operation, primal_x);
+            return require_finite_result(
+                jet_t<scalar_t>{scalar_t{0}, gain(primal_x) * tangent(x)}, operation, primal_x);
+        }
 
-        return x * curve(x);
+        return require_finite_result(x * gain(x), operation, primal_x);
     }
 };
 
@@ -65,6 +92,11 @@ struct gain_curve_target_builder_t
 /// Sensitivity f gives transfer T(x) = integral_0^x f(t) dt and gain G(x) = T(x) / x. Near zero, dividing a prefix
 /// integral by x would magnify its absolute error. mean_integrand() evaluates the same gain as a mean instead and
 /// reuses the adaptive prefix cache. Transfer is rebuilt as x * G(x), while its tangent is f(x).
+///
+/// Every returned value is finite. The antiderivative guarantees that for the gain and for f(x), and rejects invalid
+/// coordinates. The target checks only what it computes itself, and the input tangent that the antiderivative never
+/// sees. A failure there throws curve_target_exception_t<scalar_t>. Exceptions from the antiderivative propagate
+/// unchanged.
 template <typename t_antiderivative_t> struct sensitivity_curve_target_t
 {
     using antiderivative_t = t_antiderivative_t;
@@ -74,12 +106,23 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
     antiderivative_t antiderivative;
 
     constexpr auto gain(scalar_t x) const -> scalar_t { return antiderivative.mean_integrand(x); }
-    constexpr auto transfer(scalar_t x) const -> scalar_t { return x * gain(x); }
+
+    /// \throws curve_target_exception_t<scalar_t> if T(x) is not finite
+    constexpr auto transfer(scalar_t x) const -> scalar_t
+    {
+        return require_finite_result(x * gain(x), curve_target_operation_t::transfer, x);
+    }
+
+    /// \throws curve_target_exception_t<scalar_t> if the input tangent, T(x), or the resulting tangent is not finite
     constexpr auto transfer(jet_t x) const -> jet_t
     {
+        constexpr auto operation = curve_target_operation_t::transfer_jet;
         auto const primal_x = primal(x);
+        require_finite(tangent(x), curve_target_error_reason_t::input_tangent_not_finite, operation, primal_x);
+
         auto const effective_gain = gain(primal_x);
-        return {primal_x * effective_gain, antiderivative.derivative(primal_x) * tangent(x)};
+        auto const result = jet_t{primal_x * effective_gain, antiderivative.derivative(primal_x) * tangent(x)};
+        return require_finite_result(result, operation, primal_x);
     }
 };
 
