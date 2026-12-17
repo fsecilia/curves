@@ -660,5 +660,190 @@ TEST_F(quadrature_invalid_result_integration_test_t, cache_boundary_integral_doe
     EXPECT_EQ(state.calls, 0);
 }
 
+// ====================================================================================================================
+// adaptive arithmetic
+//
+// The production rule accepts every interval here. Only combining its finite results overflows.
+// ====================================================================================================================
+
+struct quadrature_adaptive_overflow_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+    using rule_t = rules::gauss_kronrod_t<scalar_t>;
+    using error_t = adaptive_error_t<scalar_t>;
+
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto knot = scalar_t{256};
+    static constexpr auto domain_end = scalar_t{512};
+    static constexpr auto tolerance = scalar_t{1e-8};
+    static constexpr auto samples_per_rule = int_t{15};
+
+    // centers of the failing parent [256, 512] and of its two children
+    static constexpr auto parent_center = scalar_t{384};
+    static constexpr auto left_center = scalar_t{320};
+    static constexpr auto right_center = scalar_t{448};
+
+    // G7 weighs its outermost node more than twice as heavily as K15 does, so a value there adds more error than area
+    static constexpr auto outer_g7_index = 5;
+    static constexpr auto child_half_width = scalar_t{64};
+    static constexpr auto outer_g7_offset = rule_t::endpoint_distances[outer_g7_index] * child_half_width;
+
+    struct spike_t
+    {
+        scalar_t coordinate;
+        scalar_t value;
+    };
+
+    // constant apart from two isolated samples
+    struct state_t
+    {
+        scalar_t base;
+        std::array<spike_t, 2> spikes;
+        int_t calls = 0;
+    };
+
+    struct integrand_t
+    {
+        state_t* state;
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            ++state->calls;
+            for (auto const& spike : state->spikes)
+            {
+                if (x == spike.coordinate) return spike.value;
+            }
+            return state->base;
+        }
+    };
+
+    static constexpr auto nowhere = spike_t{.coordinate = -1.0, .value = 0.0};
+
+    static auto valid() -> state_t { return {.base = 2.0, .spikes = {nowhere, nowhere}}; }
+
+    factory_t factory;
+
+    auto build(state_t& state) -> factory_t::result_t<integrand_t>
+    {
+        return factory(integrand_t{&state}, domain_end, tolerance, std::array{knot});
+    }
+};
+
+struct adaptive_overflow_case_t
+{
+    char const* name;
+    quadrature_adaptive_overflow_integration_test_t::state_t state;
+    adaptive_error_reason_t reason;
+};
+
+struct quadrature_adaptive_overflow_case_integration_test_t : quadrature_adaptive_overflow_integration_test_t,
+                                                              WithParamInterface<adaptive_overflow_case_t>
+{};
+
+// [0, 256] is accepted first, so the failure interrupts a partly filled cache. Both seeds and both pairs of children
+// are sampled, which shows that no rule stopped early.
+TEST_P(quadrature_adaptive_overflow_case_integration_test_t, reports_operation_after_accepted_segment)
+{
+    auto state = GetParam().state;
+
+    EXPECT_THAT([&] { static_cast<void>(build(state)); },
+        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = knot, .right = domain_end}));
+    EXPECT_EQ(state.calls, 6 * samples_per_rule);
+}
+
+TEST_P(quadrature_adaptive_overflow_case_integration_test_t, factory_retains_nothing_from_failure)
+{
+    auto state = GetParam().state;
+    ASSERT_ANY_THROW(static_cast<void>(build(state)));
+
+    state = valid();
+    auto const result = build(state);
+    EXPECT_EQ(result.receipt,
+        (factory_t::receipt_t{.requested_tolerance = tolerance,
+            .achieved_error = 0.0,
+            .max_error = 0.0,
+            .segment_count = 2,
+            .refinement_limited = false}));
+    EXPECT_DOUBLE_EQ(result.antiderivative(domain_end), 1024.0);
+}
+
+auto adaptive_overflow_cases() -> std::vector<adaptive_overflow_case_t>
+{
+    using fixture_t = quadrature_adaptive_overflow_integration_test_t;
+    auto const max_value = fixture_t::max_value;
+    auto const nowhere = fixture_t::nowhere;
+    auto const base = 0.9 * max_value / 256.0;
+
+    return {
+        // The parent's area is 0.9 of the largest scalar. The spike adds 0.15 more to the left child alone.
+        {"area_sum_of_nonnegative_integrand",
+            {.base = base, .spikes = {{{fixture_t::left_center, base + 0.0112 * max_value}, nowhere}}},
+            adaptive_error_reason_t::area_sum_not_finite},
+        // The combined area is 0.97 of the largest scalar, but the combined error is 1.02 of it.
+        {"error_sum_of_nonnegative_integrand",
+            {.base = 0.0,
+                .spikes = {{{256.0 + fixture_t::outer_g7_offset, 0.12 * max_value},
+                    {384.0 + fixture_t::outer_g7_offset, 0.12 * max_value}}}},
+            adaptive_error_reason_t::error_sum_not_finite},
+        // Opposite signs are required. The parent samples only the first spike, and its children only the second.
+        {"area_difference_of_signed_integrand",
+            {.base = 0.0,
+                .spikes
+                = {{{fixture_t::parent_center, -0.028 * max_value}, {fixture_t::right_center, 0.056 * max_value}}}},
+            adaptive_error_reason_t::area_difference_not_finite},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(overflows, quadrature_adaptive_overflow_case_integration_test_t,
+    ValuesIn(adaptive_overflow_cases()), test_name_generator_t<adaptive_overflow_case_t>{});
+
+// A substituted rule need not check its own results, so construction must.
+struct quadrature_unchecked_rule_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+    using error_t = adaptive_error_t<scalar_t>;
+
+    struct unchecked_rule_t
+    {
+        using scalar_t = float_t;
+
+        struct estimate_t
+        {
+            scalar_t sum;
+            scalar_t error;
+        };
+
+        estimate_t result;
+
+        auto estimate(scalar_t, scalar_t, auto const&) const -> estimate_t { return result; }
+        auto integrate(scalar_t, scalar_t, auto const&) const -> scalar_t { return scalar_t{2} * result.sum; }
+        auto average(scalar_t, scalar_t, auto const&) const -> scalar_t { return result.sum; }
+    };
+
+    static auto integrand(scalar_t x) -> scalar_t { return x; }
+
+    static auto build(unchecked_rule_t::estimate_t result) -> void
+    {
+        static_cast<void>(
+            factory_t{}(&integrand, scalar_t{8}, scalar_t{1e-8}, int_t{64}, unchecked_rule_t{.result = result}));
+    }
+};
+
+TEST_F(quadrature_unchecked_rule_integration_test_t, rejects_coarse_area)
+{
+    EXPECT_THAT([] { build({std::numeric_limits<scalar_t>::quiet_NaN(), 0.0}); },
+        throws_diagnostic<error_t>(
+            error_t{.reason = adaptive_error_reason_t::coarse_area_not_finite, .left = 0.0, .right = 8.0}));
+}
+
+// The children's areas match the coarse area exactly, so only the error itself shows that something is wrong.
+TEST_F(quadrature_unchecked_rule_integration_test_t, rejects_child_error)
+{
+    EXPECT_THAT([] { build({1.0, std::numeric_limits<scalar_t>::quiet_NaN()}); },
+        throws_diagnostic<error_t>(
+            error_t{.reason = adaptive_error_reason_t::child_error_not_finite, .left = 0.0, .right = 4.0}));
+}
+
 } // namespace
 } // namespace crv::quadrature

@@ -289,6 +289,40 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_quadrature_detects_inval
     EXPECT_TRUE(diagnostics.str().empty());
 }
 
+// The rule accepts every interval, but adding the children's areas overflows while the target is being built. This also
+// covers the boundary rather than a shipped tool.
+TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_detects_overflow_and_next_run_completes)
+{
+    struct integrand_t
+    {
+        scalar_t base;
+        scalar_t spike;
+
+        // samples at 1 reach only the left child of [0, 4]
+        auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{1} ? spike : base; }
+    };
+    constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const run_build = [&](integrand_t integrand) {
+        return boundary([&] {
+            output << build_target(integrand, scalar_t{4}).target.gain(scalar_t{4});
+            return EXIT_SUCCESS;
+        });
+    };
+
+    EXPECT_EQ(run_build({.base = 0.225 * max_value, .spike = 0.95 * max_value}), EXIT_FAILURE);
+    EXPECT_EQ(
+        diagnostics.str(), "Curve accuracy run aborted: adaptive quadrature area_sum_not_finite; interval [0, 4]\n");
+    EXPECT_TRUE(output.str().empty());
+
+    diagnostics.str("");
+    EXPECT_EQ(run_build({.base = 2.0, .spike = 2.0}), EXIT_SUCCESS);
+    EXPECT_EQ(output.str(), "2");
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
 TEST_F(curve_accuracy_boundary_integration_test_t, unrelated_reference_exception_is_not_translated)
 {
     EXPECT_CALL(mock_curve, evaluate(scalar_t{1})).WillOnce(Throw(foreign_error_t{17}));

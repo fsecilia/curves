@@ -139,6 +139,7 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
         if (BUILD_TESTING)
             add_executable(float128_tests
                 float128_test.cpp
+                quadrature_adaptive_test.cpp
                 quadrature_rules_test.cpp
             )
             set_target_properties(float128_tests PROPERTIES CXX_EXTENSIONS TRUE)

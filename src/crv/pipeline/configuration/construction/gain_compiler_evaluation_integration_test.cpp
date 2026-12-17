@@ -311,6 +311,29 @@ TEST_F(gain_compiler_synthetic_curve_test_t, real_rule_failure_preserves_publish
     EXPECT_EQ(gain, published);
 }
 
+// The whole area is 0.9 of the largest scalar. One child samples the spike at its center, which adds 0.15 more. The
+// rule accepts every interval, so only adaptive refinement can report this.
+TEST_F(gain_compiler_synthetic_curve_test_t, real_adaptive_failure_preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    evaluator.intercept = scalar_t{0.9} * max_value / domain_end;
+    evaluator.scalar_defect_input = midpoint / scalar_t{2};
+    evaluator.scalar_defect = evaluator.intercept + scalar_t{0.0112} * max_value;
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = quadrature::adaptive_error_reason_t::area_sum_not_finite,
+                                      .left = 0.0,
+                                      .right = domain_end,
+                                  }};
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
+
 // replaces partition building, because the production builder cannot emit an invalid scalar partition
 struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_test_t
 {
