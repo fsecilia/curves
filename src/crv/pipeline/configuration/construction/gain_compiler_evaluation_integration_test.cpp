@@ -10,6 +10,8 @@
 
 #include "gain_compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/model/curves/expm1.hpp>
+#include <crv/model/curves/reversed_hyperbola.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
@@ -824,6 +826,204 @@ TEST_F(gain_compiler_sensitivity_transfer_overflow_test_t, preserves_published_g
     total_at_knot = knot;
     EXPECT_TRUE(cached_sut(gain, curves));
     EXPECT_EQ(gain, published);
+}
+
+struct polynomial_failure_case_t
+{
+    char const* name;
+    interpretation_t interpretation;
+    synthetic_evaluator_t evaluator;
+    spline::segment_polynomial_error_t<scalar_t, gain_compiler_synthetic_curve_test_t::x_t> error;
+};
+
+// Every transfer sample of these curves is finite. Only the arithmetic that fits a cubic to them fails.
+struct gain_compiler_polynomial_overflow_test_t : gain_compiler_synthetic_curve_test_t,
+                                                  WithParamInterface<polynomial_failure_case_t>
+{};
+
+TEST_P(gain_compiler_polynomial_overflow_test_t, preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(GetParam().interpretation));
+    auto const published = gain;
+
+    evaluator = GetParam().evaluator;
+    EXPECT_EQ(
+        compile(GetParam().interpretation), (sut_t::result_t{std::unexpected{error_t{.detail = GetParam().error}}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(GetParam().interpretation));
+    EXPECT_EQ(gain, published);
+}
+
+auto polynomial_overflow_cases() -> std::vector<polynomial_failure_case_t>
+{
+    using fixture_t = gain_compiler_synthetic_curve_test_t;
+    using x_t = fixture_t::x_t;
+    using enum spline::segment_polynomial_error_reason_t;
+    auto const gain = interpretation_t::gain;
+    auto const sensitivity = interpretation_t::sensitivity;
+    auto const end = fixture_t::spline_policy_t::domain_end_fixed;
+
+    // The transfer rises to half of the largest scalar. Tripling that rise overflows, although the line is exact.
+    auto const line = synthetic_evaluator_t{.intercept = max_value / (2 * fixture_t::domain_end)};
+    auto line_with_knot = line;
+    line_with_knot.knots = {8.0};
+
+    // The knot's slope is small enough for the interval [0, 8], but not for the much wider one that follows it.
+    auto const steep_knot = scalar_t{max_value / 128};
+
+    return {
+        {"gain_line", gain, line, {normalized_coefficient_not_finite, 2, x_t{0}, end}},
+        {"sensitivity_line", sensitivity, line, {normalized_coefficient_not_finite, 2, x_t{0}, end}},
+        {"gain_line_after_first_interval", gain, line_with_knot, {normalized_coefficient_not_finite, 2, x_t{8}, end}},
+        {"sensitivity_line_after_first_interval", sensitivity, line_with_knot,
+            {normalized_coefficient_not_finite, 2, x_t{8}, end}},
+        {"gain_left_tangent", gain, {.tangent_defect_input = 8.0, .tangent_defect = steep_knot / 8, .knots = {8.0}},
+            {left_tangent_not_finite, std::nullopt, x_t{8}, end}},
+        {"sensitivity_left_tangent", sensitivity,
+            {.scalar_defect_input = 8.0, .scalar_defect = steep_knot, .knots = {8.0}},
+            {left_tangent_not_finite, std::nullopt, x_t{8}, end}},
+        // The whole domain does not use its midpoint's slope. A wrong gain at a residual node forces it to be bisected.
+        {"gain_right_tangent_of_left_child", gain,
+            {.scalar_defect_input = fixture_t::residual_node(),
+                .scalar_defect = 2.0,
+                .tangent_defect_input = fixture_t::midpoint,
+                .tangent_defect = max_value / 1024},
+            {right_tangent_not_finite, std::nullopt, x_t{0}, end >> 1}},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(stages, gain_compiler_polynomial_overflow_test_t, ValuesIn(polynomial_overflow_cases()),
+    test_name_generator_t<polynomial_failure_case_t>{});
+
+TEST_F(gain_compiler_session_test_t, polynomial_overflow_sends_nothing_and_corrected_curve_applies)
+{
+    evaluator.intercept = max_value / (2 * domain_end);
+
+    expect_failure_then_recovery(make_session(sut),
+        spline::segment_polynomial_error_t<scalar_t, x_t>{
+            .reason = spline::segment_polynomial_error_reason_t::normalized_coefficient_not_finite,
+            .degree = 2,
+            .left = x_t{0},
+            .right = spline_policy_t::domain_end_fixed,
+        });
+}
+
+// Compiles curves that exist in the library but are not registered, so no configuration can select them. Only the curve
+// and its knots are injected. Shaping, quadrature, and spline construction are the production ones.
+struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_test_t
+{
+    using expm1_t = model::curves::expm1_t::evaluator_t<scalar_t>;
+    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t::evaluator_t<scalar_t>;
+    using polynomial_error_t = spline::segment_polynomial_error_t<scalar_t, x_t>;
+    using polynomial_reason_t = spline::segment_polynomial_error_reason_t;
+
+    template <typename curve_t> struct knotted_curve_t
+    {
+        using scalar_t = construction::scalar_t;
+
+        curve_t curve;
+        std::vector<scalar_t> knots;
+
+        auto operator()(scalar_t x) const -> scalar_t { return curve(x); }
+        auto operator()(jet_t x) const -> jet_t { return curve(x); }
+        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return curve.input_domain(); }
+        auto critical_points() const -> std::vector<scalar_t> { return knots; }
+    };
+
+    template <typename curve_t> struct curve_builder_t
+    {
+        using error_t = common_output_builder_t::error_t;
+
+        knotted_curve_t<curve_t> curve;
+        common_output_builder_t shape_curve{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
+
+        auto operator()(auto const&, model::common_curve_config_t const& config, scalar_t domain_end) const
+        {
+            return shape_curve(shaping::curve_evaluator_t{curve}, config, domain_end);
+        }
+    };
+
+    template <typename curve_t>
+    using curve_sut_t
+        = gain_compiler_t<spline_policy_t, curve_builder_t<curve_t>, critical_point_builder_t<scalar_t, x_t>,
+            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+
+    template <typename curve_t>
+    auto expect_failure(interpretation_t interpretation, curve_t const& curve, std::vector<scalar_t> const& knots,
+        polynomial_error_t const& error) -> void
+    {
+        ASSERT_TRUE(compile(interpretation));
+        auto const published = gain;
+
+        auto const curve_sut = curve_sut_t<curve_t>{
+            .shape_curve = {.curve = {.curve = curve, .knots = knots}},
+            .build_critical_points = sut.build_critical_points,
+            .build_gain_target = sut.build_gain_target,
+            .build_sensitivity_target = sut.build_sensitivity_target,
+            .build_spline = sut.build_spline,
+        };
+        EXPECT_EQ(curve_sut(gain, curves),
+            (typename curve_sut_t<curve_t>::result_t{std::unexpected{error_t{.detail = error}}}));
+        EXPECT_EQ(gain, published);
+    }
+
+    static constexpr auto right_tangent_over_domain = polynomial_error_t{
+        .reason = polynomial_reason_t::right_tangent_not_finite,
+        .degree = std::nullopt,
+        .left = x_t{0},
+        .right = spline_policy_t::domain_end_fixed,
+    };
+
+    // The pole is this far past the end of the domain, and the knot is this far before it. The last interval is then
+    // narrower than any that optional refinement would create.
+    static constexpr auto pole_distance_fixed = x_t{1} >> 12;
+    static constexpr auto last_interval = polynomial_error_t{
+        .reason = polynomial_reason_t::local_coefficient_not_finite,
+        .degree = 3,
+        .left = spline_policy_t::domain_end_fixed - pole_distance_fixed,
+        .right = spline_policy_t::domain_end_fixed,
+    };
+    static_assert(pole_distance_fixed < spline_policy_t::subdivision_predicate_t::min_width);
+
+    auto expect_narrow_hyperbola_failure(interpretation_t interpretation, scalar_t numerator) -> void
+    {
+        auto const pole_distance = from_fixed<scalar_t>(pole_distance_fixed);
+        expect_failure(interpretation,
+            reversed_hyperbola_t{{.pole_speed = domain_end + pole_distance, .numerator = numerator}},
+            {domain_end - pole_distance}, last_interval);
+    }
+};
+
+// the scaled slope exceeds the largest scalar by about 40%, which is far more than exp can be wrong by
+TEST_F(gain_compiler_unregistered_curve_test_t, expm1_gain_overflows_scaled_tangent)
+{
+    expect_failure(interpretation_t::gain, expm1_t{{.speed_scale = 0.3667}}, {}, right_tangent_over_domain);
+}
+
+TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflows_scaled_tangent)
+{
+    expect_failure(interpretation_t::gain,
+        reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 1024}}, {},
+        right_tangent_over_domain);
+}
+
+// As a sensitivity, the same curve needs a larger numerator. Quadrature still integrates it to a finite transfer.
+TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_overflows_scaled_tangent)
+{
+    expect_failure(interpretation_t::sensitivity,
+        reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 128}}, {},
+        right_tangent_over_domain);
+}
+
+TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflows_local_coefficient)
+{
+    expect_narrow_hyperbola_failure(interpretation_t::gain, std::ldexp(max_value, -40));
+}
+
+TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_overflows_local_coefficient)
+{
+    expect_narrow_hyperbola_failure(interpretation_t::sensitivity, std::ldexp(max_value, -20));
 }
 
 // A large gain whose transfer is still finite fails later, as an encoding outcome rather than a target failure.
