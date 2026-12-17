@@ -26,6 +26,9 @@ namespace crv::quadrature::rules {
 /// Only completed sums are checked. The weights are positive, so a nonfinite sample or partial sum can never become
 /// finite again. A sum may still overflow when the exact integral or mean is representable. That is reported as
 /// result_not_finite rather than repaired.
+///
+/// The interval itself is checked before any sample is taken, because finite bounds do not guarantee a finite width or
+/// a nonzero half width. Every coordinate passed to the integrand is therefore finite.
 template <typename t_scalar_t> struct gauss_kronrod_t
 {
     using scalar_t = t_scalar_t;
@@ -81,14 +84,15 @@ template <typename t_scalar_t> struct gauss_kronrod_t
 
     /// integrates over [left, right], returns area and error estimate
     ///
-    /// \throws rule_exception_t<scalar_t> if the area or error is not finite
+    /// \throws rule_exception_t<scalar_t> if the interval cannot be scaled, or the area or error is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto estimate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> estimate_t
     {
+        require_finite_bounds(rule_operation_t::estimate, left, right);
         if (left == right) return {};
 
         auto const midpoint = std::midpoint(left, right);
-        auto const half_width = (right - left) / scalar_t{2};
+        auto const half_width = nonzero_half_width(rule_operation_t::estimate, left, right);
 
         // evaluate center point
         auto const center_val = integrand(midpoint);
@@ -141,14 +145,16 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     /// K15 integral is k15_sum * half_width. Dividing by full width cancels that scale, so the mean is simply
     /// k15_sum / 2. Computing it directly avoids forming a tiny integral first.
     ///
-    /// \throws rule_exception_t<scalar_t> if the mean is not finite
+    /// \throws rule_exception_t<scalar_t> if a bound, the width, or the mean is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto average(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
+        require_finite_bounds(rule_operation_t::average, left, right);
         if (left == right) return finite_mean(integrand(left), left, right);
 
+        // the mean is not scaled by half_width, so it remains meaningful when half_width underflows
         auto const midpoint = std::midpoint(left, right);
-        auto const half_width = (right - left) / scalar_t{2};
+        auto const half_width = finite_half_width(rule_operation_t::average, left, right);
 
         auto const center_val = integrand(midpoint);
         auto k15_sum = k15_center_weight * center_val;
@@ -166,14 +172,15 @@ template <typename t_scalar_t> struct gauss_kronrod_t
 
     /// integrates over [left, right], returns area
     ///
-    /// \throws rule_exception_t<scalar_t> if the area is not finite
+    /// \throws rule_exception_t<scalar_t> if the interval cannot be scaled, or the area is not finite
     template <std::invocable<scalar_t> integrand_t>
     constexpr auto integrate(scalar_t left, scalar_t right, integrand_t const& integrand) const -> scalar_t
     {
+        require_finite_bounds(rule_operation_t::integrate, left, right);
         if (left == right) return scalar_t{0};
 
         auto const midpoint = std::midpoint(left, right);
-        auto const half_width = (right - left) / scalar_t{2};
+        auto const half_width = nonzero_half_width(rule_operation_t::integrate, left, right);
 
         // evaluate center point
         auto const center_val = integrand(midpoint);
@@ -198,6 +205,30 @@ template <typename t_scalar_t> struct gauss_kronrod_t
     constexpr auto operator==(gauss_kronrod_t const&) const noexcept -> bool = default;
 
 private:
+    static constexpr auto require_finite_bounds(rule_operation_t operation, scalar_t left, scalar_t right) -> void
+    {
+        auto const valid = std::isfinite(left) && std::isfinite(right);
+        if (!valid) reject(rule_error_reason_t::bound_not_finite, operation, left, right);
+    }
+
+    static constexpr auto finite_half_width(rule_operation_t operation, scalar_t left, scalar_t right) -> scalar_t
+    {
+        auto const width = right - left;
+        require_finite(width, rule_error_reason_t::width_not_finite, operation, left, right);
+        return width / scalar_t{2};
+    }
+
+    /// halves a width that scales an integral
+    ///
+    /// Distinct bounds can be so close that half their difference rounds to zero. Scaling by it would report a zero
+    /// integral and a zero error for any integrand.
+    static constexpr auto nonzero_half_width(rule_operation_t operation, scalar_t left, scalar_t right) -> scalar_t
+    {
+        auto const result = finite_half_width(operation, left, right);
+        if (result == scalar_t{0}) reject(rule_error_reason_t::half_width_underflow, operation, left, right);
+        return result;
+    }
+
     static constexpr auto finite_mean(scalar_t mean, scalar_t left, scalar_t right) -> scalar_t
     {
         require_finite(mean, rule_error_reason_t::result_not_finite, rule_operation_t::average, left, right);

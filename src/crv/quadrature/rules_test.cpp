@@ -544,5 +544,116 @@ TEST_F(quadrature_rule_test_t, zero_width_mean_rejects_nonfinite_sample)
         }));
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// invalid intervals
+// --------------------------------------------------------------------------------------------------------------------
+
+constexpr auto denorm_value = std::numeric_limits<scalar_t>::denorm_min();
+
+struct invalid_interval_case_t
+{
+    char const* name;
+    scalar_t left;
+    scalar_t right;
+    rule_error_reason_t reason;
+};
+
+struct quadrature_rule_invalid_interval_test_t : quadrature_rule_test_t, WithParamInterface<invalid_interval_case_t>
+{
+    // bounds are not compared here because a NaN bound never equals itself
+    auto expect_rejected_before_sampling(operation_t operation) const -> void
+    {
+        using error_t = rule_error_t<scalar_t>;
+        EXPECT_THAT([&] { static_cast<void>(evaluate(operation, GetParam().left, GetParam().right, integrand)); },
+            throws_diagnostic<error_t>(
+                AllOf(Field(&error_t::reason, GetParam().reason), Field(&error_t::operation, operation))));
+    }
+};
+
+TEST_P(quadrature_rule_invalid_interval_test_t, estimate_rejects_before_sampling)
+{
+    expect_rejected_before_sampling(operation_t::estimate);
+}
+
+TEST_P(quadrature_rule_invalid_interval_test_t, integrate_rejects_before_sampling)
+{
+    expect_rejected_before_sampling(operation_t::integrate);
+}
+
+TEST_P(quadrature_rule_invalid_interval_test_t, average_rejects_before_sampling)
+{
+    expect_rejected_before_sampling(operation_t::average);
+}
+
+invalid_interval_case_t const invalid_interval_cases[] = {
+    {"nan_left", nan_value, 1.0, rule_error_reason_t::bound_not_finite},
+    {"nan_right", 1.0, nan_value, rule_error_reason_t::bound_not_finite},
+    {"infinite_left", -inf_value, 1.0, rule_error_reason_t::bound_not_finite},
+    {"infinite_right", 1.0, inf_value, rule_error_reason_t::bound_not_finite},
+    {"equal_infinities", inf_value, inf_value, rule_error_reason_t::bound_not_finite},
+    {"width_overflow", -max_value, max_value, rule_error_reason_t::width_not_finite},
+    {"reversed_width_overflow", max_value, -max_value, rule_error_reason_t::width_not_finite},
+};
+INSTANTIATE_TEST_SUITE_P(intervals, quadrature_rule_invalid_interval_test_t, ValuesIn(invalid_interval_cases),
+    test_name_generator_t<invalid_interval_case_t>{});
+
+struct collapsed_interval_case_t
+{
+    char const* name;
+    scalar_t left;
+    scalar_t right;
+};
+
+struct quadrature_rule_collapsed_interval_test_t : quadrature_rule_test_t, WithParamInterface<collapsed_interval_case_t>
+{
+    auto expect_underflow_before_sampling(operation_t operation) const -> void
+    {
+        using error_t = rule_error_t<scalar_t>;
+        EXPECT_THAT([&] { static_cast<void>(evaluate(operation, GetParam().left, GetParam().right, integrand)); },
+            throws_diagnostic<error_t>(error_t{
+                .reason = rule_error_reason_t::half_width_underflow,
+                .operation = operation,
+                .left = GetParam().left,
+                .right = GetParam().right,
+            }));
+    }
+};
+
+TEST_P(quadrature_rule_collapsed_interval_test_t, estimate_rejects_before_sampling)
+{
+    expect_underflow_before_sampling(operation_t::estimate);
+}
+
+TEST_P(quadrature_rule_collapsed_interval_test_t, integrate_rejects_before_sampling)
+{
+    expect_underflow_before_sampling(operation_t::integrate);
+}
+
+TEST_P(quadrature_rule_collapsed_interval_test_t, mean_does_not_depend_on_half_width)
+{
+    EXPECT_NEAR(sut.average(GetParam().left, GetParam().right, [](scalar_t) { return 5.0; }), 5.0, 1e-14);
+}
+
+// the smallest spacing is shared by every coordinate below twice the smallest normal value
+collapsed_interval_case_t const collapsed_interval_cases[] = {
+    {"above_zero", 0.0, denorm_value},
+    {"above_zero_reversed", denorm_value, 0.0},
+    {"below_zero", -denorm_value, 0.0},
+    {"above_smallest_normal", std::numeric_limits<scalar_t>::min(),
+        std::numeric_limits<scalar_t>::min() + denorm_value},
+};
+INSTANTIATE_TEST_SUITE_P(intervals, quadrature_rule_collapsed_interval_test_t, ValuesIn(collapsed_interval_cases),
+    test_name_generator_t<collapsed_interval_case_t>{});
+
+TEST_F(quadrature_rule_test_t, narrowest_interval_with_half_width_integrates)
+{
+    EXPECT_EQ(sut.integrate(0.0, 2 * denorm_value, [](scalar_t) { return 1.0; }), 2 * denorm_value);
+}
+
+TEST_F(quadrature_rule_test_t, widest_interval_with_finite_width_integrates)
+{
+    EXPECT_NEAR(sut.integrate(-max_value / 2, max_value / 2, [](scalar_t) { return 0.5; }) / max_value, 0.5, 1e-15);
+}
+
 } // namespace
 } // namespace crv::quadrature::rules
