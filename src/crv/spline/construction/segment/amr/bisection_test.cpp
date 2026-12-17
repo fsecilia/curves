@@ -8,8 +8,10 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::spline {
 namespace {
@@ -116,6 +118,41 @@ TEST_F(spline_bisection_exception_test_t, second_new_sample_propagates_exception
     EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Return(sample_jet_t{2.0, 1.0}));
     EXPECT_CALL(mock_target, transfer(sample_jet_t{6.0, 1.0})).WillOnce(Throw(failure));
     EXPECT_THAT([&] { bisector(mock_target, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+struct spline_bisection_admission_test_t : spline_bisection_exception_test_t
+{
+    using error_t = curve_target_error_t<scalar_t>;
+
+    static constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
+};
+
+TEST_F(spline_bisection_admission_test_t, first_nonfinite_sample_stops_sampling)
+{
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Return(sample_jet_t{inf, 1.0}));
+    EXPECT_THAT([&] { bisector(mock_target, parent); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
+            .operation = curve_target_operation_t::transfer_jet,
+            .coordinate = 2.0}));
+}
+
+TEST_F(spline_bisection_admission_test_t, second_nonfinite_sample_is_rejected)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Return(sample_jet_t{2.0, 1.0}));
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{6.0, 1.0})).WillOnce(Return(sample_jet_t{6.0, inf}));
+    EXPECT_THAT([&] { bisector(mock_target, parent); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::tangent_not_finite,
+            .operation = curve_target_operation_t::transfer_jet,
+            .coordinate = 6.0}));
+}
+
+TEST_F(spline_bisection_admission_test_t, samples_only_child_midpoints)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{2.0, 1.0})).WillOnce(Return(sample_jet_t{2.0, 1.0}));
+    EXPECT_CALL(mock_target, transfer(sample_jet_t{6.0, 1.0})).WillOnce(Return(sample_jet_t{6.0, 1.0}));
+    bisector(mock_target, parent);
 }
 
 } // namespace

@@ -7,9 +7,11 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/segment/amr/interval.hpp>
 #include <crv/spline/construction/spline/amr/seed/subdomain_factory.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -197,6 +199,91 @@ TEST_P(spline_seed_admission_test_t, rejected_partition_leaves_pool_empty)
 
 INSTANTIATE_TEST_SUITE_P(partitions, spline_seed_admission_test_t, ValuesIn(seed_admission_cases()),
     test_name_generator_t<seed_admission_case_t>{});
+
+// the strict mocks prove that neither sampling nor interval construction continues after a rejected sample
+struct spline_seed_sample_admission_test_t : spline_refinement_pool_seeder_test_t
+{
+    using error_t = curve_target_error_t<scalar_t>;
+    using interval_result_t = std::expected<subdomain_t, interval_factory_t::error_t>;
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(jet_t, transfer, (jet_t), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+
+    struct mock_interval_factory_t
+    {
+        virtual ~mock_interval_factory_t() = default;
+        MOCK_METHOD(interval_result_t, call, (subdomain_t const&), (const));
+    };
+    StrictMock<mock_interval_factory_t> mock_interval_factory;
+
+    struct interval_factory_adapter_t
+    {
+        using error_t = spline_refinement_pool_seeder_test_t::interval_factory_t::error_t;
+        mock_interval_factory_t* mock;
+        auto operator()(auto const&, subdomain_t const& subdomain) const -> interval_result_t
+        {
+            return mock->call(subdomain);
+        }
+    };
+
+    using sample_sut_t = refinement_pool_seeder_t<typestate_t, subdomain_factory_t, interval_factory_adapter_t,
+        max_segment_count, log2_domain_end>;
+    sample_sut_t const sample_sut{.create_subdomain = {}, .create_interval = {&mock_interval_factory}};
+
+    static constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
+
+    auto expect_sample(scalar_t x) -> void
+    {
+        EXPECT_CALL(mock_target, transfer(jet_t{x, 1.0})).WillOnce(Return(jet_t{x, 1.0}));
+    }
+};
+
+TEST_F(spline_seed_sample_admission_test_t, rejected_origin_stops_seeding)
+{
+    EXPECT_CALL(mock_target, transfer(jet_t{0.0, 1.0})).WillOnce(Return(jet_t{0.0, inf}));
+
+    EXPECT_THAT([&] { static_cast<void>(sample_sut(typestate_t{workspace}, mock_target, {x_t{4}})); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::tangent_not_finite,
+            .operation = curve_target_operation_t::transfer_jet,
+            .coordinate = 0.0}));
+    EXPECT_TRUE(workspace.refinement_pool.empty());
+}
+
+TEST_F(spline_seed_sample_admission_test_t, rejected_midpoint_stops_seeding_after_first_interval)
+{
+    InSequence sequence;
+    expect_sample(0.0);
+    expect_sample(2.0);
+    expect_sample(4.0);
+    EXPECT_CALL(mock_interval_factory, call(_)).WillOnce(ReturnArg<0>());
+    EXPECT_CALL(mock_target, transfer(jet_t{10.0, 1.0})).WillOnce(Return(jet_t{inf, 1.0}));
+
+    EXPECT_THAT([&] { static_cast<void>(sample_sut(typestate_t{workspace}, mock_target, {x_t{4}})); },
+        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
+            .operation = curve_target_operation_t::transfer_jet,
+            .coordinate = 10.0}));
+    EXPECT_EQ(workspace.refinement_pool.size(), 1u);
+}
+
+// each shared knot is sampled once
+TEST_F(spline_seed_sample_admission_test_t, reuses_right_sample_as_next_left_sample)
+{
+    InSequence sequence;
+    expect_sample(0.0);
+    expect_sample(2.0);
+    expect_sample(4.0);
+    EXPECT_CALL(mock_interval_factory, call(_)).WillOnce(ReturnArg<0>());
+    expect_sample(10.0);
+    expect_sample(16.0);
+    EXPECT_CALL(mock_interval_factory, call(_)).WillOnce(ReturnArg<0>());
+
+    ASSERT_TRUE(sample_sut(typestate_t{workspace}, mock_target, {x_t{4}}));
+    EXPECT_EQ(workspace.refinement_pool[1].left, workspace.refinement_pool[0].right);
+}
 
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
