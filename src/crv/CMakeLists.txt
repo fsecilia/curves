@@ -83,6 +83,8 @@ set(lib_files
     quadrature/adaptive_error.hpp
     quadrature/antiderivative.hpp
     quadrature/antiderivative_cache.hpp
+    quadrature/antiderivative_cache_error.hpp
+    quadrature/antiderivative_error.hpp
     quadrature/construction/adaptive_integrator.hpp
     quadrature/construction/antiderivative_cache_builder.hpp
     quadrature/construction/bisector.hpp
@@ -334,7 +336,9 @@ set(regression_test_files
     priority_queue_test.cpp
     quadrature/adaptive_argument_error_test.cpp
     quadrature/adaptive_error_test.cpp
+    quadrature/antiderivative_cache_error_test.cpp
     quadrature/antiderivative_cache_test.cpp
+    quadrature/antiderivative_error_test.cpp
     quadrature/antiderivative_test.cpp
     quadrature/construction/adaptive_integrator_test.cpp
     quadrature/construction/antiderivative_cache_builder_test.cpp
