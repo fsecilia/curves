@@ -21,6 +21,7 @@
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/tuple.hpp>
 #include <algorithm>
 #include <cmath>
@@ -156,7 +157,7 @@ template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> 
         shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
         quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
         quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>,
-        spline::curve_target_error_t<scalar_t>>;
+        spline::curve_target_error_t<scalar_t>, spline::segment_polynomial_error_t<scalar_t, x_t>>;
 
     detail_t detail;
 
@@ -231,6 +232,10 @@ struct gain_compiler_t
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
         catch (spline::curve_target_exception_t<scalar_t> const& exception)
+        {
+            return std::unexpected{error_t{.detail = exception.diagnostic()}};
+        }
+        catch (spline::segment_polynomial_exception_t<scalar_t, x_t> const& exception)
         {
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }

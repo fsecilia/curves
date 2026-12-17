@@ -8,6 +8,7 @@
 #include <crv/test/test.hpp>
 #include <cerrno>
 #include <format>
+#include <optional>
 #include <system_error>
 #include <variant>
 
@@ -392,6 +393,54 @@ TEST_P(session_view_target_message_test_t, reports_quantity_reason_and_coordinat
 }
 
 INSTANTIATE_TEST_SUITE_P(quantities, session_view_target_message_test_t, ValuesIn(target_message_cases));
+
+struct polynomial_message_case_t
+{
+    spline::segment_polynomial_error_reason_t reason;
+    std::optional<int_t> degree;
+    char const* message;
+};
+
+// the endpoints are adjacent fixed values that round to the same scalar, so only the raw values tell them apart
+polynomial_message_case_t const polynomial_message_cases[] = {
+    {spline::segment_polynomial_error_reason_t::left_tangent_not_finite, std::nullopt,
+        "Could not build the acceleration curve: the scaled transfer slope at the start of the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite."},
+    {spline::segment_polynomial_error_reason_t::right_tangent_not_finite, std::nullopt,
+        "Could not build the acceleration curve: the scaled transfer slope at the end of the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite."},
+    {spline::segment_polynomial_error_reason_t::normalized_coefficient_not_finite, 2,
+        "Could not build the acceleration curve: the degree 2 normalized coefficient on the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite."},
+    {spline::segment_polynomial_error_reason_t::local_coefficient_not_finite, 3,
+        "Could not build the acceleration curve: the degree 3 local coefficient on the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite."},
+};
+
+struct session_view_polynomial_message_test_t : TestWithParam<polynomial_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using polynomial_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
+    using x_t = polynomial_error_t::x_t;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_polynomial_message_test_t, reports_stage_degree_and_interval)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = polynomial_error_t{
+                                                         .reason = GetParam().reason,
+                                                         .degree = GetParam().degree,
+                                                         .left = x_t{2},
+                                                         .right = x_t{2} + x_t::literal(1),
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(stages, session_view_polynomial_message_test_t, ValuesIn(polynomial_message_cases));
 
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;

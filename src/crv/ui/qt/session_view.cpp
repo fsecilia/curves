@@ -5,6 +5,7 @@
 
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
+#include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/shaping/critical_point_error.hpp>
 #include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
@@ -17,6 +18,7 @@
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
 #include <format>
@@ -43,6 +45,7 @@ using adaptive_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
 using cache_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
 using antiderivative_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
 using target_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
+using polynomial_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -356,6 +359,39 @@ static auto target_error_message(target_error_t const& error) -> QString
     std::unreachable();
 }
 
+// reports the interval as scalars, then as raw fixed values in case narrow endpoints round to the same scalar
+static auto polynomial_error_message(polynomial_error_t const& error) -> QString
+{
+    auto const left = from_fixed<polynomial_error_t::scalar_t>(error.left);
+    auto const right = from_fixed<polynomial_error_t::scalar_t>(error.right);
+
+    using enum spline::segment_polynomial_error_reason_t;
+    switch (error.reason)
+    {
+        case left_tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the scaled transfer slope at the start of the interval "
+                       "from {} to {} (raw {} to {}) is not finite.",
+                    left, right, error.left.value, error.right.value));
+        case right_tangent_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the scaled transfer slope at the end of the interval "
+                       "from {} to {} (raw {} to {}) is not finite.",
+                    left, right, error.left.value, error.right.value));
+        case normalized_coefficient_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the degree {} normalized coefficient on the interval "
+                       "from {} to {} (raw {} to {}) is not finite.",
+                    error.degree.value(), left, right, error.left.value, error.right.value));
+        case local_coefficient_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the degree {} local coefficient on the interval "
+                       "from {} to {} (raw {} to {}) is not finite.",
+                    error.degree.value(), left, right, error.left.value, error.right.value));
+    }
+    std::unreachable();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -403,6 +439,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
             [](cache_error_t const& detail) { return cache_error_message(detail); },
             [](antiderivative_error_t const& detail) { return antiderivative_error_message(detail); },
             [](target_error_t const& detail) { return target_error_message(detail); },
+            [](polynomial_error_t const& detail) { return polynomial_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)
