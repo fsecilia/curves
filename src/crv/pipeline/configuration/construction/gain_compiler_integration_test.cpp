@@ -299,6 +299,50 @@ TEST_F(gain_compiler_partition_integration_test_t, later_apply_succeeds_after_fa
     EXPECT_TRUE(sut.apply(device, profile));
 }
 
+struct gain_compiler_rule_integration_test_t : gain_compiler_integration_fixture_t
+{
+    static constexpr auto failure = quadrature::rule_error_t<scalar_t>{
+        .reason = quadrature::rule_error_reason_t::result_not_finite,
+        .operation = quadrature::rule_operation_t::estimate,
+        .left = 1.5,
+        .right = 2.5,
+    };
+
+    auto SetUp() -> void override { configure(model::curve_interpretation_t::sensitivity); }
+
+    auto expect_rule_failure() -> void
+    {
+        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
+    }
+};
+
+TEST_F(gain_compiler_rule_integration_test_t, session_model_preserves_diagnostic_without_client_apply)
+{
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    expect_rule_failure();
+
+    auto const result = sut.apply(device, profile);
+    auto const expected = session_t::apply_error_t{configuration_error_t{gain_error_t{.detail = failure}}};
+
+    EXPECT_EQ(result, (session_t::apply_result_t{std::unexpected{expected}}));
+}
+
+TEST_F(gain_compiler_rule_integration_test_t, later_apply_succeeds_after_failure)
+{
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    auto sequence = InSequence{};
+    expect_rule_failure();
+    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(spline_result_t{}));
+    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
+
+    ASSERT_FALSE(sut.apply(device, profile));
+    EXPECT_TRUE(sut.apply(device, profile));
+}
+
 model::curve_interpretation_t const interpretations[]
     = {model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity};
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_evaluation_integration_test_t, ValuesIn(interpretations));

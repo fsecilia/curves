@@ -162,6 +162,49 @@ TEST_P(session_view_partition_message_test_t, reports_reason_and_context)
 
 INSTANTIATE_TEST_SUITE_P(reasons, session_view_partition_message_test_t, ValuesIn(partition_message_cases));
 
+struct rule_message_case_t
+{
+    quadrature::rule_error_reason_t reason;
+    char const* message;
+};
+
+rule_message_case_t const rule_message_cases[] = {
+    {quadrature::rule_error_reason_t::bound_not_finite,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] has a bound that is not finite."},
+    {quadrature::rule_error_reason_t::width_not_finite,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] is too wide."},
+    {quadrature::rule_error_reason_t::half_width_underflow,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] is too narrow."},
+    {quadrature::rule_error_reason_t::result_not_finite,
+        "Could not integrate the sensitivity curve: the result over [1.5, 2.5] is not finite."},
+    {quadrature::rule_error_reason_t::error_not_finite,
+        "Could not integrate the sensitivity curve: the error estimate over [1.5, 2.5] is not finite."},
+};
+
+struct session_view_rule_message_test_t : TestWithParam<rule_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using rule_error_t = quadrature::rule_error_t<float_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_rule_message_test_t, reports_reason_and_bounds)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = rule_error_t{
+                                                         .reason = GetParam().reason,
+                                                         .operation = quadrature::rule_operation_t::integrate,
+                                                         .left = 1.5,
+                                                         .right = 2.5,
+                                                     }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(reasons, session_view_rule_message_test_t, ValuesIn(rule_message_cases));
+
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
 

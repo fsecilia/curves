@@ -484,6 +484,34 @@ TEST_P(gain_compiler_exception_test_t, evaluation_failure_in_another_precision_p
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
 }
 
+TEST_P(gain_compiler_exception_test_t, quadrature_rule_failure_is_translated)
+{
+    auto const error = quadrature::rule_error_t<scalar_t>{
+        .reason = quadrature::rule_error_reason_t::result_not_finite,
+        .operation = quadrature::rule_operation_t::average,
+        .left = 1.5,
+        .right = 2.5,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
+}
+
+TEST_P(gain_compiler_exception_test_t, quadrature_rule_failure_in_another_precision_propagates)
+{
+    using other_diagnostic_t = quadrature::rule_error_t<float32_t>;
+    static_assert(!std::same_as<other_diagnostic_t, quadrature::rule_error_t<scalar_t>>);
+    auto const error = other_diagnostic_t{
+        .reason = quadrature::rule_error_reason_t::result_not_finite,
+        .operation = quadrature::rule_operation_t::average,
+        .left = 1.5f,
+        .right = 2.5f,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
+}
+
 INSTANTIATE_TEST_SUITE_P(stages, gain_compiler_exception_test_t, ValuesIn(compilation_failure_cases));
 
 } // namespace
