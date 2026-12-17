@@ -129,5 +129,27 @@ TEST(float128_test_nextafter_t, nextafter_uses_float128_polyfill)
     EXPECT_EQ(std::nextafter(from, toward), nextafterq(from, toward));
 }
 
+struct float128_expm1_test_t : Test
+{
+    using scalar_t = float128_t;
+
+    // expm1(x) = x + x^2/2 + x^3/6 + ...
+    //
+    // At x = 2^-100, the first two terms need 102 bits and the third is below half an ulp, so their sum is the
+    // correctly rounded float128 result. Narrowing to float64 or evaluating exp(x) - 1 loses the second term.
+    static constexpr auto input = scalar_t{0x1p-100Q};
+    static constexpr auto expected = scalar_t{0x1p-100Q} + scalar_t{0x1p-201Q};
+};
+
+TEST_F(float128_expm1_test_t, preserves_float128_precision)
+{
+    EXPECT_EQ(std::expm1(input), expected);
+}
+
+TEST_F(float128_expm1_test_t, agrees_with_libquadmath)
+{
+    EXPECT_EQ(std::expm1(input), expm1q(input));
+}
+
 } // namespace
 } // namespace crv
