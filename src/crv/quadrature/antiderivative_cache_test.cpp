@@ -28,6 +28,20 @@ static_assert(make_sut().lookup(3.0) == lookup_result_t{3.0, 8.5});
 static_assert(make_sut().domain_end() == 3.0);
 static_assert(make_sut().segment_count() == 3);
 
+// production domains are positive, but the origin alone is a valid cache
+static_assert(sut_t{{0.0}, {0.0}}.lookup(0.0) == lookup_result_t{0.0, 0.0});
+static_assert(sut_t{{0.0}, {0.0}}.segment_count() == 0);
+
+// prefixes of a signed integrand need not increase
+static_assert(sut_t{{0.0, 1.0, 2.0}, {0.0, -2.5, -2.5}}.lookup(2.0) == lookup_result_t{2.0, -2.5});
+
+// the domain contains only finite coordinates
+static_assert(make_sut().contains(0.0) && make_sut().contains(3.0));
+static_assert(!make_sut().contains(-std::numeric_limits<scalar_t>::denorm_min()));
+static_assert(!make_sut().contains(std::numeric_limits<scalar_t>::quiet_NaN()));
+static_assert(!make_sut().contains(std::numeric_limits<scalar_t>::infinity()));
+static_assert(!make_sut().contains(-std::numeric_limits<scalar_t>::infinity()));
+
 TEST(quadrature_antiderivative_cache_test_t, before_one)
 {
     auto const expected = lookup_result_t{0.0, 0.0};
@@ -44,6 +58,8 @@ TEST(quadrature_antiderivative_cache_test_t, after_one)
     EXPECT_EQ(expected, actual);
 }
 
+// These stay assertions. The builder admits numerical data before it reaches a cache, and an antiderivative admits each
+// coordinate before looking it up, so a violation here is a logic error rather than invalid input.
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
 TEST(quadrature_antiderivative_cache_test_t, empty_cache_aborts)
@@ -80,6 +96,25 @@ TEST(quadrature_antiderivative_cache_test_t, nan_boundary_aborts)
 {
     auto const nan = std::numeric_limits<scalar_t>::quiet_NaN();
     EXPECT_DEBUG_DEATH(((void)sut_t{{0.0, nan}, {0.0, 1.0}}), "strictly increasing");
+}
+
+// infinity is above every finite boundary, so ordering alone would accept it
+TEST(quadrature_antiderivative_cache_test_t, infinite_boundary_aborts)
+{
+    auto const infinity = std::numeric_limits<scalar_t>::infinity();
+    EXPECT_DEBUG_DEATH(((void)sut_t{{0.0, infinity}, {0.0, 1.0}}), "boundaries must be finite");
+}
+
+TEST(quadrature_antiderivative_cache_test_t, nan_sum_aborts)
+{
+    auto const nan = std::numeric_limits<scalar_t>::quiet_NaN();
+    EXPECT_DEBUG_DEATH(((void)sut_t{{0.0, 1.0, 2.0}, {0.0, nan, 1.0}}), "cumulative sums must be finite");
+}
+
+TEST(quadrature_antiderivative_cache_test_t, infinite_sum_aborts)
+{
+    auto const infinity = std::numeric_limits<scalar_t>::infinity();
+    EXPECT_DEBUG_DEATH(((void)sut_t{{0.0, 1.0}, {0.0, -infinity}}), "cumulative sums must be finite");
 }
 
 TEST(quadrature_antiderivative_cache_test_t, below_domain_lookup_aborts)

@@ -728,9 +728,9 @@ struct quadrature_adaptive_overflow_integration_test_t : Test
 
     factory_t factory;
 
-    auto build(state_t& state) -> factory_t::result_t<integrand_t>
+    auto build(state_t& state, int_t depth_limit = int_t{64}) -> factory_t::result_t<integrand_t>
     {
-        return factory(integrand_t{&state}, domain_end, tolerance, std::array{knot});
+        return factory(integrand_t{&state}, domain_end, tolerance, std::array{knot}, depth_limit);
     }
 };
 
@@ -800,6 +800,78 @@ auto adaptive_overflow_cases() -> std::vector<adaptive_overflow_case_t>
 }
 INSTANTIATE_TEST_SUITE_P(overflows, quadrature_adaptive_overflow_case_integration_test_t,
     ValuesIn(adaptive_overflow_cases()), test_name_generator_t<adaptive_overflow_case_t>{});
+
+// ====================================================================================================================
+// cache totals
+//
+// The production rule and refinement accept both [0, 256] and [256, 512]. Only adding one to the other overflows.
+// ====================================================================================================================
+
+struct cache_overflow_case_t
+{
+    char const* name;
+    quadrature_adaptive_overflow_integration_test_t::state_t state;
+    int_t depth_limit;
+    antiderivative_cache_error_reason_t reason;
+};
+
+struct quadrature_cache_overflow_integration_test_t : quadrature_adaptive_overflow_integration_test_t,
+                                                      WithParamInterface<cache_overflow_case_t>
+{
+    using error_t = antiderivative_cache_error_t<scalar_t>;
+};
+
+// Both seeds and both pairs of children are sampled, which shows that no rule or refinement stopped early.
+TEST_P(quadrature_cache_overflow_integration_test_t, reports_total_after_accepted_segment)
+{
+    auto state = GetParam().state;
+
+    EXPECT_THAT([&] { static_cast<void>(build(state, GetParam().depth_limit)); },
+        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = knot, .right = domain_end}));
+    EXPECT_EQ(state.calls, 6 * samples_per_rule);
+}
+
+TEST_P(quadrature_cache_overflow_integration_test_t, factory_retains_nothing_from_failure)
+{
+    auto state = GetParam().state;
+    ASSERT_ANY_THROW(static_cast<void>(build(state, GetParam().depth_limit)));
+
+    state = valid();
+    auto const result = build(state);
+    EXPECT_EQ(result.receipt,
+        (factory_t::receipt_t{.requested_tolerance = tolerance,
+            .achieved_error = 0.0,
+            .max_error = 0.0,
+            .segment_count = 2,
+            .refinement_limited = false}));
+    EXPECT_DOUBLE_EQ(result.antiderivative(domain_end), 1024.0);
+}
+
+auto cache_overflow_cases() -> std::vector<cache_overflow_case_t>
+{
+    using fixture_t = quadrature_adaptive_overflow_integration_test_t;
+    using reason_t = antiderivative_cache_error_reason_t;
+    auto const max_value = fixture_t::max_value;
+    auto const nowhere = fixture_t::nowhere;
+    auto const base = 0.9 * max_value / 256.0;
+
+    return {
+        {"area_total_of_nonnegative_integrand", {.base = base, .spikes = {nowhere, nowhere}}, 64,
+            reason_t::area_total_not_finite},
+        {"area_total_of_negative_integrand", {.base = -base, .spikes = {nowhere, nowhere}}, 64,
+            reason_t::area_total_not_finite},
+        // Each segment has one spike, which adds 0.48 of the largest scalar to the area and 0.51 to the error. The
+        // depth limit accepts that error rather than refining it away. Failing takes precedence over reporting limited
+        // refinement, because the receipt would have no finite error to report.
+        {"error_total_of_nonnegative_integrand",
+            {.base = 0.0,
+                .spikes = {{{0.0 + fixture_t::outer_g7_offset, 0.12 * max_value},
+                    {256.0 + fixture_t::outer_g7_offset, 0.12 * max_value}}}},
+            0, reason_t::error_total_not_finite},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(overflows, quadrature_cache_overflow_integration_test_t, ValuesIn(cache_overflow_cases()),
+    test_name_generator_t<cache_overflow_case_t>{});
 
 // A substituted rule need not check its own results, so construction must.
 struct quadrature_unchecked_rule_integration_test_t : Test

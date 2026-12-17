@@ -5,6 +5,7 @@
 
 #include "adaptive_integrator.hpp"
 #include <crv/quadrature/antiderivative_cache.hpp>
+#include <crv/quadrature/antiderivative_cache_error.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -192,6 +193,24 @@ TEST_F(quadrature_adaptive_integrator_test_t, rejected_partition_stops_before_su
     EXPECT_THAT(
         [&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points_t{1, 512})); },
         throws_diagnostic<error_t>(error));
+}
+
+// the strict builder also proves that the interrupted cache is never finalized
+TEST_F(quadrature_adaptive_integrator_test_t, rejected_segment_publishes_nothing_and_next_integration_succeeds)
+{
+    using error_t = antiderivative_cache_error_t<scalar_t>;
+    auto const critical_points = critical_points_t{1.0};
+    auto const error = error_t{
+        .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = scalar_t{1}, .right = domain_end};
+    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_stack_seeder, seed);
+    EXPECT_CALL(mock_subdivider, run).WillOnce(throw_diagnostic_t{error});
+    EXPECT_THAT([&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points)); },
+        throws_diagnostic<error_t>(error));
+
+    expect_integration(critical_points);
+    EXPECT_EQ(
+        sut(integral, domain_end, tolerance, depth_limit, critical_points).receipt.achieved_error, achieved_error);
 }
 
 // --------------------------------------------------------------------------------------------------------------------

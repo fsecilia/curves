@@ -56,6 +56,9 @@ public:
     /// is still assessed once but never split. Both are checked before any dependency is used. The stack seeder then
     /// rejects an invalid partition by throwing. The integrator remains usable after any failure.
     ///
+    /// The cache builder checks every segment and running total as it is accepted, so nothing is left to check when the
+    /// cache and receipt are published. A failure before then publishes neither.
+    ///
     /// \throws adaptive_argument_exception_t<scalar_t> if the tolerance or depth limit is invalid
     template <typename integral_t>
     constexpr auto operator()(integral_t integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
