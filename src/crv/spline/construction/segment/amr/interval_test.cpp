@@ -5,9 +5,11 @@
 
 #include "interval.hpp"
 #include <crv/spline/construction/error.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
+#include <limits>
 #include <queue>
 #include <vector>
 
@@ -627,6 +629,199 @@ TEST_F(spline_interval_factory_test_t, segment_construction_error_skips_runtime_
     ASSERT_FALSE(actual);
     EXPECT_EQ(actual.error(), failure);
 }
+
+// Covers the checks between polynomial stages. Segment construction is mocked here as well, so a strict mock rejects
+// any call past the stage that failed.
+struct spline_interval_factory_polynomial_test_t : spline_interval_factory_test_t
+{
+    using limits_t = std::numeric_limits<scalar_t>;
+    using reason_t = segment_polynomial_error_reason_t;
+    using polynomial_error_t = segment_polynomial_error_t<scalar_t, x_t>;
+    using segment_result_t = segment_factory_t::result_t;
+
+    struct mock_segment_factory_t
+    {
+        virtual ~mock_segment_factory_t() = default;
+        MOCK_METHOD(segment_result_t, call,
+            (cubic_t const& cubic, scalar_t left_endpoint_derivative, x_t width, x_t x0), (const, noexcept));
+    };
+    StrictMock<mock_segment_factory_t> mock_segment_factory;
+
+    struct mocked_segment_factory_t
+    {
+        using error_t = segment_factory_t::error_t;
+
+        mock_segment_factory_t* mock = nullptr;
+        auto operator()(cubic_t const& cubic, scalar_t left_endpoint_derivative, x_t width, x_t x0) const noexcept
+            -> segment_result_t
+        {
+            return mock->call(cubic, left_endpoint_derivative, width, x0);
+        }
+    };
+
+    using polynomial_sut_t = spline::interval_factory_t<interval_t, mocked_segment_factory_t,
+        right_gain_slope_calculator_t, segment_validator_t, final_endpoint_acceptance_t, approximant_factory_t,
+        hermite_converter_t, local_coordinate_converter_t, residual_estimator_t, domain_end, y_limit>;
+    polynomial_sut_t const polynomial_sut{
+        .segment_factory = {&mock_segment_factory},
+        .calc_right_gain_slope = sut.calc_right_gain_slope,
+        .validate_segment = sut.validate_segment,
+        .accept_final_endpoint = sut.accept_final_endpoint,
+        .approximant_factory = {},
+        .convert_hermite = sut.convert_hermite,
+        .convert_local_coordinate = sut.convert_local_coordinate,
+        .estimate_residual = sut.estimate_residual,
+    };
+
+    auto make_subdomain(scalar_t left_tangent, scalar_t right_tangent) const -> subdomain_t
+    {
+        auto result = subdomain;
+        result.left.y.df = left_tangent;
+        result.right.y.df = right_tangent;
+        return result;
+    }
+
+    auto expect_rejected(subdomain_t const& rejected, reason_t reason, std::optional<int_t> degree) const -> void
+    {
+        EXPECT_THAT([&] { static_cast<void>(polynomial_sut(sample_target_function, rejected)); },
+            throws_diagnostic<polynomial_error_t>(
+                polynomial_error_t{.reason = reason, .degree = degree, .left = left_x, .right = right_x}));
+    }
+};
+
+struct tangent_overflow_case_t
+{
+    char const* name;
+    scalar_t left;
+    scalar_t right;
+    segment_polynomial_error_reason_t reason;
+};
+
+struct spline_interval_factory_tangent_overflow_test_t : spline_interval_factory_polynomial_test_t,
+                                                         WithParamInterface<tangent_overflow_case_t>
+{};
+
+// every sampled tangent is finite, but the interval is wider than 1
+TEST_P(spline_interval_factory_tangent_overflow_test_t, throws_before_hermite_conversion)
+{
+    expect_rejected(make_subdomain(GetParam().left, GetParam().right), GetParam().reason, std::nullopt);
+}
+
+tangent_overflow_case_t const tangent_overflow_cases[] = {
+    {"left_positive", std::numeric_limits<scalar_t>::max(), 10.0,
+        segment_polynomial_error_reason_t::left_tangent_not_finite},
+    {"left_negative", std::numeric_limits<scalar_t>::lowest(), 10.0,
+        segment_polynomial_error_reason_t::left_tangent_not_finite},
+    {"right_positive", 4.0, std::numeric_limits<scalar_t>::max(),
+        segment_polynomial_error_reason_t::right_tangent_not_finite},
+    {"right_negative", 4.0, std::numeric_limits<scalar_t>::lowest(),
+        segment_polynomial_error_reason_t::right_tangent_not_finite},
+    {"both", std::numeric_limits<scalar_t>::max(), std::numeric_limits<scalar_t>::max(),
+        segment_polynomial_error_reason_t::left_tangent_not_finite},
+};
+INSTANTIATE_TEST_SUITE_P(products, spline_interval_factory_tangent_overflow_test_t, ValuesIn(tangent_overflow_cases),
+    test_name_generator_t<tangent_overflow_case_t>{});
+
+struct finite_tangent_case_t
+{
+    char const* name;
+    scalar_t left;
+    scalar_t right;
+};
+
+struct spline_interval_factory_finite_tangent_test_t : spline_interval_factory_polynomial_test_t,
+                                                       WithParamInterface<finite_tangent_case_t>
+{};
+
+// the segment factory still receives the sampled left derivative, not one recovered from the cubic
+TEST_P(spline_interval_factory_finite_tangent_test_t, reaches_segment_construction)
+{
+    auto const finite_subdomain = make_subdomain(GetParam().left, GetParam().right);
+    auto const local_left_y = jet_t{left.y.f, GetParam().left * width};
+    auto const local_right_y = jet_t{right.y.f, GetParam().right * width};
+
+    InSequence sequence;
+    EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
+    EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(local_cubic));
+    EXPECT_CALL(mock_segment_factory, call(local_cubic, GetParam().left, width_fixed, left_x))
+        .WillOnce(Return(segment_result_t{std::unexpected{segment_factory_t::error_t{
+            .reason = spline_construction_error_reason_t::segment_not_representable,
+            .left = left_x,
+            .right = right_x,
+        }}}));
+
+    auto const actual = polynomial_sut(sample_target_function, finite_subdomain);
+
+    ASSERT_TRUE(actual);
+    EXPECT_EQ(*actual, (interval_t{.subdomain = finite_subdomain, .approximation = std::nullopt}));
+}
+
+finite_tangent_case_t const finite_tangent_cases[] = {
+    {"negative_left", -4.0, 10.0},
+    {"negative_right", 4.0, -10.0},
+    {"zero", 0.0, 0.0},
+    {"large", std::numeric_limits<scalar_t>::max() / 2, std::numeric_limits<scalar_t>::lowest() / 2},
+};
+INSTANTIATE_TEST_SUITE_P(tangents, spline_interval_factory_finite_tangent_test_t, ValuesIn(finite_tangent_cases),
+    test_name_generator_t<finite_tangent_case_t>{});
+
+struct nonfinite_coefficient_case_t
+{
+    char const* name;
+    std::size_t index;
+    int_t degree;
+    scalar_t value;
+};
+
+// The local linear coefficient is never encoded, and neither is the constant of a segment that starts at the origin.
+// Both are checked anyway.
+struct spline_interval_factory_nonfinite_coefficient_test_t : spline_interval_factory_polynomial_test_t,
+                                                              WithParamInterface<nonfinite_coefficient_case_t>
+{
+    static auto corrupt(cubic_t cubic) -> cubic_t
+    {
+        cubic[GetParam().index] = GetParam().value;
+        return cubic;
+    }
+};
+
+TEST_P(spline_interval_factory_nonfinite_coefficient_test_t, normalized_failure_throws_before_local_conversion)
+{
+    EXPECT_CALL(mock_hermite_converter, call(_, _)).WillOnce(Return(corrupt(normalized_cubic)));
+
+    expect_rejected(subdomain, reason_t::normalized_coefficient_not_finite, GetParam().degree);
+}
+
+TEST_P(spline_interval_factory_nonfinite_coefficient_test_t, local_failure_throws_before_segment_construction)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_hermite_converter, call(_, _)).WillOnce(Return(normalized_cubic));
+    EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(corrupt(local_cubic)));
+
+    expect_rejected(subdomain, reason_t::local_coefficient_not_finite, GetParam().degree);
+}
+
+auto nonfinite_coefficient_cases() -> std::vector<nonfinite_coefficient_case_t>
+{
+    constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
+    constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
+    return {
+        {"cubic_nan", 0, 3, nan},
+        {"cubic_positive_infinity", 0, 3, inf},
+        {"cubic_negative_infinity", 0, 3, -inf},
+        {"quadratic_nan", 1, 2, nan},
+        {"quadratic_positive_infinity", 1, 2, inf},
+        {"quadratic_negative_infinity", 1, 2, -inf},
+        {"linear_nan", 2, 1, nan},
+        {"linear_positive_infinity", 2, 1, inf},
+        {"linear_negative_infinity", 2, 1, -inf},
+        {"constant_nan", 3, 0, nan},
+        {"constant_positive_infinity", 3, 0, inf},
+        {"constant_negative_infinity", 3, 0, -inf},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(coefficients, spline_interval_factory_nonfinite_coefficient_test_t,
+    ValuesIn(nonfinite_coefficient_cases()), test_name_generator_t<nonfinite_coefficient_case_t>{});
 
 } // namespace interval_factory_tests
 

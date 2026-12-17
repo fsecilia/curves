@@ -30,6 +30,10 @@ template <typename t_segment_t, typename segment_quantizer_t, typename segment_p
     [[no_unique_address]] segment_quantizer_t quantize_segment;
     [[no_unique_address]] segment_packer_t pack_segment;
 
+    /// \pre every coefficient and the derivative are finite, and cubic's constant term is zero when x0 is zero
+    ///
+    /// Errors here describe a finite cubic that has no encoding. A caller that computes the cubic must check it first,
+    /// as interval_factory_t does. Otherwise failed arithmetic would be reported as one of these errors.
     constexpr auto operator()(cubic_t const& cubic, scalar_t left_endpoint_derivative, x_t width, x_t x0) const noexcept
         -> result_t
     {

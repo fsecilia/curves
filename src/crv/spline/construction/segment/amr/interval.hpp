@@ -14,6 +14,7 @@
 #include <crv/spline/construction/segment/amr/residual_estimator.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
 #include <crv/spline/construction/segment/local_coordinate.hpp>
+#include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <expected>
 #include <optional>
 
@@ -91,6 +92,10 @@ struct interval_priority_less_t
 };
 
 /// creates intervals from subdomains
+///
+/// The subdomain's samples are already finite, but the cubic computed from them may not be. Each stage's result is
+/// checked before the next stage uses it, so the segment factory only sees a finite cubic. A stage that fails throws,
+/// because subdividing is a remedy for a polynomial that has no encoding, not for one that was never computed.
 template <typename t_interval_t, typename segment_factory_t, typename right_gain_slope_calculator_t,
     typename segment_validator_t, typename final_endpoint_acceptance_t, typename approximant_factory_t,
     typename hermite_converter_t, typename local_coordinate_converter_t, typename residual_estimator_t, auto domain_end,
@@ -121,8 +126,12 @@ struct interval_factory_t
     [[no_unique_address]] local_coordinate_converter_t convert_local_coordinate;
     residual_estimator_t estimate_residual;
 
+    /// \throws segment_polynomial_exception_t<scalar_t, x_t> if a normalized tangent or a cubic coefficient is not
+    /// finite
     constexpr auto operator()(auto const& target, subdomain_t const& subdomain) const -> result_t
     {
+        using enum segment_polynomial_error_reason_t;
+
         auto const width_fixed = subdomain.width();
         assert(width_fixed > x_t{0});
         auto const width = from_fixed<scalar_t>(width_fixed);
@@ -130,9 +139,14 @@ struct interval_factory_t
         // convert transfer-space dT/dx to normalized Hermite dT/dt via dx/dt = width
         auto const local_left_y = jet_t{subdomain.left.y.f, subdomain.left.y.df * width};
         auto const local_right_y = jet_t{subdomain.right.y.f, subdomain.right.y.df * width};
+        require_finite_tangents(local_left_y.df, local_right_y.df, subdomain.left_x, subdomain.right_x);
 
         auto const normalized_cubic = convert_hermite(local_left_y, local_right_y);
+        require_finite_coefficients(
+            normalized_cubic, normalized_coefficient_not_finite, subdomain.left_x, subdomain.right_x);
+
         auto const cubic = convert_local_coordinate(normalized_cubic, width);
+        require_finite_coefficients(cubic, local_coefficient_not_finite, subdomain.left_x, subdomain.right_x);
 
         // pass exact left endpoint derivative so final b avoids the normalized-Hermite round trip divide then multiply
         auto segment = segment_factory(cubic, subdomain.left.y.df, width_fixed, subdomain.left_x);

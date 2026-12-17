@@ -45,6 +45,10 @@ struct segment_quantizer_t
     }
 
     /// searches with the original extracted coefficients and separately quantized gain anchor
+    ///
+    /// A nonfinite coefficient that the encoding needs has no encoding, so it gives an empty result. That keeps float
+    /// extraction safe, but it does not check the whole cubic: the linear coefficient is never read.
+    ///
     /// \pre is_g0_representable(cubic, x0)
     constexpr auto operator()(cubic_t const& cubic, scalar_t left_endpoint_derivative, x_t width, x_t x0) const noexcept
         -> result_t
