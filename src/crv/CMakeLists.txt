@@ -89,6 +89,7 @@ set(lib_files
     quadrature/construction/subdivider.hpp
     quadrature/integral.hpp
     quadrature/partition.hpp
+    quadrature/rule_error.hpp
     quadrature/rules.hpp
     reflection/constraints.hpp
     reflection/enum.hpp
@@ -338,6 +339,7 @@ set(regression_test_files
     quadrature/construction/subdivider_test.cpp
     quadrature/integral_test.cpp
     quadrature/partition_test.cpp
+    quadrature/rule_error_test.cpp
     quadrature/rules_test.cpp
     ranges_test.cpp
     reflection/constraints_test.cpp
