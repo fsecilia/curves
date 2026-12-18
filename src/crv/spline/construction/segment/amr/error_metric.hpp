@@ -11,23 +11,20 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/abs.hpp>
-#include <cassert>
-#include <cmath>
 
 namespace crv::spline {
 
 /// pointwise L_1 metric
+///
+/// Finite operands of opposite sign can overflow the subtraction, giving infinity. The result is returned as computed
+/// rather than checked here, because the residual estimator that owns the measurement admits it with the sample's
+/// coordinates. A NaN operand gives NaN.
 struct error_metric_t
 {
     template <typename scalar_t>
     static constexpr auto operator()(scalar_t target, scalar_t approximation) noexcept -> scalar_t
     {
-        using std::isfinite;
-
-        auto const result = abs(target - approximation);
-        assert(isfinite(result));
-
-        return result;
+        return abs(target - approximation);
     }
 };
 

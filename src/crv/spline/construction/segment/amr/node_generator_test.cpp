@@ -5,6 +5,7 @@
 
 #include "node_generator.hpp"
 #include <crv/test/test.hpp>
+#include <gmock/gmock.h>
 
 namespace crv::spline {
 namespace {
@@ -46,6 +47,13 @@ TEST_F(spline_node_generator_test_t, count_5)
     // clang-format on
 
     compare(expected, node_generator_t<float_t, 5>{}());
+}
+
+// the residual estimator rejects any node outside (0, 1), so the production count must stay inside
+TEST_F(spline_node_generator_test_t, count_8_is_inside_open_unit_interval)
+{
+    auto const generate_nodes = node_generator_t<float_t, 8>{};
+    EXPECT_THAT(generate_nodes(), Each(AllOf(Gt(0.0), Lt(1.0))));
 }
 
 } // namespace
