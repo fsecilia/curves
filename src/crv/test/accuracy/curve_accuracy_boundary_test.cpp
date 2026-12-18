@@ -7,6 +7,7 @@
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -269,6 +270,73 @@ TEST_F(curve_accuracy_boundary_test_t, polynomial_failure_in_another_fixed_forma
         .degree = 2,
         .left = other_x_t{1},
         .right = other_x_t{2},
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_test_t, reports_residual_value_sample_and_distinguishes_adjacent_coordinates)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{spline::residual_error_t<scalar_t, x_t>{
+            .reason = spline::residual_error_reason_t::metric_error_invalid,
+            .left = x_t{2},
+            .right = x_t{2} + x_t::literal(1),
+            .sample = x_t{2} + x_t::literal(1),
+            .value = std::numeric_limits<scalar_t>::infinity(),
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: residual metric_error_invalid; value inf; sample 9007199254740993 (2); "
+        "interval [9007199254740992 (2), 9007199254740993 (2)]\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, reports_residual_without_sample_at_full_precision)
+{
+    EXPECT_CALL(mock_run, call())
+        .WillOnce(throw_diagnostic_t{spline::residual_error_t<scalar_t, x_t>{
+            .reason = spline::residual_error_reason_t::standard_node_invalid,
+            .left = x_t{0},
+            .right = to_fixed<x_t>(scalar_t{1} / scalar_t{3}),
+            .sample = std::nullopt,
+            .value = scalar_t{1} / scalar_t{3} - 1,
+        }});
+
+    EXPECT_EQ(boundary(run), EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: residual standard_node_invalid; value -0.66666666666666674; "
+        "interval [0 (0), 1501199875790165 (0.33333333333333326)]\n");
+}
+
+TEST_F(curve_accuracy_boundary_test_t, residual_failure_in_another_precision_propagates_without_a_report)
+{
+    using other_diagnostic_t = spline::residual_error_t<float32_t, x_t>;
+    auto const error = other_diagnostic_t{
+        .reason = spline::residual_error_reason_t::weight_invalid,
+        .left = x_t{1},
+        .right = x_t{2},
+        .sample = x_t{1},
+        .value = -1.0f,
+    };
+    EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { boundary(run); }, throws_diagnostic<other_diagnostic_t>(error));
+    EXPECT_TRUE(diagnostics.str().empty());
+}
+
+TEST_F(curve_accuracy_boundary_test_t, residual_failure_in_another_fixed_format_propagates_without_a_report)
+{
+    using other_x_t = fixed_t<int64_t, 16>;
+    using other_diagnostic_t = spline::residual_error_t<scalar_t, other_x_t>;
+    auto const error = other_diagnostic_t{
+        .reason = spline::residual_error_reason_t::weight_invalid,
+        .left = other_x_t{1},
+        .right = other_x_t{2},
+        .sample = other_x_t{1},
+        .value = -1.0,
     };
     EXPECT_CALL(mock_run, call()).WillOnce(throw_diagnostic_t{error});
 

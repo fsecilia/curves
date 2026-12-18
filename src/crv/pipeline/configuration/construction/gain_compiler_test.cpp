@@ -683,6 +683,53 @@ TEST_P(gain_compiler_exception_test_t, segment_polynomial_failure_in_another_fix
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
 }
 
+TEST_P(gain_compiler_exception_test_t, residual_failure_is_translated)
+{
+    auto const error = spline::residual_error_t<scalar_t, x_t>{
+        .reason = spline::residual_error_reason_t::weighted_error_not_finite,
+        .left = x_t{1},
+        .right = x_t{2},
+        .sample = x_t{1} + (x_t{1} >> 1),
+        .value = std::numeric_limits<scalar_t>::infinity(),
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
+}
+
+TEST_P(gain_compiler_exception_test_t, residual_failure_in_another_precision_propagates)
+{
+    using other_diagnostic_t = spline::residual_error_t<float32_t, x_t>;
+    static_assert(!std::same_as<other_diagnostic_t, spline::residual_error_t<scalar_t, x_t>>);
+    auto const error = other_diagnostic_t{
+        .reason = spline::residual_error_reason_t::metric_error_invalid,
+        .left = x_t{1},
+        .right = x_t{2},
+        .sample = x_t{1},
+        .value = -0.5f,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
+}
+
+TEST_P(gain_compiler_exception_test_t, residual_failure_in_another_fixed_format_propagates)
+{
+    using other_x_t = fixed_t<int64_t, 16>;
+    using other_diagnostic_t = spline::residual_error_t<scalar_t, other_x_t>;
+    static_assert(!std::same_as<other_x_t, x_t>);
+    auto const error = other_diagnostic_t{
+        .reason = spline::residual_error_reason_t::metric_error_invalid,
+        .left = other_x_t{1},
+        .right = other_x_t{2},
+        .sample = other_x_t{1},
+        .value = -0.5,
+    };
+    expect_failure(throw_diagnostic_t{error});
+
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<other_diagnostic_t>(error));
+}
+
 INSTANTIATE_TEST_SUITE_P(stages, gain_compiler_exception_test_t, ValuesIn(compilation_failure_cases));
 
 } // namespace

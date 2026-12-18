@@ -18,6 +18,7 @@
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
@@ -46,6 +47,7 @@ using cache_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
 using antiderivative_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
 using target_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
 using polynomial_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
+using residual_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -392,6 +394,62 @@ static auto polynomial_error_message(polynomial_error_t const& error) -> QString
     std::unreachable();
 }
 
+// reports coordinates as scalars, then as raw fixed values in case nearby coordinates round to the same scalar
+static auto residual_error_message(residual_error_t const& error) -> QString
+{
+    using scalar_t = residual_error_t::scalar_t;
+    auto const left = from_fixed<scalar_t>(error.left);
+    auto const right = from_fixed<scalar_t>(error.right);
+    auto const sample = [&] { return from_fixed<scalar_t>(error.sample.value()); };
+    auto const sample_raw = [&] { return error.sample.value().value; };
+
+    using enum spline::residual_error_reason_t;
+    switch (error.reason)
+    {
+        case standard_node_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the relative sample position {} on the "
+                       "interval from {} to {} (raw {} to {}) is not strictly between 0 and 1.",
+                    error.value, left, right, error.left.value, error.right.value));
+        case approximation_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the approximated gain at input {} (raw {}) "
+                       "on the interval from {} to {} (raw {} to {}) is not finite.",
+                    sample(), sample_raw(), left, right, error.left.value, error.right.value));
+        case metric_error_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the gain error {} at input {} (raw {}) on "
+                       "the interval from {} to {} (raw {} to {}) is not finite and nonnegative.",
+                    error.value, sample(), sample_raw(), left, right, error.left.value, error.right.value));
+        case weight_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the error weight {} at input {} (raw {}) "
+                       "on the interval from {} to {} (raw {} to {}) is not finite and nonnegative.",
+                    error.value, sample(), sample_raw(), left, right, error.left.value, error.right.value));
+        case weighted_error_not_finite:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the weighted gain error on the interval "
+                       "from {} to {} (raw {} to {}) is not finite.",
+                    left, right, error.left.value, error.right.value));
+        case published_metric_error_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the measured gain error {} on the interval "
+                       "from {} to {} (raw {} to {}) is not finite and nonnegative.",
+                    error.value, left, right, error.left.value, error.right.value));
+        case published_weighted_error_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the measured weighted gain error {} on the "
+                       "interval from {} to {} (raw {} to {}) is not finite and nonnegative.",
+                    error.value, left, right, error.left.value, error.right.value));
+        case published_scale_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not measure the acceleration curve's error: the measured gain scale {} on the interval "
+                       "from {} to {} (raw {} to {}) is not finite and nonnegative.",
+                    error.value, left, right, error.left.value, error.right.value));
+    }
+    std::unreachable();
+}
+
 static auto gain_error_message(gain_error_t const& error) -> QString
 {
     return std::visit(
@@ -440,6 +498,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
             [](antiderivative_error_t const& detail) { return antiderivative_error_message(detail); },
             [](target_error_t const& detail) { return target_error_message(detail); },
             [](polynomial_error_t const& detail) { return polynomial_error_message(detail); },
+            [](residual_error_t const& detail) { return residual_error_message(detail); },
             [](spline_error_t const& detail) {
                 using reason_t = spline::spline_construction_error_reason_t;
                 switch (detail.reason)

@@ -5,9 +5,11 @@
 
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
+#include <crv/spline/construction/residual_error.hpp>
 #include <crv/test/test.hpp>
 #include <cerrno>
 #include <format>
+#include <limits>
 #include <optional>
 #include <system_error>
 #include <variant>
@@ -441,6 +443,71 @@ TEST_P(session_view_polynomial_message_test_t, reports_stage_degree_and_interval
 }
 
 INSTANTIATE_TEST_SUITE_P(stages, session_view_polynomial_message_test_t, ValuesIn(polynomial_message_cases));
+
+struct residual_message_case_t
+{
+    spline::residual_error_reason_t reason;
+    bool sampled;
+    float_t value;
+    char const* message;
+};
+
+// the coordinates are adjacent fixed values that round to the same scalar, so only the raw values tell them apart
+residual_message_case_t const residual_message_cases[] = {
+    {spline::residual_error_reason_t::standard_node_invalid, false, 1.5,
+        "Could not measure the acceleration curve's error: the relative sample position 1.5 on the interval from 2 "
+        "to 2 (raw 9007199254740992 to 9007199254740993) is not strictly between 0 and 1."},
+    {spline::residual_error_reason_t::approximation_not_finite, true, std::numeric_limits<float_t>::infinity(),
+        "Could not measure the acceleration curve's error: the approximated gain at input 2 (raw 9007199254740993) on "
+        "the interval from 2 to 2 (raw 9007199254740992 to 9007199254740993) is not finite."},
+    {spline::residual_error_reason_t::metric_error_invalid, true, -0.5,
+        "Could not measure the acceleration curve's error: the gain error -0.5 at input 2 (raw 9007199254740993) on "
+        "the interval from 2 to 2 (raw 9007199254740992 to 9007199254740993) is not finite and nonnegative."},
+    {spline::residual_error_reason_t::weight_invalid, true, -0.5,
+        "Could not measure the acceleration curve's error: the error weight -0.5 at input 2 (raw 9007199254740993) "
+        "on the interval from 2 to 2 (raw 9007199254740992 to 9007199254740993) is not finite and nonnegative."},
+    {spline::residual_error_reason_t::weighted_error_not_finite, true, std::numeric_limits<float_t>::infinity(),
+        "Could not measure the acceleration curve's error: the weighted gain error on the interval from 2 to 2 (raw "
+        "9007199254740992 to 9007199254740993) is not finite."},
+    {spline::residual_error_reason_t::published_metric_error_invalid, false, -0.5,
+        "Could not measure the acceleration curve's error: the measured gain error -0.5 on the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite and nonnegative."},
+    {spline::residual_error_reason_t::published_weighted_error_invalid, false, -0.5,
+        "Could not measure the acceleration curve's error: the measured weighted gain error -0.5 on the interval from "
+        "2 to 2 (raw 9007199254740992 to 9007199254740993) is not finite and nonnegative."},
+    {spline::residual_error_reason_t::published_scale_invalid, false, -0.5,
+        "Could not measure the acceleration curve's error: the measured gain scale -0.5 on the interval from 2 to 2 "
+        "(raw 9007199254740992 to 9007199254740993) is not finite and nonnegative."},
+};
+
+struct session_view_residual_message_test_t : TestWithParam<residual_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+    using residual_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
+    using x_t = residual_error_t::x_t;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_residual_message_test_t, reports_quantity_value_sample_and_interval)
+{
+    auto const left = x_t{2};
+    auto const right = left + x_t::literal(1);
+    auto const error
+        = compiler_error_t{gain_error_t{.detail = residual_error_t{
+                                            .reason = GetParam().reason,
+                                            .left = left,
+                                            .right = right,
+                                            .sample = GetParam().sampled ? std::optional{right} : std::nullopt,
+                                            .value = GetParam().value,
+                                        }}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(quantities, session_view_residual_message_test_t, ValuesIn(residual_message_cases));
 
 using evaluation_error_t = shaping::curve_evaluation_error_t;
 using evaluation_operation_t = shaping::curve_evaluation_operation_t;
