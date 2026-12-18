@@ -16,6 +16,42 @@
 #include <vector>
 
 namespace crv::quadrature::construction {
+namespace detail {
+
+// finds std::isfinite for scalar accumulators; other accumulators provide their own through ADL
+using std::isfinite;
+
+// rejects classification of an accumulator through an implicit conversion to a scalar
+//
+// Without this, std::isfinite(double) would accept any accumulator that converts to its total, and would test only
+// that total. A failure hidden in the rest of its state would pass. An accumulator's own isfinite() is an exact match
+// and not a template, so it is preferred to this one. This is the same "poison pill" the standard ranges customization
+// points use.
+template <typename value_t>
+    requires(!std::floating_point<value_t>)
+auto isfinite(value_t const&) -> bool = delete;
+
+/// tests whether the whole state of an accumulator is still usable
+template <typename accumulator_t> constexpr auto is_finite_state(accumulator_t const& accumulator) noexcept -> bool
+{
+    return isfinite(accumulator);
+}
+
+/// requires the operations the cache builder uses to keep a running total
+///
+/// isfinite() classifies the whole state of the accumulator, not just the total it converts to. It must report false
+/// whenever a later addition could no longer be trusted, even if the converted total is still finite. A plain
+/// floating-point scalar satisfies this through std::isfinite. Any other accumulator must provide its own isfinite()
+/// for argument-dependent lookup; an implicit conversion to the scalar is not enough.
+template <typename accumulator_t, typename scalar_t>
+concept cache_accumulator = std::default_initializable<accumulator_t>
+    && requires(accumulator_t& accumulator, accumulator_t const& state, scalar_t value) {
+           accumulator += value;
+           { static_cast<scalar_t>(state) } -> std::same_as<scalar_t>;
+           { isfinite(state) } -> std::same_as<bool>;
+       };
+
+} // namespace detail
 
 /// accumulates accepted quadrature segments into an antiderivative cache
 ///
@@ -23,14 +59,16 @@ namespace crv::quadrature::construction {
 /// checked here before it is retained. Each segment is checked before it is combined with the others. Combining first
 /// could hide a bad value: max() discards a NaN in its second argument.
 ///
-/// The accumulator must convert to a nonfinite scalar whenever its state is no longer usable, because only the
-/// conversion is checked. compensated_accumulator_t does: its sum and compensation are added, and a nonfinite one
-/// always survives that. The compensation can overflow while the sum is still finite, but only when an area near the
-/// largest finite scalar is added to a total of the opposite sign. That is rejected too, because the next addition
-/// would be lost.
+/// After each addition, both the accumulator's state and the total it converts to are checked. A finite total does not
+/// show that the state is usable. The compensation of compensated_accumulator_t can overflow while its sum is still
+/// finite. That happens when an area near the largest finite scalar is added to a total of the opposite sign. The next
+/// addition would be lost, so the builder rejects that state through the accumulator's isfinite(). The converted total
+/// is checked as well, because it is what the cache publishes. That way the builder does not depend on how an
+/// accumulator's conversion relates to its classification.
 ///
 /// A builder is used once. After append() throws, discard it: its totals may already include the rejected segment.
-template <std::floating_point t_scalar_t, typename t_accumulator_t> class antiderivative_cache_builder_t
+template <std::floating_point t_scalar_t, detail::cache_accumulator<t_scalar_t> t_accumulator_t>
+class antiderivative_cache_builder_t
 {
 public:
     using scalar_t = t_scalar_t;
@@ -61,7 +99,8 @@ public:
     /// Areas and prefixes may be negative or zero. Reaching a refinement limit is not an error; it is only recorded.
     ///
     /// \throws antiderivative_cache_exception_t<scalar_t> if the boundary is not finite and above the previous one, the
-    /// area is not finite, the error is not finite and nonnegative, or a running total overflows
+    /// area is not finite, the error is not finite and nonnegative, or a running total or its accumulator state is no
+    /// longer finite
     constexpr auto append(scalar_t right_bound, scalar_t area, scalar_t error, bool refinement_limited = false) -> void
     {
         using enum antiderivative_cache_error_reason_t;
@@ -75,10 +114,10 @@ public:
 
         running_area_ += area;
         auto const cumulative_sum = static_cast<scalar_t>(running_area_);
-        require(std::isfinite(cumulative_sum), area_total_not_finite, right_bound);
+        require(is_usable(running_area_, cumulative_sum), area_total_not_finite, right_bound);
 
         running_error_ += error;
-        require(std::isfinite(static_cast<scalar_t>(running_error_)), error_total_not_finite, right_bound);
+        require(is_usable(running_error_, static_cast<scalar_t>(running_error_)), error_total_not_finite, right_bound);
 
         max_error_ = max(max_error_, error);
         refinement_limited_ |= refinement_limited;
@@ -101,6 +140,12 @@ public:
     }
 
 private:
+    // tests both the state of a running total and the value it publishes
+    static constexpr auto is_usable(accumulator_t const& accumulator, scalar_t total) noexcept -> bool
+    {
+        return detail::is_finite_state(accumulator) && std::isfinite(total);
+    }
+
     constexpr auto require(bool valid, antiderivative_cache_error_reason_t reason, scalar_t right_bound) const -> void
     {
         if (valid) return;
@@ -117,7 +162,8 @@ private:
 };
 
 /// creates fresh one-shot antiderivative cache builders
-template <std::floating_point t_scalar_t, typename t_accumulator_t> struct antiderivative_cache_builder_factory_t
+template <std::floating_point t_scalar_t, detail::cache_accumulator<t_scalar_t> t_accumulator_t>
+struct antiderivative_cache_builder_factory_t
 {
     using builder_t = antiderivative_cache_builder_t<t_scalar_t, t_accumulator_t>;
 

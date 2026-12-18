@@ -230,6 +230,103 @@ TEST_F(quadrature_antiderivative_cache_builder_compensation_test_t, rejects_over
 }
 
 // --------------------------------------------------------------------------------------------------------------------
+// accumulator contract
+//
+// The builder checks an accumulator's state and the total it publishes separately. These substitutes control the two
+// independently, so each check can fail alone, for both running totals. With the production accumulator, only the
+// signed areas can overflow the compensation alone. The errors are nonnegative, so that failure of the error total is
+// reachable here only by substitution.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_antiderivative_cache_builder_accumulator_test_t : Test
+{
+    using scalar_t = float_t;
+
+    // keeps a plain total, but reports its state unusable once the poison value has been added
+    struct stub_accumulator_t
+    {
+        static constexpr auto poison = scalar_t{13.0};
+
+        scalar_t total{};
+        bool usable = true;
+
+        constexpr auto operator+=(scalar_t value) -> void
+        {
+            usable = usable && value != poison;
+            total += value;
+        }
+
+        constexpr operator scalar_t() const { return total; }
+
+        friend constexpr auto isfinite(stub_accumulator_t const& accumulator) noexcept -> bool
+        {
+            return accumulator.usable;
+        }
+    };
+
+    // provides everything but classification, so its state could only be judged by the total it converts to
+    struct conversion_only_accumulator_t
+    {
+        scalar_t total{};
+
+        constexpr auto operator+=(scalar_t value) -> void { total += value; }
+        constexpr operator scalar_t() const { return total; }
+    };
+};
+
+static_assert(detail::cache_accumulator<float_t, float_t>);
+static_assert(detail::cache_accumulator<compensated_accumulator_t<float_t>, float_t>);
+static_assert(
+    detail::cache_accumulator<quadrature_antiderivative_cache_builder_accumulator_test_t::stub_accumulator_t, float_t>);
+static_assert(!detail::cache_accumulator<
+    quadrature_antiderivative_cache_builder_accumulator_test_t::conversion_only_accumulator_t, float_t>);
+
+struct accumulator_state_case_t
+{
+    char const* name;
+    float_t first_area;
+    float_t first_error;
+    float_t area;
+    float_t error;
+    antiderivative_cache_error_reason_t reason;
+};
+
+struct quadrature_antiderivative_cache_builder_accumulator_state_test_t
+    : quadrature_antiderivative_cache_builder_accumulator_test_t,
+      WithParamInterface<accumulator_state_case_t>
+{
+    using sut_t = antiderivative_cache_builder_t<scalar_t, stub_accumulator_t>;
+    using error_t = antiderivative_cache_error_t<scalar_t>;
+
+    sut_t sut{};
+};
+
+// The payload names the last retained boundary, which shows that the segment was rejected before it was retained.
+TEST_P(quadrature_antiderivative_cache_builder_accumulator_state_test_t, rejects_before_retaining_segment)
+{
+    auto const& param = GetParam();
+    sut.append(1.0, param.first_area, param.first_error);
+
+    EXPECT_THAT([&] { sut.append(2.0, param.area, param.error); },
+        throws_diagnostic<error_t>(error_t{.reason = param.reason, .left = 1.0, .right = 2.0}));
+}
+
+using stub_accumulator_t = quadrature_antiderivative_cache_builder_accumulator_test_t::stub_accumulator_t;
+accumulator_state_case_t const accumulator_state_cases[] = {
+    {"unusable_area_state_with_finite_total", 1.0, 0.0, stub_accumulator_t::poison, 0.0,
+        reason_t::area_total_not_finite},
+    {"unusable_error_state_with_finite_total", 1.0, 0.0, 1.0, stub_accumulator_t::poison,
+        reason_t::error_total_not_finite},
+    // the state is still usable, but the total it publishes is not
+    {"nonfinite_area_total_of_usable_state", 0.75 * limits_t::max(), 0.0, 0.75 * limits_t::max(), 0.0,
+        reason_t::area_total_not_finite},
+    {"nonfinite_error_total_of_usable_state", 1.0, 0.75 * limits_t::max(), 1.0, 0.75 * limits_t::max(),
+        reason_t::error_total_not_finite},
+};
+INSTANTIATE_TEST_SUITE_P(states, quadrature_antiderivative_cache_builder_accumulator_state_test_t,
+    ValuesIn(accumulator_state_cases), test_name_generator_t<accumulator_state_case_t>{});
+
+// --------------------------------------------------------------------------------------------------------------------
 // constant evaluation
 // --------------------------------------------------------------------------------------------------------------------
 

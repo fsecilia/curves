@@ -926,6 +926,66 @@ auto cache_overflow_cases() -> std::vector<cache_overflow_case_t>
 INSTANTIATE_TEST_SUITE_P(overflows, quadrature_cache_overflow_integration_test_t, ValuesIn(cache_overflow_cases()),
     test_name_generator_t<cache_overflow_case_t>{});
 
+// The production rule and refinement accept both [0, 256] and [256, 512], and the running area stays finite. Only the
+// compensation of the running area overflows.
+struct quadrature_cache_compensation_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using factory_t = antiderivative_factory_t<scalar_t>;
+    using rule_t = rules::gauss_kronrod_t<scalar_t>;
+    using error_t = antiderivative_cache_error_t<scalar_t>;
+
+    static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
+    static constexpr auto knot = scalar_t{256};
+    static constexpr auto domain_end = scalar_t{512};
+    static constexpr auto tolerance = scalar_t{1e-8};
+
+    // The rule integrates this exactly over [0, 256]. Adding the largest scalar to that area rounds up by half a unit.
+    static constexpr auto left_area = scalar_t{-0x1.7600f3d6a0aebp+1022};
+
+    // Constant alone, [256, 512] would fall a unit short of the largest scalar. The spike raises the estimate of the
+    // right child, [384, 512], until the children sum to exactly the largest scalar. The spike is at that child's
+    // center, which the parent rule does not sample, so the parent stays finite. Its error is far below the rounding
+    // noise of the area, so refinement accepts the segment.
+    static constexpr auto right_base = max_value / 256;
+    static constexpr auto spike_coordinate = scalar_t{448};
+    static constexpr auto spike_value = scalar_t{0x1.0000000000006p+1016};
+
+    static auto integrand(scalar_t x) -> scalar_t
+    {
+        if (x < knot) return left_area / knot;
+        return x == spike_coordinate ? spike_value : right_base;
+    }
+
+    // sums child estimates, as bisection does for the area it accepts
+    static auto refined_area(scalar_t left, scalar_t right) -> scalar_t
+    {
+        auto const rule = rule_t{};
+        auto const middle = std::midpoint(left, right);
+        return rule.integrate(left, middle, &integrand) + rule.integrate(middle, right, &integrand);
+    }
+
+    factory_t factory;
+};
+
+// shows that these are the areas construction accepts, and that their running total is finite
+TEST_F(quadrature_cache_compensation_integration_test_t, accepted_areas_overflow_compensation_alone)
+{
+    auto running_area = compensated_accumulator_t<scalar_t>{};
+    running_area += refined_area(0.0, knot);
+    running_area += refined_area(knot, domain_end);
+    ASSERT_TRUE(std::isfinite(running_area.sum));
+
+    EXPECT_FALSE(isfinite(running_area));
+}
+
+TEST_F(quadrature_cache_compensation_integration_test_t, rejects_total_with_overflowed_compensation)
+{
+    EXPECT_THAT([&] { static_cast<void>(factory(&integrand, domain_end, tolerance, std::array{knot})); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = knot, .right = domain_end}));
+}
+
 // ====================================================================================================================
 // retained arithmetic
 //
