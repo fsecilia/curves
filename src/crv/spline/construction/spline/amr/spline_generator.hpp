@@ -30,8 +30,6 @@ public:
     static_assert(std::same_as<typename refiner_t::result_t::value_type, unassembled_t>);
     static_assert(std::same_as<typename assembler_t::error_t, error_t>);
 
-    constexpr spline_generator_t() : spline_generator_t{{}, {}, {}} {}
-
     constexpr spline_generator_t(refinement_pool_seeder_t seed_refinement_pool, refiner_t refine, assembler_t assemble)
         : spline_generator_t{std::move(seed_refinement_pool), std::move(refine), std::move(assemble), {}}
     {}
