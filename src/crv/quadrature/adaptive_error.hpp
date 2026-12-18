@@ -24,8 +24,11 @@ namespace crv::quadrature {
 /// The second group rejects arithmetic on valid rule results. Finite operands can still overflow. As with rule errors,
 /// this does not prove that the exact integral is nonfinite.
 ///
-/// The last reports an interval that cannot be assessed, because nothing representable lies between its bounds to split
-/// it at. The partition is still valid, and the rule's own result may even be accurate.
+/// The last group reports an interval that cannot be assessed. The partition is still valid, the arithmetic finite, and
+/// the rule's own result may even be accurate; neither reason claims that the exact integral is unrepresentable.
+/// no_interior_midpoint means nothing representable lies between the bounds to split at. It takes precedence.
+/// unresolved_parent_geometry means the rule's own samples of the interval coincide or touch its bounds, so its
+/// estimate cannot serve as an independent baseline for judging a refinement. See gauss_kronrod_t::resolves().
 enum class adaptive_error_reason_t : uint8_t
 {
     coarse_area_not_finite,
@@ -38,12 +41,13 @@ enum class adaptive_error_reason_t : uint8_t
     area_difference_not_finite, // between the children's summed area and the parent's coarse area
 
     no_interior_midpoint,
+    unresolved_parent_geometry,
 };
 
 /// describes a refinement step that has no valid result
 ///
-/// The bounds are those of the rejected rule result, or those of the parent when combining its children. The
-/// integrand sample responsible, if there is one, is not known.
+/// The bounds are those of the rejected rule result, those of the parent when combining its children, or those of the
+/// interval that cannot be assessed. The integrand sample responsible, if there is one, is not known.
 ///
 /// An interval that was assessed but could not reach its tolerance is not an error; it sets refinement_limited in the
 /// receipt.
@@ -75,6 +79,7 @@ constexpr auto error_name(adaptive_error_reason_t reason) -> std::string_view
         case error_sum_not_finite: return "error_sum_not_finite";
         case area_difference_not_finite: return "area_difference_not_finite";
         case no_interior_midpoint: return "no_interior_midpoint";
+        case unresolved_parent_geometry: return "unresolved_parent_geometry";
     }
     std::unreachable();
 }

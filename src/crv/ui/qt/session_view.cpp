@@ -234,6 +234,10 @@ static auto adaptive_error_message(adaptive_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("Could not refine the sensitivity curve: interval [{}, {}] is too narrow to check.", error.left,
                     error.right));
+        case unresolved_parent_geometry:
+            return QString::fromStdString(
+                CRV_TR("Could not integrate the sensitivity curve: interval [{}, {}] is too narrow to sample reliably.",
+                    error.left, error.right));
     }
     std::unreachable();
 }

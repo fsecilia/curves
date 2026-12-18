@@ -22,6 +22,7 @@ static_assert(error_name(adaptive_error_reason_t::area_sum_not_finite) == "area_
 static_assert(error_name(adaptive_error_reason_t::error_sum_not_finite) == "error_sum_not_finite");
 static_assert(error_name(adaptive_error_reason_t::area_difference_not_finite) == "area_difference_not_finite");
 static_assert(error_name(adaptive_error_reason_t::no_interior_midpoint) == "no_interior_midpoint");
+static_assert(error_name(adaptive_error_reason_t::unresolved_parent_geometry) == "unresolved_parent_geometry");
 
 struct adaptive_error_test_t : Test
 {

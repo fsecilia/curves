@@ -231,6 +231,8 @@ adaptive_message_case_t const adaptive_message_cases[] = {
         "Could not refine the sensitivity curve: the change in result over [1.5, 2.5] is not finite."},
     {quadrature::adaptive_error_reason_t::no_interior_midpoint,
         "Could not refine the sensitivity curve: interval [1.5, 2.5] is too narrow to check."},
+    {quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
+        "Could not integrate the sensitivity curve: interval [1.5, 2.5] is too narrow to sample reliably."},
 };
 
 struct session_view_adaptive_message_test_t : TestWithParam<adaptive_message_case_t>
