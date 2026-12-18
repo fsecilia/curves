@@ -204,6 +204,56 @@ TEST_F(spline_refiner_test_t, construction_failure_is_propagated_without_replaci
     EXPECT_TRUE(workspace.completed_intervals.empty());
 }
 
+// an interval factory that rejects a residual throws through the subdivider
+struct spline_refiner_exception_test_t : spline_refiner_test_t
+{
+    struct exception_t
+    {
+        int_t code;
+    };
+    exception_t const failure{107};
+
+    struct mock_throwing_subdivider_t
+    {
+        virtual ~mock_throwing_subdivider_t() = default;
+        MOCK_METHOD(subdivision_result_t, call, (sample_target_function_t const&, interval_t const&), (const));
+    };
+    StrictMock<mock_throwing_subdivider_t> mock_throwing_subdivide;
+
+    struct throwing_subdivider_t
+    {
+        using interval_t = spline_refiner_test_t::interval_t;
+        using error_t = spline_refiner_test_t::error_t;
+        mock_throwing_subdivider_t* mock = nullptr;
+
+        auto operator()(auto const& sample_target_function, interval_t const& interval) const -> subdivision_result_t
+        {
+            return mock->call(sample_target_function, interval);
+        }
+    };
+
+    using throwing_sut_t = refiner_t<typestate_t, throwing_subdivider_t, subdivision_predicate_t, max_segment_count>;
+    throwing_sut_t throwing_sut{.requires_subdivision = subdivision_predicate_t{&mock_requires_subdivision},
+        .subdivide = throwing_subdivider_t{&mock_throwing_subdivide}};
+};
+
+TEST_F(spline_refiner_exception_test_t, subdivision_exception_leaves_parent_in_pool)
+{
+    auto const parent = acceptable(10, x_t{4}, x_t{5}, x_t{6});
+    workspace.refinement_pool.push(parent);
+    {
+        InSequence sequence;
+        EXPECT_CALL(mock_requires_subdivision, call(parent)).WillOnce(Return(true));
+        EXPECT_CALL(mock_throwing_subdivide, call(Ref(sample_target_function), parent)).WillOnce(Throw(failure));
+    }
+
+    EXPECT_THAT([&] { static_cast<void>(throwing_sut(typestate_t{workspace}, sample_target_function)); },
+        Throws<exception_t>(Field(&exception_t::code, failure.code)));
+    ASSERT_EQ(workspace.refinement_pool.size(), 1u);
+    EXPECT_EQ(workspace.refinement_pool.top(), parent);
+    EXPECT_TRUE(workspace.completed_intervals.empty());
+}
+
 TEST_F(spline_refiner_test_t, optional_refinement_stops_at_combined_segment_budget)
 {
     workspace.refinement_pool.push(acceptable(10));

@@ -23,6 +23,11 @@ namespace crv::spline {
 /// Supplied knot positions are exact fixed-point geometry. They are not aligned to min_width, and one fixed quantum is
 /// a valid interval width. The whole partition is admitted before the target is sampled, so a rejected partition leaves
 /// the pool empty.
+///
+/// Each interval is inserted exactly as interval_factory_t returns it. That factory admits every residual field before
+/// returning an accepted interval, so the pool's ordering never sees an invalid weighted error and this seeder does not
+/// check the fields again. An exception from interval construction stops seeding; earlier intervals stay in the
+/// workspace, which the generator clears on entry.
 template <typename typestate_t, typename subdomain_factory_t, typename interval_factory_t, int_t max_segment_count,
     int_t log2_domain_end>
 struct refinement_pool_seeder_t

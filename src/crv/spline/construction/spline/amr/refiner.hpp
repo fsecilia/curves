@@ -23,6 +23,11 @@ enum class refinement_requirement_t
 ///
 /// Mandatory-refinement intervals remain ahead of quality-only work in the refinement pool. Optional refinement may
 /// stop at the segment budget; mandatory refinement must either split or return a construction error.
+///
+/// The pool holds only intervals published by interval_factory_t, through the seeder and the subdivider. Their residual
+/// fields are already finite and nonnegative, so the predicate and the pool's ordering use them without checks of
+/// their own. Both children are built before the parent is replaced, so a failed or throwing split leaves the pool as
+/// it was.
 template <typename typestate_t, typename subdivider_t, typename subdivision_predicate_t, int_t max_segment_count>
 struct refiner_t
 {

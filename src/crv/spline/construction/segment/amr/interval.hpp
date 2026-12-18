@@ -11,6 +11,7 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/polynomial.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment/amr/residual_estimator.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
 #include <crv/spline/construction/segment/local_coordinate.hpp>
@@ -45,8 +46,13 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct subdomain_t
 };
 
 /// holds a segment that has passed the mandatory acceptance checks and its measured approximation error
-template <typename segment_t, typename scalar_t, typename residual_t> struct interval_approximation_t
+///
+/// interval_factory_t publishes a residual only when its metric_error, weighted_error, and scale are finite and
+/// nonnegative.
+template <typename segment_t, typename scalar_t, typename t_residual_t> struct interval_approximation_t
 {
+    using residual_t = t_residual_t;
+
     segment_t segment;
     scalar_t right_gain_slope;
     residual_t residual;
@@ -56,7 +62,8 @@ template <typename segment_t, typename scalar_t, typename residual_t> struct int
 
 /// unit of work over a subdomain
 ///
-/// An absent approximation requires subdivision. Only accepted approximations may enter the completed pool.
+/// An absent approximation requires subdivision. It is the ordinary encoding-recovery state and carries no residual.
+/// Only accepted approximations may enter the completed pool.
 template <typename t_subdomain_t, typename t_segment_t> struct interval_t
 {
     using subdomain_t = t_subdomain_t;
@@ -74,6 +81,10 @@ template <typename t_subdomain_t, typename t_segment_t> struct interval_t
 };
 
 /// orders mandatory-refinement intervals first, then by residual.weighted_error and exact domain.left_x
+///
+/// This is a trusted ordering, not a numerical recovery boundary. A NaN weighted error would break strict weak
+/// ordering and corrupt the heap, so callers order only intervals published by interval_factory_t, which admits every
+/// residual field first. The assertions document that precondition; they do not rank invalid values.
 struct interval_priority_less_t
 {
     template <typename interval_t>
@@ -96,6 +107,10 @@ struct interval_priority_less_t
 /// The subdomain's samples are already finite, but the cubic computed from them may not be. Each stage's result is
 /// checked before the next stage uses it, so the segment factory only sees a finite cubic. A stage that fails throws,
 /// because subdividing is a remedy for a polynomial that has no encoding, not for one that was never computed.
+///
+/// This is the only producer of accepted intervals, so it is the publication boundary for residuals. The estimator may
+/// be any type, so all three residual fields are admitted as finite and nonnegative here, in declaration order, before
+/// the interval is returned. The seeder and refiner rely on that and do not check the fields again.
 template <typename t_interval_t, typename segment_factory_t, typename right_gain_slope_calculator_t,
     typename segment_validator_t, typename final_endpoint_acceptance_t, typename approximant_factory_t,
     typename hermite_converter_t, typename local_coordinate_converter_t, typename residual_estimator_t, auto domain_end,
@@ -128,6 +143,7 @@ struct interval_factory_t
 
     /// \throws segment_polynomial_exception_t<scalar_t, x_t> if a normalized tangent or a cubic coefficient is not
     /// finite
+    /// \throws residual_exception_t<scalar_t, x_t> if a residual field is not finite and nonnegative
     constexpr auto operator()(auto const& target, subdomain_t const& subdomain) const -> result_t
     {
         using enum segment_polynomial_error_reason_t;
@@ -176,14 +192,30 @@ struct interval_factory_t
             }
         }
 
-        auto const residual = estimate_residual(target, approximant_factory(*segment, subdomain.left_x),
+        auto const measured = estimate_residual(target, approximant_factory(*segment, subdomain.left_x),
             subdomain.left_x, subdomain.midpoint_x, subdomain.right_x);
+        auto const residual = admit_residual(measured, subdomain.left_x, subdomain.right_x);
 
         return interval_t{
             .subdomain = subdomain,
             .approximation
             = approximation_t{.segment = *segment, .right_gain_slope = right_gain_slope, .residual = residual},
         };
+    }
+
+private:
+    using residual_t = approximation_t::residual_t;
+
+    // returns a residual whose fields are all finite and nonnegative, or throws residual_exception_t
+    static constexpr auto admit_residual(residual_t residual, x_t left, x_t right) -> residual_t
+    {
+        using enum residual_error_reason_t;
+        require_nonnegative_measurement(
+            residual.metric_error, published_metric_error_invalid, left, right, std::nullopt);
+        require_nonnegative_measurement(
+            residual.weighted_error, published_weighted_error_invalid, left, right, std::nullopt);
+        require_nonnegative_measurement(residual.scale, published_scale_invalid, left, right, std::nullopt);
+        return residual;
     }
 };
 

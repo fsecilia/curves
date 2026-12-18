@@ -21,6 +21,10 @@ template <typename t_interval_t> struct subdivision_t
 };
 
 /// subdivides an interval
+///
+/// Both children come from interval_factory_t, so each published child has an admitted residual. The left child is
+/// built first; a failure or exception from either child returns nothing, so the caller replaces the parent only with a
+/// complete pair.
 template <typename t_subdivision_t, typename bisector_t, typename interval_factory_t> struct subdivider_t
 {
     using subdivision_t = t_subdivision_t;

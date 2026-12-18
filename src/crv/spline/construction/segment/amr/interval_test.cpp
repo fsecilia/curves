@@ -7,6 +7,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <cmath>
 #include <expected>
 #include <gmock/gmock.h>
 #include <limits>
@@ -238,7 +239,9 @@ struct spline_interval_factory_test_t : Test
     struct residual_t
     {
         int_t id = 0;
+        scalar_t metric_error = 0;
         scalar_t weighted_error = 0;
+        scalar_t scale = 0;
         auto operator==(residual_t const&) const noexcept -> bool = default;
     };
 
@@ -417,6 +420,118 @@ TEST_F(spline_interval_factory_test_t, residual_exception_propagates_after_accep
 
     EXPECT_THAT([&] { static_cast<void>(sut(sample_target_function, subdomain)); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+struct published_residual_case_t
+{
+    char const* name;
+    scalar_t spline_interval_factory_test_t::residual_t::* field;
+    residual_error_reason_t reason;
+    scalar_t value;
+};
+
+// The estimator is substituted, so it can break the residual contract that the production estimator keeps. Nothing
+// that holds the invalid value is returned.
+struct spline_interval_factory_residual_admission_test_t : spline_interval_factory_test_t,
+                                                           WithParamInterface<published_residual_case_t>
+{
+    using error_t = residual_error_t<scalar_t, x_t>;
+
+    auto expect_measurement(residual_t const& measured) -> void
+    {
+        auto local_left_y = left.y;
+        auto local_right_y = right.y;
+        local_left_y.df *= width;
+        local_right_y.df *= width;
+
+        InSequence sequence;
+        EXPECT_CALL(mock_hermite_converter, call(local_left_y, local_right_y)).WillOnce(Return(normalized_cubic));
+        EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, width)).WillOnce(Return(local_cubic));
+        EXPECT_CALL(mock_segment_validator, call(segment, width_fixed, left_x)).WillOnce(Return(true));
+        EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, width_fixed, left_x))
+            .WillOnce(Return(right_gain_slope));
+        EXPECT_CALL(mock_residual_estimator,
+            call(sample_target_function, approximant_t{.segment = segment, .x0 = left_x}, left_x, midpoint_x, right_x))
+            .WillOnce(Return(measured));
+    }
+
+    // NaN payloads do not compare equal, so nonfinite values are matched by classification
+    static auto matches(residual_error_reason_t reason, scalar_t value, x_t left, x_t right) -> Matcher<error_t const&>
+    {
+        auto const value_matcher = std::isnan(value)
+            ? Matcher<scalar_t>{Truly([](scalar_t v) { return std::isnan(v); })}
+            : Matcher<scalar_t>{Eq(value)};
+        return AllOf(Field(&error_t::reason, reason), Field(&error_t::left, left), Field(&error_t::right, right),
+            Field(&error_t::sample, std::nullopt), Field(&error_t::value, value_matcher));
+    }
+};
+
+TEST_P(spline_interval_factory_residual_admission_test_t, rejects_before_publication)
+{
+    auto const& param = GetParam();
+    auto measured = residual_t{.id = 14, .metric_error = 1.0, .weighted_error = 2.0, .scale = 3.0};
+    measured.*param.field = param.value;
+    expect_measurement(measured);
+
+    EXPECT_THAT([&] { static_cast<void>(sut(sample_target_function, subdomain)); },
+        throws_diagnostic<error_t>(matches(param.reason, param.value, left_x, right_x)));
+}
+
+constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
+constexpr auto infinity = std::numeric_limits<scalar_t>::infinity();
+using fixture_residual_t = spline_interval_factory_test_t::residual_t;
+using enum residual_error_reason_t;
+
+published_residual_case_t const published_residual_cases[] = {
+    {"metric_error_nan", &fixture_residual_t::metric_error, published_metric_error_invalid, nan},
+    {"metric_error_negative_infinity", &fixture_residual_t::metric_error, published_metric_error_invalid, -infinity},
+    {"metric_error_negative", &fixture_residual_t::metric_error, published_metric_error_invalid, -0.5},
+    {"metric_error_positive_infinity", &fixture_residual_t::metric_error, published_metric_error_invalid, infinity},
+    {"weighted_error_nan", &fixture_residual_t::weighted_error, published_weighted_error_invalid, nan},
+    {"weighted_error_negative_infinity", &fixture_residual_t::weighted_error, published_weighted_error_invalid,
+        -infinity},
+    {"weighted_error_negative", &fixture_residual_t::weighted_error, published_weighted_error_invalid, -0.5},
+    {"weighted_error_positive_infinity", &fixture_residual_t::weighted_error, published_weighted_error_invalid,
+        infinity},
+    {"scale_nan", &fixture_residual_t::scale, published_scale_invalid, nan},
+    {"scale_negative_infinity", &fixture_residual_t::scale, published_scale_invalid, -infinity},
+    {"scale_negative", &fixture_residual_t::scale, published_scale_invalid, -0.5},
+    {"scale_positive_infinity", &fixture_residual_t::scale, published_scale_invalid, infinity},
+};
+INSTANTIATE_TEST_SUITE_P(fields, spline_interval_factory_residual_admission_test_t, ValuesIn(published_residual_cases),
+    test_name_generator_t<published_residual_case_t>{});
+
+TEST_F(spline_interval_factory_residual_admission_test_t, metric_error_takes_precedence)
+{
+    expect_measurement(residual_t{.id = 14, .metric_error = -1.0, .weighted_error = -2.0, .scale = -3.0});
+    EXPECT_THAT([&] { static_cast<void>(sut(sample_target_function, subdomain)); },
+        throws_diagnostic<error_t>(matches(published_metric_error_invalid, -1.0, left_x, right_x)));
+}
+
+TEST_F(spline_interval_factory_residual_admission_test_t, weighted_error_takes_precedence_over_scale)
+{
+    expect_measurement(residual_t{.id = 14, .metric_error = 1.0, .weighted_error = -2.0, .scale = -3.0});
+    EXPECT_THAT([&] { static_cast<void>(sut(sample_target_function, subdomain)); },
+        throws_diagnostic<error_t>(matches(published_weighted_error_invalid, -2.0, left_x, right_x)));
+}
+
+TEST_F(spline_interval_factory_residual_admission_test_t, publishes_zero_fields)
+{
+    auto const measured = residual_t{.id = 14};
+    expect_measurement(measured);
+    auto const actual = sut(sample_target_function, subdomain);
+    ASSERT_TRUE(actual && actual->approximation);
+    EXPECT_EQ(actual->approximation->residual, measured);
+}
+
+TEST_F(spline_interval_factory_residual_admission_test_t, publishes_largest_finite_fields)
+{
+    auto const max = std::numeric_limits<scalar_t>::max();
+    auto const measured = residual_t{.id = 14, .metric_error = max, .weighted_error = max, .scale = max};
+    expect_measurement(measured);
+    auto const actual = sut(sample_target_function, subdomain);
+    ASSERT_TRUE(actual && actual->approximation);
+    EXPECT_EQ(actual->approximation->residual, measured);
 }
 
 TEST_F(spline_interval_factory_test_t, runtime_unsafe_final_segment_skips_endpoint_acceptance_and_residual)

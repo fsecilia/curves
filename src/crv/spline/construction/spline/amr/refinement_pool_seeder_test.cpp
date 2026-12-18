@@ -52,14 +52,21 @@ struct spline_refinement_pool_seeder_test_t : Test
 
     using subdomain_factory_t = seed::subdomain_factory_t<x_t, subdomain_t>;
 
+    struct exception_t
+    {
+        x_t left_x;
+    };
+
     struct interval_factory_t
     {
         using error_t = spline_construction_error_t<x_t>;
 
         std::optional<x_t> fail_left_x;
+        std::optional<x_t> throw_left_x;
 
-        auto operator()(auto const&, subdomain_t const& subdomain) const noexcept -> std::expected<subdomain_t, error_t>
+        auto operator()(auto const&, subdomain_t const& subdomain) const -> std::expected<subdomain_t, error_t>
         {
+            if (throw_left_x == subdomain.left_x) throw exception_t{subdomain.left_x};
             if (fail_left_x == subdomain.left_x)
             {
                 return std::unexpected{error_t{
@@ -120,6 +127,17 @@ TEST_F(spline_refinement_pool_seeder_test_t, interval_construction_failure_is_pr
         }));
     ASSERT_EQ(workspace.refinement_pool.size(), 1u);
     EXPECT_EQ(workspace.refinement_pool.front().left_x, x_t{0});
+    EXPECT_EQ(workspace.refinement_pool.front().right_x, critical_points[0]);
+}
+
+TEST_F(spline_refinement_pool_seeder_test_t, interval_exception_is_propagated_without_continuing)
+{
+    auto const critical_points = critical_points_t{x_t::literal(101), x_t::literal(102)};
+    sut.create_interval.throw_left_x = critical_points[0];
+
+    EXPECT_THAT([&] { static_cast<void>(sut(typestate_t{workspace}, target, critical_points)); },
+        Throws<exception_t>(Field(&exception_t::left_x, critical_points[0])));
+    ASSERT_EQ(workspace.refinement_pool.size(), 1u);
     EXPECT_EQ(workspace.refinement_pool.front().right_x, critical_points[0]);
 }
 
