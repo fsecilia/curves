@@ -6,6 +6,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
+#include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
@@ -491,6 +492,53 @@ TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_po
     expect_published(retry_target, retry_points);
 }
 
+struct invalid_spline_tolerance_case_t
+{
+    char const* name;
+    scalar_t tolerance;
+};
+
+// the real factory admits the tolerance before a generator exists, so the target is never sampled
+struct spline_factory_tolerance_integration_test_t : spline_generator_reuse_integration_test_t,
+                                                     WithParamInterface<invalid_spline_tolerance_case_t>
+{
+    using tolerance_error_t = spline_tolerance_error_t<scalar_t>;
+
+    struct mock_target_t
+    {
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(scalar_t, gain, (scalar_t), (const));
+        MOCK_METHOD(jet_t<scalar_t>, transfer, (jet_t<scalar_t>), (const));
+    };
+    StrictMock<mock_target_t> mock_target;
+};
+
+TEST_P(spline_factory_tolerance_integration_test_t, rejects_before_sampling_and_preserves_destination)
+{
+    ASSERT_TRUE(spline_factory_t{}(spline, initial_target, policy_t::spline_gain_tolerance, initial_points));
+    auto const original = spline;
+
+    EXPECT_THAT(
+        [&] { static_cast<void>(spline_factory_t{}(spline, mock_target, GetParam().tolerance, initial_points)); },
+        throws_diagnostic<tolerance_error_t>(_));
+    expect_preserved(original);
+}
+
+invalid_spline_tolerance_case_t const invalid_spline_tolerance_cases[] = {
+    {"nan", std::numeric_limits<scalar_t>::quiet_NaN()},
+    {"negative_infinity", -std::numeric_limits<scalar_t>::infinity()},
+    {"negative", -policy_t::spline_gain_tolerance},
+    {"positive_infinity", std::numeric_limits<scalar_t>::infinity()},
+};
+INSTANTIATE_TEST_SUITE_P(values, spline_factory_tolerance_integration_test_t, ValuesIn(invalid_spline_tolerance_cases),
+    test_name_generator_t<invalid_spline_tolerance_case_t>{});
+
+TEST_F(spline_generator_reuse_integration_test_t, zero_tolerance_builds_valid_spline)
+{
+    ASSERT_TRUE(spline_factory_t{}(spline, initial_target, scalar_t{0}, initial_points));
+    expect_published(initial_target, initial_points);
+}
+
 struct spline_generator_seed_admission_integration_test_t : spline_generator_reuse_integration_test_t
 {
     static constexpr auto max_segment_count = int_t{policy_t::max_segment_count};
@@ -663,7 +711,7 @@ struct spline_generator_seeding_exception_integration_test_t : spline_generator_
         seeder_t, policy_t::refiner_t, policy_t::assembler_t>;
     generator_t generator{
         seeder_t{.create_subdomain = {}, .create_interval = {&mock_interval_factory}},
-        policy_t::refiner_t{.requires_subdivision = {.global_tolerance = policy_t::spline_gain_tolerance},
+        policy_t::refiner_t{.requires_subdivision = policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
             .subdivide = {.bisect = {}, .create_interval = create_interval}},
         policy_t::assembler_t{.sort_intervals = {},
             .project_segments = {},
@@ -999,7 +1047,7 @@ struct required_quantization_refinement_test_t : Test
     };
     static constexpr auto create_subdomain = policy_t::subdomain_factory_t{};
     static constexpr auto refine = policy_t::refiner_t{
-        .requires_subdivision = {.global_tolerance = policy_t::spline_gain_tolerance},
+        .requires_subdivision = policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
         .subdivide = {.bisect = {}, .create_interval = create_interval},
     };
 

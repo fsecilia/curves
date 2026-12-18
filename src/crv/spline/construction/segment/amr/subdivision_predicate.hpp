@@ -8,6 +8,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/fixed/fixed.hpp>
+#include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <algorithm>
 #include <cassert>
 #include <concepts>
@@ -18,8 +19,15 @@ namespace crv::spline {
 /// decides if an interval should subdivide
 ///
 /// min_width applies only to new AMR children. Existing knots may already define a narrower interval.
-template <std::floating_point scalar_t, is_fixed t_x_t, int_t log2_min_width> struct subdivision_predicate_t
+///
+/// The global tolerance is admitted once, at construction, so an invalid tolerance fails before any target is sampled.
+/// Each call then compares an admitted residual against an effective tolerance that is valid by construction: the
+/// residual's scale is finite and nonnegative at publication, relative_noise_margin is a positive fraction below one,
+/// so their product is finite and nonnegative, and the larger of that and an admitted tolerance is too. The call needs
+/// no checks of its own.
+template <std::floating_point scalar_t, is_fixed t_x_t, int_t log2_min_width> class subdivision_predicate_t
 {
+public:
     using x_t = t_x_t;
 
     static_assert(x_t::frac_bits + log2_min_width >= 0, "x_t precision cannot represent min_width");
@@ -34,18 +42,33 @@ template <std::floating_point scalar_t, is_fixed t_x_t, int_t log2_min_width> st
     static constexpr auto relative_noise_margin
         = std::numeric_limits<scalar_t>::epsilon() * scalar_t{ops_per_sample * ulps_per_op};
 
-    scalar_t global_tolerance;
+    // a finite nonnegative scale times this margin cannot overflow or change sign
+    static_assert(scalar_t{0} < relative_noise_margin && relative_noise_margin < scalar_t{1});
 
+    /// compares against global_tolerance, or the rounding-noise allowance where that is larger
+    ///
+    /// Zero is valid and leaves only the rounding-noise allowance.
+    ///
+    /// \throws spline_tolerance_exception_t<scalar_t> unless global_tolerance is finite and nonnegative
+    constexpr explicit subdivision_predicate_t(scalar_t global_tolerance)
+        : global_tolerance_{admit_spline_tolerance(global_tolerance)}
+    {}
+
+    constexpr auto global_tolerance() const noexcept -> scalar_t { return global_tolerance_; }
+
+    /// \pre interval has an approximation, published by interval_factory_t
     constexpr auto operator()(auto const& interval) const noexcept -> bool
     {
         assert(interval.approximation.has_value());
         auto const noise_floor = interval.approximation->residual.scale * relative_noise_margin;
-        auto const local_tolerance = std::max(global_tolerance, noise_floor);
+        auto const local_tolerance = std::max(global_tolerance_, noise_floor);
 
         return can_subdivide(interval.subdomain) && interval.approximation->residual.metric_error > local_tolerance;
     }
 
 private:
+    scalar_t global_tolerance_;
+
     static constexpr auto can_subdivide(auto const& subdomain) noexcept -> bool
     {
         auto const midpoint = subdomain.midpoint_x;

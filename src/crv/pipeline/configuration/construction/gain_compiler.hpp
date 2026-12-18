@@ -22,6 +22,7 @@
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <crv/tuple.hpp>
 #include <algorithm>
 #include <cmath>
@@ -186,6 +187,10 @@ struct gain_compiler_t
     // The critical point builder cannot reject this domain end, so domain_end_error_t is not a compilation error.
     static_assert(0 < spline_policy_t::domain_end
         && spline_policy_t::domain_end <= (std::numeric_limits<typename x_t::value_t>::max() >> x_t::frac_bits));
+
+    // The spline tolerance is a policy constant, so spline_tolerance_error_t is not a compilation error. Admission
+    // throws for an invalid constant, which fails constant evaluation here.
+    static_assert(spline::admit_spline_tolerance(scalar_t{spline_policy_t::spline_gain_tolerance}) >= scalar_t{0});
 
     [[no_unique_address]] shaped_curve_builder_t shape_curve;
     [[no_unique_address]] critical_point_builder_t build_critical_points;
