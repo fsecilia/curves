@@ -946,7 +946,8 @@ struct quadrature_cache_compensation_integration_test_t : Test
     // Constant alone, [256, 512] would fall a unit short of the largest scalar. The spike raises the estimate of the
     // right child, [384, 512], until the children sum to exactly the largest scalar. The spike is at that child's
     // center, which the parent rule does not sample, so the parent stays finite. Its error is far below the rounding
-    // noise of the area, so refinement accepts the segment.
+    // noise of the area, so refinement accepts the segment. tools/compensation_overflow_spike.cpp derives these values;
+    // rerun it if the production rule's arithmetic changes.
     static constexpr auto right_base = max_value / 256;
     static constexpr auto spike_coordinate = scalar_t{448};
     static constexpr auto spike_value = scalar_t{0x1.0000000000006p+1016};

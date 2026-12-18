@@ -47,3 +47,4 @@ endif()
 
 add_subdirectory(dist)
 add_subdirectory(src/crv)
+add_subdirectory(tools)
