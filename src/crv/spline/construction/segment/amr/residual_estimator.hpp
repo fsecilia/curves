@@ -37,8 +37,9 @@ template <std::floating_point scalar_t> struct residual_t
 /// every comparison against the tolerance meaningless. Admission stops measurement, so nothing is evaluated after a
 /// rejected value. In order:
 ///
-/// - every standard node is admitted before anything is evaluated, because no sample coordinate exists for an invalid
-///   node and the generator's output does not depend on the interval
+/// - each standard node is admitted just before it is placed in the interval, because no sample coordinate exists for
+/// an
+///   invalid node; the nodes are traversed once, so any input range will do
 /// - at each sample, the approximation is admitted before the target is evaluated, then the target gain, then the
 ///   metric
 /// - the weight is admitted after every sample, then the weighted error
@@ -68,9 +69,6 @@ struct residual_estimator_t
         auto const width_fixed = right - left;
         auto const interval_width = from_fixed<scalar_t>(width_fixed);
 
-        auto const& standard_nodes = generate_nodes();
-        for (auto const standard_node : standard_nodes) require_standard_node(standard_node, left, right);
-
         // sample nodes and track largest scale/error
         auto max_residual = residual_t{};
         auto const sample = [&](x_t domain_node) {
@@ -90,8 +88,10 @@ struct residual_estimator_t
 
         // quantization can change endpoint values even when the floating interpolant matches them exactly
         sample(left);
-        for (auto const standard_node : standard_nodes)
+        for (auto const standard_node : generate_nodes())
         {
+            require_standard_node(standard_node, left, right);
+
             // round the local offset, keeping the node inside the closed fixed interval even if width rounded up
             //
             // The conversion is in range for every fixed format, so it needs no admission. In raw fixed units, let W be

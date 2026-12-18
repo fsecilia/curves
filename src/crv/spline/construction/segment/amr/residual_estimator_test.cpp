@@ -9,9 +9,11 @@
 #include <crv/test/test.hpp>
 #include <array>
 #include <cmath>
+#include <generator>
 #include <gmock/gmock.h>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <vector>
 
 namespace crv::spline {
@@ -418,13 +420,14 @@ struct spline_residual_estimator_node_admission_test_t : spline_residual_estimat
                                                          WithParamInterface<nonfinite_case_t>
 {};
 
-// no expectations are set, so the strict mocks prove nothing is evaluated
-TEST_P(spline_residual_estimator_node_admission_test_t, rejects_before_any_evaluation)
+// the strict mocks prove the node is neither converted nor evaluated, and nothing later runs
+TEST_P(spline_residual_estimator_node_admission_test_t, rejects_before_conversion)
 {
     auto const node = GetParam().value;
     auto const sut = admission_sut_t{.generate_nodes = {.node = node},
         .measure_error = {.mock = &mock_metric},
         .apply_weight = {.mock = &mock_weight_function}};
+    expect_measured_sample(left);
     EXPECT_THAT([&] { sut(mock_target, approximant(), left, midpoint, right); },
         throws_diagnostic<error_t>(matches(reason_t::standard_node_invalid, std::nullopt, node)));
 }
@@ -449,13 +452,42 @@ struct spline_residual_estimator_later_node_test_t : spline_residual_estimator_a
     };
 };
 
-// every node is admitted before the endpoint and the valid first node are sampled
-TEST_F(spline_residual_estimator_later_node_test_t, rejects_before_sampling_earlier_nodes)
+// earlier valid nodes are sampled; the invalid node stops measurement before the right endpoint and the weight
+TEST_F(spline_residual_estimator_later_node_test_t, rejects_after_earlier_samples)
 {
     auto const sut = residual_estimator_t<scalar_t, two_node_generator_t, metric_t, weight_function_t>{
         .generate_nodes = {}, .measure_error = {.mock = &mock_metric}, .apply_weight = {.mock = &mock_weight_function}};
+    {
+        InSequence sequence;
+        expect_measured_sample(left);
+        expect_measured_sample(midpoint);
+    }
     EXPECT_THAT([&] { sut(mock_target, approximant(), left, midpoint, right); },
         throws_diagnostic<error_t>(matches(reason_t::standard_node_invalid, std::nullopt, 1.0)));
+}
+
+// nodes are traversed once, so a single-pass range samples the same nodes as a container
+struct spline_residual_estimator_single_pass_test_t : spline_residual_estimator_admission_test_t
+{
+    struct single_pass_node_generator_t
+    {
+        auto operator()() const -> std::generator<scalar_t> { co_yield 0.5; }
+    };
+    static_assert(!std::ranges::forward_range<std::generator<scalar_t>>);
+};
+
+TEST_F(spline_residual_estimator_single_pass_test_t, samples_every_node)
+{
+    auto const sut = residual_estimator_t<scalar_t, single_pass_node_generator_t, metric_t, weight_function_t>{
+        .generate_nodes = {}, .measure_error = {.mock = &mock_metric}, .apply_weight = {.mock = &mock_weight_function}};
+    {
+        InSequence sequence;
+        expect_measured_samples(0.5);
+        expect_weight(2.0);
+    }
+
+    EXPECT_EQ(sut(mock_target, approximant(), left, midpoint, right),
+        (residual_t<scalar_t>{.metric_error = 0.5, .weighted_error = 1.0, .scale = 1.0}));
 }
 
 struct boundary_node_case_t
