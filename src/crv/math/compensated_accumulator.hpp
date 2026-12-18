@@ -13,10 +13,22 @@ namespace crv {
 
 /// accumulates using Kahan summation
 ///
-/// Kahan summation tracks the error from each addition, then reintroduces it in the next, increasing the accuracy of
-/// the sum overall.
+/// Kahan summation carries the rounding error of each addition into the next one. This keeps the error from growing
+/// with the number of additions the way it does in a plain running sum. This is the conventional form of the
+/// algorithm. After each addition, compensation holds the negated low-order part that was lost when the sum was
+/// rounded, and the next addition subtracts it from the incoming value. The accumulated result is sum alone. Adding
+/// compensation to it would apply the correction with the wrong sign and double the error of the last rounding. The
+/// Neumaier variant does add its correction at the end, but it accumulates that term with the opposite sign.
 ///
-/// This is a minimal implementation meant to be a drop-in replacement for simple sums consisting soley as a series of
+/// The result is not always correctly rounded. Its error is bounded relative to the sum of the magnitudes of the terms,
+/// not relative to the total, so cancellation between large terms can lose small ones entirely: adding 1, 2^100, 1,
+/// and -2^100 gives 0.
+///
+/// The conversion reports the sum even when the state is no longer usable. The compensation can overflow while the sum
+/// is still finite, and the next addition would then be lost. Check isfinite() when the validity of the state matters,
+/// not just the converted value.
+///
+/// This is a minimal implementation meant to be a drop-in replacement for simple sums consisting solely of a series of
 /// operator +=, then reading the final value.
 template <typename scalar_t> struct compensated_accumulator_t
 {
@@ -31,7 +43,8 @@ template <typename scalar_t> struct compensated_accumulator_t
         sum = t;
     }
 
-    constexpr operator scalar_t() const { return sum + compensation; }
+    /// returns the accumulated sum; the compensation only corrects later additions
+    constexpr operator scalar_t() const { return sum; }
 
     /// tests whether both the sum and the compensation are finite
     ///
