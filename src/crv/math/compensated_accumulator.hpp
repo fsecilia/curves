@@ -7,6 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <cmath>
 
 namespace crv {
 
@@ -31,6 +32,17 @@ template <typename scalar_t> struct compensated_accumulator_t
     }
 
     constexpr operator scalar_t() const { return sum + compensation; }
+
+    /// tests whether both the sum and the compensation are finite
+    ///
+    /// A finite sum does not imply a finite compensation. Adding a value near the largest finite scalar to a total of
+    /// the opposite sign can round the sum to a finite value while the compensation overflows. The next addition would
+    /// then be lost, so that state is not usable even though the sum looks fine.
+    friend constexpr auto isfinite(compensated_accumulator_t const& accumulator) noexcept -> bool
+    {
+        using std::isfinite;
+        return isfinite(accumulator.sum) && isfinite(accumulator.compensation);
+    }
 
     constexpr auto operator<=>(compensated_accumulator_t const&) const noexcept -> auto = default;
     constexpr auto operator==(compensated_accumulator_t const&) const noexcept -> bool = default;
