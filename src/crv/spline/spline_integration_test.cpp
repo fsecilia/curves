@@ -6,6 +6,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
+#include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
@@ -485,6 +486,92 @@ TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_po
             .degree = 2,
             .left = x_t{8},
             .right = policy_t::domain_end_fixed,
+        }));
+    expect_preserved(original);
+
+    ASSERT_TRUE(generator(spline, retry_target, retry_points));
+    expect_published(retry_target, retry_points);
+}
+
+// The gain is finite everywhere but spikes near the scalar limit at one residual node of the second seed interval. The
+// transfer is never sampled there, so the segment is ordinary, and the interval's midpoint weight exceeds one. The
+// first interval has already been seeded when the weighted error overflows.
+TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_weighted_overflow)
+{
+    struct spiked_target_t
+    {
+        scalar_t spike_coordinate;
+
+        constexpr auto gain(scalar_t x) const noexcept -> scalar_t
+        {
+            return x == spike_coordinate ? scalar_t{0.9} * std::numeric_limits<scalar_t>::max() : scalar_t{2};
+        }
+        constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t> { return scalar_t{2} * x; }
+    };
+
+    using residual_error_t = residual_error_t<scalar_t, x_t>;
+    auto const left = x_t{1} >> 3;
+    auto const right = x_t{3} >> 3;
+    auto const node = left + to_fixed<x_t>(policy_t::node_generator_t{}()[0] * from_fixed<scalar_t>(right - left));
+
+    auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    auto const original = spline;
+
+    EXPECT_THAT(
+        [&] { static_cast<void>(generator(spline, spiked_target_t{from_fixed<scalar_t>(node)}, {left, right})); },
+        throws_diagnostic<residual_error_t>(residual_error_t{
+            .reason = residual_error_reason_t::weighted_error_not_finite,
+            .left = left,
+            .right = right,
+            .sample = left + ((right - left) >> 1),
+            .value = std::numeric_limits<scalar_t>::infinity(),
+        }));
+    expect_preserved(original);
+
+    ASSERT_TRUE(generator(spline, retry_target, retry_points));
+    expect_published(retry_target, retry_points);
+}
+
+// The parent [0, 1/4] is measured normally, but a small finite mismatch at one of its residual nodes asks for optional
+// subdivision. The left child then samples a spike that the parent never saw, so the overflow happens while a refined
+// child is being built, before the parent is replaced.
+TEST_F(spline_generator_reuse_integration_test_t, reuses_real_generator_after_weighted_overflow_in_refined_child)
+{
+    struct refined_spike_target_t
+    {
+        scalar_t mismatch_coordinate;
+        scalar_t spike_coordinate;
+
+        constexpr auto gain(scalar_t x) const noexcept -> scalar_t
+        {
+            if (x == spike_coordinate) return scalar_t{0.9} * std::numeric_limits<scalar_t>::max();
+            if (x == mismatch_coordinate) return scalar_t{2.001};
+            return scalar_t{2};
+        }
+        constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t> { return scalar_t{2} * x; }
+    };
+
+    using residual_error_t = residual_error_t<scalar_t, x_t>;
+    auto const first_node = [](x_t left, x_t right) {
+        return left + to_fixed<x_t>(policy_t::node_generator_t{}()[0] * from_fixed<scalar_t>(right - left));
+    };
+    auto const parent_right = x_t{1} >> 2;
+    auto const child_right = x_t{1} >> 3;
+    auto const target = refined_spike_target_t{
+        from_fixed<scalar_t>(first_node(x_t{0}, parent_right)), from_fixed<scalar_t>(first_node(x_t{0}, child_right))};
+
+    auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    auto const original = spline;
+
+    EXPECT_THAT([&] { static_cast<void>(generator(spline, target, {parent_right})); },
+        throws_diagnostic<residual_error_t>(residual_error_t{
+            .reason = residual_error_reason_t::weighted_error_not_finite,
+            .left = x_t{0},
+            .right = child_right,
+            .sample = child_right >> 1,
+            .value = std::numeric_limits<scalar_t>::infinity(),
         }));
     expect_preserved(original);
 

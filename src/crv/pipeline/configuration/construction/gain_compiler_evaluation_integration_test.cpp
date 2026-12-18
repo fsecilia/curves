@@ -719,6 +719,82 @@ TEST_F(gain_compiler_synthetic_curve_test_t, wrong_gain_at_residual_node_is_refi
     EXPECT_TRUE(compile(interpretation_t::gain));
 }
 
+// Reaches weighted-error overflow through the production compiler with a synthetic curve.
+//
+// The curve is a gentle line except at one residual node, where its gain is finite but close to the scalar limit. The
+// seed intervals' endpoints and midpoints miss that node, so the transfer samples, the Hermite cubic, and the packed
+// segment stay ordinary, and shaped-output validation accepts the finite positive spike. The metric error at the node
+// is finite, but the knots keep the interval near the origin, where the production weight 1/(x + 1/2) exceeds one, so
+// the weighted error overflows. A real curve with an isolated spike like this violates its own continuity contract; no
+// registered curve is claimed to do this.
+struct gain_compiler_weighted_overflow_test_t : gain_compiler_synthetic_curve_test_t
+{
+    using residual_error_t = spline::residual_error_t<scalar_t, x_t>;
+
+    static constexpr auto spike = scalar_t{0.9} * max_value;
+
+    // places the defect at the first residual node of [left, right], as the estimator rounds it
+    static auto spiked_evaluator(std::vector<scalar_t> knots, x_t left, x_t right) -> synthetic_evaluator_t
+    {
+        auto const width = from_fixed<scalar_t>(right - left);
+        auto result = synthetic_evaluator_t{};
+        result.knots = std::move(knots);
+        result.scalar_defect_input
+            = from_fixed<scalar_t>(left + to_fixed<x_t>(spline_policy_t::node_generator_t{}()[0] * width));
+        result.scalar_defect = spike;
+        return result;
+    }
+
+    static auto overflow(x_t left, x_t right) -> residual_error_t
+    {
+        return {
+            .reason = spline::residual_error_reason_t::weighted_error_not_finite,
+            .left = left,
+            .right = right,
+            .sample = left + ((right - left) >> 1),
+            .value = inf_value,
+        };
+    }
+
+    auto expect_overflow_preserves_published_gain_and_recovers(synthetic_evaluator_t const& spiked, x_t left, x_t right)
+        -> void
+    {
+        ASSERT_TRUE(compile(interpretation_t::gain));
+        auto const published = gain;
+
+        evaluator = spiked;
+        EXPECT_EQ(compile(interpretation_t::gain),
+            (sut_t::result_t{std::unexpected{error_t{.detail = overflow(left, right)}}}));
+        EXPECT_EQ(gain, published);
+
+        evaluator = {};
+        EXPECT_TRUE(compile(interpretation_t::gain));
+        EXPECT_EQ(gain, published);
+    }
+};
+
+TEST_F(gain_compiler_weighted_overflow_test_t, first_seed_interval)
+{
+    auto const right = to_fixed<x_t>(scalar_t{0.25});
+    expect_overflow_preserves_published_gain_and_recovers(spiked_evaluator({0.25}, x_t{0}, right), x_t{0}, right);
+}
+
+// the interval [0, 1/8] has already been seeded
+TEST_F(gain_compiler_weighted_overflow_test_t, second_seed_interval)
+{
+    auto const left = to_fixed<x_t>(scalar_t{0.125});
+    auto const right = to_fixed<x_t>(scalar_t{0.375});
+    expect_overflow_preserves_published_gain_and_recovers(spiked_evaluator({0.125, 0.375}, left, right), left, right);
+}
+
+// The sensitivity target's residual gain is the antiderivative's mean, which integrates the one-point spike away, so
+// the same curve compiles.
+TEST_F(gain_compiler_weighted_overflow_test_t, sensitivity_integrates_spike_away)
+{
+    evaluator = spiked_evaluator({0.25}, x_t{0}, to_fixed<x_t>(scalar_t{0.25}));
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+}
+
 // Shaped-output validation rejects a nonfinite gain before the target can. Omitting it leaves the target as the first
 // to notice.
 struct gain_compiler_target_gain_failure_test_t : gain_compiler_unvalidated_curve_test_t, WithParamInterface<scalar_t>
@@ -759,6 +835,16 @@ TEST_F(gain_compiler_session_test_t, transfer_overflow_sends_nothing_and_correct
             .operation = spline::curve_target_operation_t::transfer_jet,
             .coordinate = domain_end,
         });
+}
+
+TEST_F(gain_compiler_session_test_t, weighted_overflow_sends_nothing_and_corrected_curve_applies)
+{
+    using fixture_t = gain_compiler_weighted_overflow_test_t;
+    std::get<0>(profile.curves.configs).interpretation.value(interpretation_t::gain);
+    auto const right = to_fixed<x_t>(scalar_t{0.25});
+    evaluator = fixture_t::spiked_evaluator({0.25}, x_t{0}, right);
+
+    expect_failure_then_recovery(make_session(sut), fixture_t::overflow(x_t{0}, right));
 }
 
 // Compiles a sensitivity target whose mean is finite but overflows when multiplied by x. The antiderivative and its

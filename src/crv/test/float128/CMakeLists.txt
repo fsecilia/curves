@@ -153,6 +153,7 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
                 float128_test.cpp
                 quadrature_adaptive_test.cpp
                 quadrature_rules_test.cpp
+                residual_test.cpp
                 reversed_hyperbola_test.cpp
                 segment_polynomial_test.cpp
             )
