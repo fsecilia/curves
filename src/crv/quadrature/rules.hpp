@@ -33,7 +33,13 @@ namespace crv::quadrature::rules {
 /// Paired nodes are placed by their distance from the nearer bound, so rounding never moves a sample outside the
 /// interval. It can still move one onto a bound, and several nodes of a narrow interval can share one coordinate. Once
 /// that happens, the two rules no longer sample independently and their difference is not evidence of accuracy. A step
-/// at a bound can then be sampled on its wrong side. Nothing here detects either condition.
+/// at a bound can then be sampled on its wrong side.
+///
+/// resolves() reports whether that happens for a given interval. It classifies the coordinates these operations
+/// actually pass to the integrand. estimate(), integrate(), and average() keep their contracts on unresolved intervals:
+/// they still sample, return, and throw exactly as they would otherwise. An embedded error estimate from an unresolved
+/// interval is not standalone evidence of accuracy. One from a resolved interval is the usual uncertified Gauss-Kronrod
+/// heuristic; resolved geometry is not a numerical accuracy guarantee.
 template <typename t_scalar_t> struct gauss_kronrod_t
 {
     using scalar_t = t_scalar_t;
@@ -126,14 +132,14 @@ template <typename t_scalar_t> struct gauss_kronrod_t
             auto const odd_idx = even_idx + 1;
 
             // even index (K15 only)
-            auto const offset_even = endpoint_distances[even_idx] * half_width;
-            auto const symmetric_sum_even = integrand(right - offset_even) + integrand(left + offset_even);
+            auto const samples_even = symmetric_samples(left, right, half_width, even_idx);
+            auto const symmetric_sum_even = integrand(samples_even.upper) + integrand(samples_even.lower);
 
             k15_sum += k15_weights[even_idx] * symmetric_sum_even;
 
             // odd index (K15 and G7)
-            auto const offset_odd = endpoint_distances[odd_idx] * half_width;
-            auto const symmetric_sum_odd = integrand(right - offset_odd) + integrand(left + offset_odd);
+            auto const samples_odd = symmetric_samples(left, right, half_width, odd_idx);
+            auto const symmetric_sum_odd = integrand(samples_odd.upper) + integrand(samples_odd.lower);
 
             k15_sum += k15_weights[odd_idx] * symmetric_sum_odd;
             g7_sum += g7_weights[i] * symmetric_sum_odd;
@@ -142,8 +148,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         // Handle the final even K15 pair
         static constexpr auto last_idx = k15_symmetric_sample_count - 1;
 
-        auto const offset_last = endpoint_distances[last_idx] * half_width;
-        auto const sum_last = integrand(right - offset_last) + integrand(left + offset_last);
+        auto const samples_last = symmetric_samples(left, right, half_width, last_idx);
+        auto const sum_last = integrand(samples_last.upper) + integrand(samples_last.lower);
 
         k15_sum += k15_weights[last_idx] * sum_last;
 
@@ -184,8 +190,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
 
         for (auto i = 0; i < k15_symmetric_sample_count; ++i)
         {
-            auto const offset = endpoint_distances[i] * half_width;
-            auto const symmetric_sum = integrand(right - offset) + integrand(left + offset);
+            auto const samples = symmetric_samples(left, right, half_width, i);
+            auto const symmetric_sum = integrand(samples.upper) + integrand(samples.lower);
 
             k15_sum += k15_weights[i] * symmetric_sum;
         }
@@ -212,8 +218,8 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         // evaluate symmetric pairs
         for (auto i = 0; i < k15_symmetric_sample_count; ++i)
         {
-            auto const offset = endpoint_distances[i] * half_width;
-            auto const symmetric_sum = integrand(right - offset) + integrand(left + offset);
+            auto const samples = symmetric_samples(left, right, half_width, i);
+            auto const symmetric_sum = integrand(samples.upper) + integrand(samples.lower);
 
             k15_sum += k15_weights[i] * symmetric_sum;
         }
@@ -224,10 +230,80 @@ template <typename t_scalar_t> struct gauss_kronrod_t
         return sum;
     }
 
+    /// classifies whether the rule's sample coordinates resolve [left, right]
+    ///
+    /// The interval is resolved when every K15 coordinate that estimate(), integrate(), and average() pass to the
+    /// integrand lies strictly inside it, and the coordinates are distinct and in design order. Design order runs from
+    /// the outermost node beside left, through the midpoint, to the outermost node beside right. Reversed bounds walk
+    /// from left down to right.
+    ///
+    /// The classification is computed from those coordinates, using the same arithmetic, rather than from a width
+    /// threshold. The smallest resolved width therefore depends on where the interval lies, such as whether it
+    /// straddles a power of two.
+    ///
+    /// The interval is unresolved when it has zero width, a nonfinite bound or width, or a half width that rounds to
+    /// zero. This never samples the integrand or throws. It describes sampling geometry only, not numerical accuracy.
+    constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool
+    {
+        if (!std::isfinite(left) || !std::isfinite(right) || left == right) return false;
+
+        auto const width = right - left;
+        if (!std::isfinite(width)) return false;
+
+        auto const half_width = width / scalar_t{2};
+        if (half_width == scalar_t{0}) return false;
+
+        auto const precedes
+            = [ascending = left < right](scalar_t a, scalar_t b) noexcept { return ascending ? a < b : b < a; };
+
+        auto previous = left;
+        for (auto index = int_t{k15_symmetric_sample_count - 1}; index >= 0; --index)
+        {
+            auto const lower = symmetric_samples(left, right, half_width, index).lower;
+            if (!precedes(previous, lower)) return false;
+            previous = lower;
+        }
+
+        auto const midpoint = std::midpoint(left, right);
+        if (!precedes(previous, midpoint)) return false;
+        previous = midpoint;
+
+        for (auto index = int_t{0}; index < k15_symmetric_sample_count; ++index)
+        {
+            auto const upper = symmetric_samples(left, right, half_width, index).upper;
+            if (!precedes(previous, upper)) return false;
+            previous = upper;
+        }
+
+        return precedes(previous, right);
+    }
+
     constexpr auto operator<=>(gauss_kronrod_t const&) const noexcept -> auto = default;
     constexpr auto operator==(gauss_kronrod_t const&) const noexcept -> bool = default;
 
 private:
+    /// pair of coordinates placed symmetrically about the midpoint
+    struct sample_pair_t
+    {
+        /// coordinate measured from left
+        scalar_t lower;
+
+        /// coordinate measured from right
+        scalar_t upper;
+    };
+
+    /// places one symmetric pair of nodes by its distance from each bound
+    ///
+    /// Every operation and resolves() take their coordinates from here, so the classification describes the same
+    /// arithmetic that sampling uses. The offset is shared by both coordinates, as it always has been, so a compiler
+    /// that contracts the multiply into an addition sees the same expressions everywhere.
+    static constexpr auto symmetric_samples(scalar_t left, scalar_t right, scalar_t half_width, int_t index) noexcept
+        -> sample_pair_t
+    {
+        auto const offset = endpoint_distances[index] * half_width;
+        return {.lower = left + offset, .upper = right - offset};
+    }
+
     static constexpr auto require_finite_bounds(rule_operation_t operation, scalar_t left, scalar_t right) -> void
     {
         auto const valid = std::isfinite(left) && std::isfinite(right);

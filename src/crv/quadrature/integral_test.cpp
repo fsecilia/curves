@@ -16,7 +16,11 @@ namespace {
 
 namespace compile_time_tests {
 
-constexpr auto integrand = [](auto position) { return position * 2.0; };
+struct integrand_t
+{
+    constexpr auto operator()(float_t position) const noexcept -> float_t { return position * 2.0; }
+};
+constexpr auto integrand = integrand_t{};
 
 struct rule_t
 {
@@ -53,6 +57,20 @@ static_assert(compile_time_sut.estimate(3.0, 5.0) == rule_t::estimate_t{16.0, 3.
 static_assert(compile_time_sut.integrate(3.0, 5.0) == 16.0);
 static_assert(compile_time_sut.average(3.0, 5.0) == 8.0);
 static_assert(compile_time_sut.evaluate_integrand(3.0) == 6.0);
+
+// direct operations do not need a geometry classification, but adaptive construction does
+static_assert(!is_integral<integral_t<integrand_t, rule_t>, float_t>);
+
+// classifies only increasing bounds, so forwarding reveals whether the arguments arrive in order
+struct classifying_rule_t : rule_t
+{
+    constexpr auto resolves(float_t left, float_t right) const noexcept -> bool { return left < right; }
+};
+constexpr auto classifying_sut = integral_t{integrand, classifying_rule_t{}};
+
+static_assert(is_integral<integral_t<integrand_t, classifying_rule_t>, float_t>);
+static_assert(classifying_sut.resolves(3.0, 5.0));
+static_assert(!classifying_sut.resolves(5.0, 3.0));
 
 } // namespace compile_time_tests
 
@@ -93,6 +111,7 @@ struct quadrature_integral_test_t : Test
         MOCK_METHOD(estimate_t, estimate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
         MOCK_METHOD(scalar_t, integrate, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
         MOCK_METHOD(scalar_t, average, (scalar_t left, scalar_t right, mock_integrand_t const& integrand), (const));
+        MOCK_METHOD(bool, resolves, (scalar_t left, scalar_t right), (const, noexcept));
 
         virtual ~mock_rule_t() = default;
     };
@@ -119,6 +138,8 @@ struct quadrature_integral_test_t : Test
         {
             return mock->average(left, right, *integrand.mock);
         }
+
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
 
     struct exception_t
@@ -166,6 +187,18 @@ TEST_F(quadrature_integral_test_t, average_delegates_to_rule)
 
     EXPECT_EQ(expected, actual);
 }
+
+struct quadrature_integral_resolves_test_t : quadrature_integral_test_t, WithParamInterface<bool>
+{};
+
+// the strict integrand also proves that classification does not sample
+TEST_P(quadrature_integral_resolves_test_t, resolves_delegates_to_rule)
+{
+    EXPECT_CALL(mock_rule, resolves(3.0, 5.0)).WillOnce(Return(GetParam()));
+    EXPECT_EQ(sut.resolves(3.0, 5.0), GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(classifications, quadrature_integral_resolves_test_t, Bool());
 
 TEST_F(quadrature_integral_test_t, evaluate_integral_delegates_to_integrand)
 {

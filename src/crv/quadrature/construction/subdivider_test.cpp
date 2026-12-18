@@ -24,6 +24,7 @@ struct stub_integral_t
     using estimate_t = scalar_t;
     auto estimate(scalar_t, scalar_t) const noexcept -> estimate_t;
     auto integrate(scalar_t, scalar_t) const noexcept -> scalar_t;
+    auto resolves(scalar_t, scalar_t) const noexcept -> bool;
 };
 
 // ====================================================================================================================

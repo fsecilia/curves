@@ -44,6 +44,9 @@ template <std::floating_point t_scalar_t> struct rule_t
     {
         return estimate(left, right, integrand).sum;
     }
+
+    // samples only the bounds, by design, so any interval with width keeps its samples apart
+    constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return left != right; }
 };
 
 // f(x) = x^2
@@ -88,6 +91,8 @@ template <typename integrand_t, typename rule_t> struct integral_t
     {
         return rule.integrate(left, right, integrand);
     }
+
+    constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return rule.resolves(left, right); }
 };
 
 template <typename integral_t>
@@ -361,6 +366,7 @@ struct quadrature_bisector_exception_test_t : Test
         virtual ~mock_integral_t() = default;
         MOCK_METHOD(estimate_t, estimate, (scalar_t, scalar_t), (const));
         MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(bool, resolves, (scalar_t, scalar_t), (const, noexcept));
     };
     StrictMock<mock_integral_t> mock_integral;
 
@@ -371,6 +377,7 @@ struct quadrature_bisector_exception_test_t : Test
 
         auto estimate(scalar_t left, scalar_t right) const -> estimate_t { return mock->estimate(left, right); }
         auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
 
     struct exception_t

@@ -27,14 +27,14 @@ namespace crv::quadrature {
 namespace detail {
 
 template <typename rule_t, typename integrand_t, typename scalar_t>
-concept quadrature_rule_for = requires(rule_t const& rule, integrand_t const& integrand, scalar_t value) {
-    typename rule_t::scalar_t;
-    typename rule_t::estimate_t;
-    requires std::same_as<typename rule_t::scalar_t, scalar_t>;
-    { rule.estimate(value, value, integrand) } -> std::same_as<typename rule_t::estimate_t>;
-    { rule.integrate(value, value, integrand) } -> std::same_as<scalar_t>;
-    { rule.average(value, value, integrand) } -> std::same_as<scalar_t>;
-};
+concept quadrature_rule_for = std::same_as<typename rule_t::scalar_t, scalar_t> && classifies_geometry<rule_t, scalar_t>
+    && requires(rule_t const& rule, integrand_t const& integrand, scalar_t value) {
+           typename rule_t::scalar_t;
+           typename rule_t::estimate_t;
+           { rule.estimate(value, value, integrand) } -> std::same_as<typename rule_t::estimate_t>;
+           { rule.integrate(value, value, integrand) } -> std::same_as<scalar_t>;
+           { rule.average(value, value, integrand) } -> std::same_as<scalar_t>;
+       };
 
 } // namespace detail
 

@@ -7,6 +7,7 @@
 #include "float128.hpp"
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/rules.hpp>
+#include <crv/quadrature/rules_resolution_test.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
@@ -54,6 +55,8 @@ TEST_F(float128_quadrature_rule_test_t, rejects_collapsed_half_width)
     EXPECT_THAT([&] { static_cast<void>(sut.estimate(0.0Q, limits_t::denorm_min(), [](scalar_t) { return 1.0Q; })); },
         throws_rule_error(rule_error_reason_t::half_width_underflow, rule_operation_t::estimate));
 }
+
+INSTANTIATE_TYPED_TEST_SUITE_P(float128, quadrature_rule_resolution_test_t, Types<float128_t>);
 
 } // namespace
 } // namespace crv::quadrature::rules

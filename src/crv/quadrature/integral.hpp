@@ -12,12 +12,23 @@
 
 namespace crv::quadrature {
 
-template <typename integral_t, typename scalar_t>
-concept is_integral = requires(integral_t const& integral, scalar_t value) {
-    typename integral_t::estimate_t;
-    { integral.estimate(value, value) } -> std::same_as<typename integral_t::estimate_t>;
-    { integral.integrate(value, value) } -> std::same_as<scalar_t>;
+/// rule that classifies its own sampling geometry
+template <typename rule_t, typename scalar_t>
+concept classifies_geometry = requires(rule_t const& rule, scalar_t value) {
+    { rule.resolves(value, value) } noexcept -> std::same_as<bool>;
 };
+
+/// integral that adaptive construction can refine
+///
+/// Construction needs the integral's own sampling-geometry classification to decide whether an estimate can serve as a
+/// baseline. There is no default: a substitute that cannot classify its geometry is not an adaptive integral.
+template <typename integral_t, typename scalar_t>
+concept is_integral
+    = classifies_geometry<integral_t, scalar_t> && requires(integral_t const& integral, scalar_t value) {
+          typename integral_t::estimate_t;
+          { integral.estimate(value, value) } -> std::same_as<typename integral_t::estimate_t>;
+          { integral.integrate(value, value) } -> std::same_as<scalar_t>;
+      };
 
 template <typename t_integrand_t, typename t_rule_t> class integral_t
 {
@@ -47,6 +58,15 @@ public:
     constexpr auto average(scalar_t left, scalar_t right) const -> scalar_t
     {
         return rule_.average(left, right, integrand_);
+    }
+
+    /// classifies whether the rule's sample coordinates resolve [left, right]
+    ///
+    /// Available only when the rule provides the classification, so direct use with a rule that lacks it still works.
+    constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool
+        requires classifies_geometry<rule_t, scalar_t>
+    {
+        return rule_.resolves(left, right);
     }
 
     /// evaluates integrand at a point

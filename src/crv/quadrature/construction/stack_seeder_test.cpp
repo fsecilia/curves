@@ -50,6 +50,7 @@ struct quadrature_stack_seeder_test_t : Test
         using estimate_t = scalar_t;
         auto estimate(scalar_t, scalar_t) const noexcept -> estimate_t;
         auto integrate(scalar_t left, scalar_t right) const noexcept -> scalar_t { return left + right; }
+        auto resolves(scalar_t, scalar_t) const noexcept -> bool;
     };
     integral_t integral;
 
@@ -140,6 +141,7 @@ struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
     {
         virtual ~mock_integral_t() = default;
         MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(bool, resolves, (scalar_t, scalar_t), (const, noexcept));
     };
     StrictMock<mock_integral_t> mock_integral;
 
@@ -149,6 +151,7 @@ struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
         mock_integral_t* mock;
         auto estimate(scalar_t, scalar_t) const -> estimate_t;
         auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
     integral_t integral{&mock_integral};
 

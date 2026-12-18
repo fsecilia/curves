@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "rules.hpp"
+#include "rules_resolution_test.hpp"
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/rule_error.hpp>
@@ -764,6 +765,11 @@ containment_case_t const containment_cases[] = {
 };
 INSTANTIATE_TEST_SUITE_P(intervals, quadrature_rule_containment_test_t, ValuesIn(containment_cases),
     test_name_generator_t<containment_case_t>{});
+
+// float32 is included because the classification is generic over the rule's scalar type, and its coarse spacing puts
+// transitions at the same step counts as wider types; float128 is instantiated by the float128 target
+using resolution_scalar_types_t = Types<float32_t, float64_t>;
+INSTANTIATE_TYPED_TEST_SUITE_P(scalar_types, quadrature_rule_resolution_test_t, resolution_scalar_types_t);
 
 // [k, next(k)] lies wholly on the upper side of a step that takes its upper value at k
 TEST_F(quadrature_rule_geometry_test_t, interval_above_step_samples_only_its_own_side)

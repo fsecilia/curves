@@ -156,7 +156,25 @@ struct observed_rule_t
     {
         return implementation_t{}.average(left, right, integrand);
     }
+
+    auto resolves(scalar_t left, scalar_t right) const noexcept -> bool
+    {
+        return implementation_t{}.resolves(left, right);
+    }
 };
+
+// construction relies on the rule's own geometry classification and supplies none for it
+struct unclassified_rule_t
+{
+    using scalar_t = crv::float_t;
+    using estimate_t = observed_rule_t::estimate_t;
+
+    auto estimate(scalar_t, scalar_t, auto const&) const -> estimate_t;
+    auto integrate(scalar_t, scalar_t, auto const&) const -> scalar_t;
+    auto average(scalar_t, scalar_t, auto const&) const -> scalar_t;
+};
+static_assert(detail::quadrature_rule_for<observed_rule_t, integrand_t, scalar_t>);
+static_assert(!detail::quadrature_rule_for<unclassified_rule_t, integrand_t, scalar_t>);
 
 TEST(antiderivative_factory_test_t, explicit_rule_instance_is_injected)
 {
@@ -1043,6 +1061,13 @@ struct quadrature_retained_overflow_integration_test_t : Test
         {
             return {.sum = integrate(left, right, integrand), .error = 0.0};
         }
+
+        // its only sample must lie strictly inside the interval
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool
+        {
+            auto const midpoint = std::midpoint(left, right);
+            return midpoint != left && midpoint != right;
+        }
     };
 
     static auto signed_step(scalar_t x) -> scalar_t { return x < scalar_t{1} ? -0.9 * max_value : 0.9 * max_value; }
@@ -1124,6 +1149,12 @@ struct quadrature_unchecked_rule_integration_test_t : Test
         auto estimate(scalar_t, scalar_t, auto const&) const -> estimate_t { return result; }
         auto integrate(scalar_t, scalar_t, auto const&) const -> scalar_t { return scalar_t{2} * result.sum; }
         auto average(scalar_t, scalar_t, auto const&) const -> scalar_t { return result.sum; }
+
+        // classifies like the production rule, so only the substituted results are invalid
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool
+        {
+            return rules::gauss_kronrod_t<scalar_t>{}.resolves(left, right);
+        }
     };
 
     static auto integrand(scalar_t x) -> scalar_t { return x; }
