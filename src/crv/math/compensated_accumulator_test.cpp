@@ -124,6 +124,12 @@ compensated_accumulator_conversion_case_t const compensated_accumulator_conversi
     // error rounds as well, so the compensation stays zero and the first value is lost. The result is -1/2. Adding the
     // final compensation back happens to give the exact sum here; the cases above show that it does not in general.
     {"signed_cancellation_not_correctly_rounded", {0x1p-53, 1.5, -2.0, -0x1p-54}, -0.5},
+
+    // Exact: 2. The error bound is relative to the magnitudes of the terms, not the total, so both ones are lost to
+    // 2^100: the first when its own rounding error rounds away, and the second when the compensation it leaves is
+    // absorbed by -2^100. The final compensation is zero, so both conversions agree. The class documentation cites this
+    // example.
+    {"cancellation_loses_small_terms", {1.0, 0x1p100, 1.0, -0x1p100}, 0.0},
 };
 // clang-format on
 INSTANTIATE_TEST_SUITE_P(sums, compensated_accumulator_conversion_test_t,
