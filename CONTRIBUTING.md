@@ -184,9 +184,12 @@ Do not hardcode floating-point types. Parameterize them when practical so that a
 corresponding alias in its tests. The current definition of `crv::float_t` as `float64_t` is a project choice, not a
 requirement of every consumer.
 
-Use `float32_t` or `float64_t` when a particular representation matters. Restrict `float32_t` to GPU boundaries and
-GPU-adjacent code, including tests of that code. Avoid spelling built-in floating-point types directly when the project
-provides the corresponding alias.
+Use `float32_t` or `float64_t` when a particular representation matters. Prefer to restrict `float32_t` to GPU
+boundaries and GPU-adjacent code, including tests of that code. Use it elsewhere only with a strong reason that a wider
+type cannot satisfy, and state that reason where it is used. For example, a test of summation accuracy may use
+`float32_t` because its rounding error becomes observable within a practical number of additions, while `float64_t`
+would hide the behavior under test. Avoid spelling built-in floating-point types directly when the project provides
+the corresponding alias.
 
 Preserve the NaN and infinity semantics required by checked floating-point operations. Do not enable incompatible
 floating-point modes such as `-ffast-math` or `-ffinite-math-only`.
