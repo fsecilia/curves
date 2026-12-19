@@ -44,7 +44,7 @@ constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
 constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
 constexpr auto max_value = std::numeric_limits<scalar_t>::max();
 
-// gentle line that returns one wrong scalar, one wrong tangent, and chosen critical points
+// gentle line that returns one wrong scalar, one wrong tangent, an optional step, and chosen critical points
 struct synthetic_evaluator_t
 {
     using scalar_t = construction::scalar_t;
@@ -58,11 +58,14 @@ struct synthetic_evaluator_t
     scalar_t tangent_defect{};
     bool all_tangents_defective = false;
     scalar_t intercept = scalar_t{1};
+    scalar_t step_input = nowhere;
+    scalar_t step{};
     std::vector<scalar_t> knots{};
 
     auto operator()(scalar_t x) const -> scalar_t
     {
-        return x == scalar_defect_input ? scalar_defect : intercept + slope * x;
+        if (x == scalar_defect_input) return scalar_defect;
+        return intercept + slope * x + (x < step_input ? scalar_t{0} : step);
     }
 
     auto operator()(jet_t x) const -> jet_t
@@ -421,6 +424,53 @@ TEST_F(gain_compiler_cache_failure_test_t, real_failure_preserves_published_gain
     EXPECT_EQ(gain, published);
 }
 
+// A unit step away from any knot leaves quadrature nothing smooth to converge on. Refinement narrows the intervals
+// around it until it reaches a structural limit, so the real receipt is limited. Every sample is finite and valid. The
+// curve is synthetic; every registered curve is continuous.
+struct gain_compiler_refinement_limit_test_t : gain_compiler_synthetic_curve_test_t
+{
+    using refinement_error_t = sensitivity_refinement_error_t<scalar_t>;
+
+    static constexpr auto step_input = scalar_t{100.3};
+    static constexpr auto step = scalar_t{1};
+
+    auto author_step() -> void
+    {
+        evaluator.step_input = step_input;
+        evaluator.step = step;
+    }
+
+    // reports the receipt the production target builder publishes for the same curve, which has no knots
+    auto limited_receipt() const -> refinement_error_t
+    {
+        auto const target = sut.build_sensitivity_target(evaluator, domain_end, std::vector<scalar_t>{});
+        EXPECT_TRUE(target.refinement_limited);
+        return {.achieved_error = target.achieved_error, .max_error = target.max_error};
+    }
+};
+
+TEST_F(gain_compiler_refinement_limit_test_t, reports_real_receipt)
+{
+    author_step();
+
+    EXPECT_EQ(compile(interpretation_t::sensitivity),
+        (sut_t::result_t{std::unexpected{error_t{.detail = limited_receipt()}}}));
+}
+
+TEST_F(gain_compiler_refinement_limit_test_t, preserves_published_gain_and_recovers)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    author_step();
+    ASSERT_FALSE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
+
 // The production curve evaluator checks every sample itself, and a nonnegative curve cannot overflow a blended mean.
 // The retained antiderivative is therefore never the first to find a defect in a supported curve. This omits the
 // evaluator and output validation so that it is. Everything from quadrature onward is still the production graph.
@@ -599,6 +649,19 @@ TEST_F(gain_compiler_session_test_t, cache_failure_sends_nothing_and_corrected_c
     evaluator.knots = {midpoint};
 
     expect_failure_then_recovery(make_session(sut), gain_compiler_cache_failure_test_t::expected);
+}
+
+TEST_F(gain_compiler_session_test_t, refinement_limit_sends_nothing_and_corrected_curve_applies)
+{
+    using fixture_t = gain_compiler_refinement_limit_test_t;
+    evaluator.step_input = fixture_t::step_input;
+    evaluator.step = fixture_t::step;
+    auto const target = sut.build_sensitivity_target(evaluator, domain_end, std::vector<scalar_t>{});
+    ASSERT_TRUE(target.refinement_limited);
+
+    expect_failure_then_recovery(make_session(sut),
+        sensitivity_refinement_error_t<scalar_t>{
+            .achieved_error = target.achieved_error, .max_error = target.max_error});
 }
 
 TEST_F(gain_compiler_session_test_t, retained_evaluation_failure_sends_nothing_and_corrected_curve_applies)
