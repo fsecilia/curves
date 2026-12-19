@@ -37,6 +37,9 @@ template <std::floating_point t_scalar_t> struct segment_t
 /// left and right hold the child rule estimates. refined_integral is their sum, and refined_error is the resulting
 /// parent error estimate. A bisector returns only finite values and a nonnegative error. Consumers rely on this and do
 /// not check again.
+///
+/// children_resolved is true when the integral classifies both children's samples as resolved, so their coarse areas
+/// can serve as baselines if they are refined in turn. It is not a statement about their accuracy.
 template <std::floating_point t_scalar_t> struct refinement_t
 {
     using scalar_t = t_scalar_t;
@@ -46,6 +49,7 @@ template <std::floating_point t_scalar_t> struct refinement_t
     segment_t right;
     scalar_t refined_integral;
     scalar_t refined_error;
+    bool children_resolved;
 
     auto operator<=>(refinement_t const&) const noexcept -> auto = default;
     auto operator==(refinement_t const&) const noexcept -> bool = default;

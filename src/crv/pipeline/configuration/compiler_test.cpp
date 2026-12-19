@@ -290,10 +290,32 @@ TEST_F(pipeline_compiler_adjacent_knot_test_t, gain_does_not_integrate_the_inter
     EXPECT_TRUE(compile(model::curve_interpretation_t::gain, below(domain_end)));
 }
 
-// one interior scalar is enough to split the interval
-TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_next_lower_knot)
+// one interior scalar is enough to split the interval, but not to resolve the rule's samples of it
+TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_reports_unresolved_interval_and_recovers)
 {
-    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, below(below(domain_end))));
+    using adaptive_error_t = quadrature::adaptive_error_t<float_t>;
+    auto const knot = below(below(domain_end));
+
+    auto const result = compile(model::curve_interpretation_t::sensitivity, knot);
+
+    ASSERT_FALSE(result);
+    auto const& error = std::get<1>(result.error()).detail;
+    ASSERT_TRUE(std::holds_alternative<adaptive_error_t>(error));
+    EXPECT_EQ(std::get<adaptive_error_t>(error),
+        (adaptive_error_t{.reason = quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
+            .left = knot,
+            .right = domain_end}));
+
+    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, 5.0));
+}
+
+// the interval's own samples are resolved, so its unresolved halves are accepted as a structural limit or converge
+TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_resolved_interval_with_unresolved_halves)
+{
+    auto knot = domain_end;
+    for (auto step = 0; step < 150; ++step) knot = below(knot);
+
+    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, knot));
 }
 
 // a knot at the domain end bounds no interval of its own

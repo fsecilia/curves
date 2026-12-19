@@ -43,6 +43,7 @@ constexpr auto sut = sut_t{};
 // --------------------------------------------------------------------------------------------------------------------
 
 constexpr auto base_limit = 10;
+constexpr auto resolved = true; // both children can serve as baselines
 constexpr auto base_area = 1.0;
 constexpr auto base_error = 100.0; // huge error demands refinement
 constexpr auto base_min_width = sut_t::min_width;
@@ -57,7 +58,7 @@ constexpr auto base_segment = segment_t{
 };
 
 // baseline always passes
-static_assert(sut(base_segment, base_area, base_error, base_limit));
+static_assert(sut(base_segment, base_area, base_error, base_limit, resolved));
 
 // --------------------------------------------------------------------------------------------------------------------
 // isolated stops
@@ -66,8 +67,8 @@ static_assert(sut(base_segment, base_area, base_error, base_limit));
 // --------------------------------------------------------------------------------------------------------------------
 
 // depth dominates
-static_assert(!sut(base_segment, base_area, base_error, 5));
-static_assert(sut(base_segment, base_area, base_error, 5).refinement_limited);
+static_assert(!sut(base_segment, base_area, base_error, 5, resolved));
+static_assert(sut(base_segment, base_area, base_error, 5, resolved).refinement_limited);
 
 // width dominates
 constexpr auto narrow_segment = [] {
@@ -75,15 +76,15 @@ constexpr auto narrow_segment = [] {
     segment.right = segment.left + (base_min_width / 2.0);
     return segment;
 }();
-static_assert(!sut(narrow_segment, base_area, base_error, base_limit));
-static_assert(sut(narrow_segment, base_area, base_error, base_limit).refinement_limited);
+static_assert(!sut(narrow_segment, base_area, base_error, base_limit, resolved));
+static_assert(sut(narrow_segment, base_area, base_error, base_limit, resolved).refinement_limited);
 
 // error dominates, falling below tolerance, but above noise floor
 //
 // base_segment.tolerance is base_noise * 2.0. Set error right between them.
 constexpr auto low_error = base_noise * 1.5;
-static_assert(!sut(base_segment, base_area, low_error, base_limit));
-static_assert(!sut(base_segment, base_area, low_error, base_limit).refinement_limited);
+static_assert(!sut(base_segment, base_area, low_error, base_limit, resolved));
+static_assert(!sut(base_segment, base_area, low_error, base_limit, resolved).refinement_limited);
 
 // noise floor dominates, becoming the ceiling
 constexpr auto low_tolerance_segment = [] {
@@ -94,7 +95,7 @@ constexpr auto low_tolerance_segment = [] {
 
 // error is higher than tolerance, but lower than noise floor
 constexpr auto noise_dominated_error = base_noise * 0.75;
-static_assert(!sut(low_tolerance_segment, base_area, noise_dominated_error, base_limit));
+static_assert(!sut(low_tolerance_segment, base_area, noise_dominated_error, base_limit, resolved));
 
 // --------------------------------------------------------------------------------------------------------------------
 // edge and boundary cases
@@ -108,10 +109,10 @@ constexpr auto tie_segment = [] {
 }();
 
 // error slightly above tie requires refinement
-static_assert(sut(tie_segment, base_area, base_noise + 0.1, base_limit));
+static_assert(sut(tie_segment, base_area, base_noise + 0.1, base_limit, resolved));
 
 // error exactly equal to tie must halt refinement
-static_assert(!sut(tie_segment, base_area, base_noise, base_limit));
+static_assert(!sut(tie_segment, base_area, base_noise, base_limit, resolved));
 
 // zero area; noise floor is zero, so segment tolerance wins
 constexpr auto zero_area_segment = [] {
@@ -119,12 +120,12 @@ constexpr auto zero_area_segment = [] {
     segment.tolerance = 1.0;
     return segment;
 }();
-static_assert(sut(zero_area_segment, 0.0, 2.0, base_limit));
-static_assert(!sut(zero_area_segment, 0.0, 0.5, base_limit));
+static_assert(sut(zero_area_segment, 0.0, 2.0, base_limit, resolved));
+static_assert(!sut(zero_area_segment, 0.0, 0.5, base_limit, resolved));
 
 // negative area still uses positive noise floor through abs(area)
 constexpr auto negative_area = -base_area;
-static_assert(!sut(base_segment, negative_area, low_error, base_limit));
+static_assert(!sut(base_segment, negative_area, low_error, base_limit, resolved));
 
 // inverted segment has negative width and must stop refinement
 constexpr auto inverted_segment = [] {
@@ -133,10 +134,10 @@ constexpr auto inverted_segment = [] {
     s.right = 0.0; // width is now -100.0
     return s;
 }();
-static_assert(!sut(inverted_segment, base_area, base_error, base_limit));
+static_assert(!sut(inverted_segment, base_area, base_error, base_limit, resolved));
 
 // negative error is below any valid positive tolerance
-static_assert(!sut(base_segment, base_area, -1.0, base_limit));
+static_assert(!sut(base_segment, base_area, -1.0, base_limit, resolved));
 
 // a tolerance that rounded to zero leaves only the noise floor, which still accepts equality
 constexpr auto zero_tolerance_segment = [] {
@@ -144,20 +145,45 @@ constexpr auto zero_tolerance_segment = [] {
     segment.tolerance = 0.0;
     return segment;
 }();
-static_assert(!sut(zero_tolerance_segment, base_area, base_noise, base_limit));
-static_assert(sut(zero_tolerance_segment, base_area, base_noise * 2.0, base_limit));
+static_assert(!sut(zero_tolerance_segment, base_area, base_noise, base_limit, resolved));
+static_assert(sut(zero_tolerance_segment, base_area, base_noise * 2.0, base_limit, resolved));
 
 // with no tolerance and no noise floor, only a zero error converges
-static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit));
-static_assert(sut(zero_tolerance_segment, 0.0, std::numeric_limits<scalar_t>::denorm_min(), base_limit));
+static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit, resolved));
+static_assert(sut(zero_tolerance_segment, 0.0, std::numeric_limits<scalar_t>::denorm_min(), base_limit, resolved));
 
 // the noise floor of the smallest area rounds to zero
 static_assert(sut(zero_tolerance_segment, std::numeric_limits<scalar_t>::denorm_min(),
-    std::numeric_limits<scalar_t>::denorm_min(), base_limit));
+    std::numeric_limits<scalar_t>::denorm_min(), base_limit, resolved));
 
 // the noise floor of the largest area stays finite, so it cannot accept every error
-static_assert(sut(
-    zero_tolerance_segment, std::numeric_limits<scalar_t>::max(), std::numeric_limits<scalar_t>::max(), base_limit));
+static_assert(sut(zero_tolerance_segment, std::numeric_limits<scalar_t>::max(), std::numeric_limits<scalar_t>::max(),
+    base_limit, resolved));
+
+// --------------------------------------------------------------------------------------------------------------------
+// child geometry
+//
+// unresolved children cannot serve as baselines, which stops refinement as a structural limit unless already converged
+// --------------------------------------------------------------------------------------------------------------------
+
+constexpr auto unresolved = false;
+
+static_assert(!sut(base_segment, base_area, base_error, base_limit, unresolved));
+static_assert(sut(base_segment, base_area, base_error, base_limit, unresolved).refinement_limited);
+
+// a refined error within tolerance converges normally
+static_assert(!sut(base_segment, base_area, low_error, base_limit, unresolved));
+static_assert(!sut(base_segment, base_area, low_error, base_limit, unresolved).refinement_limited);
+
+// so does one within the noise floor
+static_assert(!sut(low_tolerance_segment, base_area, noise_dominated_error, base_limit, unresolved).refinement_limited);
+
+// a valid zero tolerance still converges on a zero error
+static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit, unresolved).refinement_limited);
+
+// the limit coincides with the other structural limits without changing them
+static_assert(sut(base_segment, base_area, base_error, 5, unresolved).refinement_limited);
+static_assert(sut(narrow_segment, base_area, base_error, base_limit, unresolved).refinement_limited);
 
 } // namespace refinement_predicate_test
 
@@ -207,6 +233,7 @@ struct stub_bisector_t
             },
             .refined_integral = seg.coarse_integral,
             .refined_error = 0.0,
+            .children_resolved = true,
         };
     }
 };
@@ -218,7 +245,8 @@ struct stub_predicate_t
 
     int_t depth;
 
-    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t) const noexcept -> refinement_decision_t
+    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t, bool) const noexcept
+        -> refinement_decision_t
     {
         return {.refine = seg.depth < depth, .refinement_limited = false};
     }
@@ -274,7 +302,8 @@ constexpr auto test_structural_limit_is_forwarded_to_builder() -> bool
     {
         using scalar_t = float_t;
 
-        constexpr auto operator()(segment_t const&, scalar_t, scalar_t, int_t) const noexcept -> refinement_decision_t
+        constexpr auto operator()(segment_t const&, scalar_t, scalar_t, int_t, bool) const noexcept
+            -> refinement_decision_t
         {
             return {.refine = false, .refinement_limited = true};
         }
@@ -327,7 +356,8 @@ struct stub_predicate_t
 
     int_t depth;
 
-    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t) const noexcept -> refinement_decision_t
+    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t, bool) const noexcept
+        -> refinement_decision_t
     {
         return {.refine = seg.depth < depth, .refinement_limited = false};
     }
@@ -354,6 +384,7 @@ auto make_balanced_refinement(segment_t const& seg) -> refinement_t
         },
         .refined_integral = seg.coarse_integral,
         .refined_error = 0.0,
+        .children_resolved = true,
     };
 }
 
@@ -426,17 +457,17 @@ struct quadrature_subdivider_interaction_test_t : Test
     struct mock_predicate_t
     {
         virtual ~mock_predicate_t() = default;
-        MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t), (const));
+        MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t, bool), (const));
     };
     StrictMock<mock_predicate_t> mock_predicate;
 
     struct predicate_t
     {
         mock_predicate_t* mock;
-        auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit) const
-            -> refinement_decision_t
+        auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit,
+            bool children_resolved) const -> refinement_decision_t
         {
-            return mock->call(segment, area, error, depth_limit);
+            return mock->call(segment, area, error, depth_limit, children_resolved);
         }
     };
 
@@ -453,7 +484,8 @@ struct quadrature_subdivider_interaction_test_t : Test
     }
 
     // the area may be negative and the error zero; neither is a reason to stop
-    static auto refinement(segment_t const& parent, scalar_t area, scalar_t error) -> refinement_t
+    static auto refinement(segment_t const& parent, scalar_t area, scalar_t error, bool children_resolved = true)
+        -> refinement_t
     {
         auto const middle = std::midpoint(parent.left, parent.right);
         return {
@@ -461,6 +493,7 @@ struct quadrature_subdivider_interaction_test_t : Test
             .right = segment(middle, parent.right, parent.depth + 1),
             .refined_integral = area,
             .refined_error = error,
+            .children_resolved = children_resolved,
         };
     }
 
@@ -471,10 +504,11 @@ struct quadrature_subdivider_interaction_test_t : Test
     subdivider_t<scalar_t, predicate_t, bisector_t> const sut{
         .should_refine = predicate_t{&mock_predicate}, .bisect = bisector_t{&mock_bisector}};
 
-    auto expect_accepted(segment_t const& parent, scalar_t area, scalar_t error, bool limited) -> void
+    auto expect_accepted(
+        segment_t const& parent, scalar_t area, scalar_t error, bool limited, bool children_resolved = true) -> void
     {
-        EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement(parent, area, error)));
-        EXPECT_CALL(mock_predicate, call(parent, area, error, depth_limit))
+        EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement(parent, area, error, children_resolved)));
+        EXPECT_CALL(mock_predicate, call(parent, area, error, depth_limit, children_resolved))
             .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = limited}));
         EXPECT_CALL(mock_builder, append(parent.right, area, error, limited));
     }
@@ -485,11 +519,22 @@ TEST_F(quadrature_subdivider_interaction_test_t, refines_and_appends_from_left_t
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 3.0);
     EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit))
+    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true))
         .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
     expect_accepted(split.left, -2.0, 0.0, false);
     expect_accepted(split.right, 0.0, 0.25, true);
     expect_accepted(second, 5.0, 0.125, false);
+
+    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
+}
+
+// The predicate receives the bisector's child geometry with the refined area and error. A limited decision appends that
+// area and error, and the strict mocks prove that neither child is refined.
+TEST_F(quadrature_subdivider_interaction_test_t, forwards_unresolved_children_to_predicate_and_appends_limited)
+{
+    auto const sequence = InSequence{};
+    expect_accepted(first, 4.0, 3.0, true, false);
+    expect_accepted(second, 5.0, 0.125, false, false);
 
     sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
 }

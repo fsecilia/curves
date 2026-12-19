@@ -89,6 +89,7 @@ set(lib_files
     quadrature/antiderivative_error.hpp
     quadrature/construction/adaptive_integrator.hpp
     quadrature/construction/antiderivative_cache_builder.hpp
+    quadrature/construction/assessable_interval.hpp
     quadrature/construction/bisector.hpp
     quadrature/construction/segment.hpp
     quadrature/construction/stack_seeder.hpp
@@ -350,6 +351,7 @@ set(regression_test_files
     quadrature/antiderivative_test.cpp
     quadrature/construction/adaptive_integrator_test.cpp
     quadrature/construction/antiderivative_cache_builder_test.cpp
+    quadrature/construction/assessable_interval_test.cpp
     quadrature/construction/bisector_test.cpp
     quadrature/antiderivative_factory_test.cpp
     quadrature/construction/stack_seeder_test.cpp

@@ -10,11 +10,11 @@
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
+#include <crv/quadrature/construction/assessable_interval.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/integral.hpp>
 #include <cmath>
 #include <concepts>
-#include <numeric>
 
 namespace crv::quadrature::construction {
 
@@ -30,25 +30,30 @@ concept is_bisector = requires(bisector_t const& bisector, integral_t const& int
 /// discards a NaN in its second argument. Finite operands are not enough either, because their sum or difference can
 /// overflow.
 ///
-/// The midpoint must lie strictly between the bounds. Between adjacent scalars it rounds to one of them. Splitting
-/// there would give one child no width and repeat the parent as the other, so the subdivision difference would be zero
-/// whatever the true error was. That is reported as a failure to assess the interval. A strict midpoint does not make
-/// the assessment reliable: nodes of a narrow child can still share coordinates.
+/// The parent must be assessable before either child is estimated: its midpoint must lie strictly between the bounds,
+/// and the integral must classify its samples as resolved. See assessable_midpoint(). Otherwise the parent's coarse
+/// area is not a usable baseline, and the failure is reported over the parent.
+///
+/// A resolved parent can still have unresolved children. Both children are estimated anyway, with the usual checks, and
+/// their sum is the refined area. The refined error is the larger of their embedded errors and their discrepancy from
+/// the parent's coarse area. The parent's resolved samples give that discrepancy an independent baseline, and the
+/// children's embedded errors can only raise it. Neither is an error bound. children_resolved records whether both
+/// children could serve as baselines in turn; it says nothing about whether their estimates met any tolerance.
 ///
 /// The child depth needs no check. Refinement stops at the depth limit, so a parent could only reach the largest int_t
 /// after that many bisections.
 struct bisector_t
 {
-    /// \throws adaptive_exception_t<scalar_t> if the parent has no interior midpoint, or if a child estimate or a
-    /// combination of them is invalid
+    /// \throws adaptive_exception_t<scalar_t> if the parent has no interior midpoint or unresolved geometry, or if a
+    /// child estimate or a combination of them is invalid
     template <std::floating_point scalar_t>
     constexpr auto operator()(quadrature::is_integral<scalar_t> auto const& integral,
         segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
     {
         using enum adaptive_error_reason_t;
-        auto const parent_midpoint = std::midpoint(parent.left, parent.right);
-        auto const is_interior = parent_midpoint != parent.left && parent_midpoint != parent.right;
-        require(is_interior, no_interior_midpoint, parent.left, parent.right);
+        auto const parent_midpoint = assessable_midpoint(integral, parent.left, parent.right);
+        auto const left_resolved = integral.resolves(parent.left, parent_midpoint);
+        auto const right_resolved = integral.resolves(parent_midpoint, parent.right);
 
         auto const child_tolerance = parent.tolerance / 2;
         auto const child_depth = parent.depth + 1;
@@ -88,6 +93,7 @@ struct bisector_t
             },
             .refined_integral = refined_integral,
             .refined_error = refined_error,
+            .children_resolved = left_resolved && right_resolved,
         };
         // clang-format on
     }

@@ -22,6 +22,8 @@
 #include <array>
 #include <cmath>
 #include <gmock/gmock.h>
+#include <numbers>
+#include <numeric>
 
 namespace crv::quadrature {
 namespace {
@@ -134,10 +136,10 @@ TEST_P(quadrature_narrow_construction_integration_test_t, small_step_no_longer_c
     EXPECT_THAT([&] { construct(step, left, k, domain_end); }, cannot_assess(left, k));
 }
 
-// unresolved: one more representable scalar makes the midpoint strict, and the same false convergence returns
-//
-// A strict midpoint keeps subdivision safe. It does not make the assessment of a narrow interval reliable.
-TEST_P(quadrature_narrow_construction_integration_test_t, small_step_still_converges_falsely_when_splittable)
+// One more representable scalar makes the midpoint strict. This once claimed convergence too, because the parent's
+// coarse area sampled the wrong side of the step just as its children did. The parent's samples are unresolved, so its
+// area cannot serve as a baseline.
+TEST_P(quadrature_narrow_construction_integration_test_t, small_step_with_strict_midpoint_cannot_be_assessed)
 {
     auto const step = step_t{.location = k, .jump = 1e-9};
     auto const left = below(below(k));
@@ -146,10 +148,162 @@ TEST_P(quadrature_narrow_construction_integration_test_t, small_step_still_conve
     auto const area = rule.integrate(left, middle, step) + rule.integrate(middle, k, step);
     ASSERT_GT(area - width, 2 * relative_tolerance * width);
 
-    EXPECT_FALSE(construct(step, left, k, domain_end).refinement_limited);
+    EXPECT_THAT([&] { construct(step, left, k, domain_end); },
+        throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
+            .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = k}));
 }
 
 INSTANTIATE_TEST_SUITE_P(steps, quadrature_narrow_construction_integration_test_t, Values(2.0, 3.0, 64.0));
+
+// --------------------------------------------------------------------------------------------------------------------
+// resolved parent, unresolved children
+//
+// The seed [left, right] is resolved, but its halves are not. Construction accepts the children's summed area. Its
+// error is the larger of their embedded errors and their discrepancy from the parent's coarse area, which comes from
+// resolved samples. Neither child is refined further.
+//
+// The domain ends at right and the integrand is zero below left, so the cached total is exactly the seed's accepted
+// area, and the receipt's error is exactly its claimed error. Accuracy is judged against analytic integrals, never
+// against the rule's own estimates. These cases are observations, not a guarantee that the claimed error always covers
+// the actual error.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_degraded_children_integration_test_t : quadrature_narrow_interval_integration_test_t
+{
+    static constexpr auto right = scalar_t{64};
+
+    struct result_t
+    {
+        scalar_t accepted_area;
+        receipt_t receipt;
+    };
+
+    static auto steps_below(scalar_t x, int_t count) -> scalar_t
+    {
+        for (; count > 0; --count) x = below(x);
+        return x;
+    }
+
+    static auto share(scalar_t left) -> scalar_t { return relative_tolerance * (right - left); }
+
+    // the seed's tolerance share is relative_tolerance times its width
+    template <typename integrand_t> static auto build(integrand_t integrand, scalar_t left) -> result_t
+    {
+        auto const result = factory_t{}(integrand, right, right * relative_tolerance, std::array{left});
+        return {.accepted_area = result.antiderivative(right), .receipt = result.receipt};
+    }
+
+    // verifies the geometry each case depends on, rather than assuming a step count
+    auto has_degraded_children(scalar_t left) const -> bool
+    {
+        auto const middle = std::midpoint(left, right);
+        return rule.resolves(left, right) && !(rule.resolves(left, middle) && rule.resolves(middle, right));
+    }
+};
+
+// A step at the right bound has no area on the seed. The parent's resolved samples miss it, so the parent is exact
+// here, but the unresolved children sample the step. Their discrepancy from the parent is exactly the area they
+// publish, so the claimed error covers it.
+struct quadrature_degraded_endpoint_step_integration_test_t : quadrature_degraded_children_integration_test_t
+{
+    scalar_t const left = steps_below(right, 150);
+
+    static auto step(scalar_t jump)
+    {
+        return [=](scalar_t x) { return x < right ? scalar_t{0} : jump; };
+    }
+
+    auto build_step(scalar_t jump) const -> result_t { return build(step(jump), left); }
+};
+
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, small_step_converges)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_FALSE(build_step(1e-9).receipt.refinement_limited);
+}
+
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, small_step_claims_exactly_the_published_error)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    auto const result = build_step(1e-9);
+    EXPECT_THAT(abs(result.accepted_area), AllOf(Gt(0.0), Eq(result.receipt.achieved_error)));
+}
+
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, small_step_error_is_within_share)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_LT(build_step(1e-9).receipt.achieved_error, share(left));
+}
+
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, large_step_is_refinement_limited)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_TRUE(build_step(1).receipt.refinement_limited);
+}
+
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, large_step_claims_exactly_the_published_error)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    auto const result = build_step(1);
+    EXPECT_THAT(abs(result.accepted_area), AllOf(Gt(0.0), Eq(result.receipt.achieved_error)));
+}
+
+// the limited seed is accepted as one segment beside the empty prefix; neither child was refined
+TEST_F(quadrature_degraded_endpoint_step_integration_test_t, large_step_children_are_not_refined)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_EQ(build_step(1).receipt.segment_count, 2);
+}
+
+// A steep but continuous transition, from the design follow-up, with a real approximation error at the parent. The
+// parent's embedded error understates that error, so accepting the parent with it would claim false convergence. The
+// children's area is more accurate, and its claimed error covers its actual error.
+struct quadrature_degraded_steep_tanh_integration_test_t : quadrature_degraded_children_integration_test_t
+{
+    static constexpr auto amplitude = scalar_t{1e-7};
+
+    scalar_t const left = steps_below(right, 200);
+    scalar_t const width = right - left;
+    scalar_t const center = left + scalar_t{0.37} * width;
+    scalar_t const scale = width / scalar_t{5};
+
+    // log(cosh(z)), without overflow
+    static auto log_cosh(scalar_t z) -> scalar_t
+    {
+        z = abs(z);
+        return z + std::log1p(std::exp(scalar_t{-2} * z)) - std::numbers::ln2_v<scalar_t>;
+    }
+
+    auto integrand() const
+    {
+        return [left = left, center = center, scale = scale](
+                   scalar_t x) { return x < left ? scalar_t{0} : amplitude * std::tanh((x - center) / scale); };
+    }
+
+    auto exact_area() const -> scalar_t
+    {
+        return amplitude * scale * (log_cosh((right - center) / scale) - log_cosh((left - center) / scale));
+    }
+};
+
+TEST_F(quadrature_degraded_steep_tanh_integration_test_t, converges)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_FALSE(build(integrand(), left).receipt.refinement_limited);
+}
+
+TEST_F(quadrature_degraded_steep_tanh_integration_test_t, claimed_error_covers_actual_error)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    auto const result = build(integrand(), left);
+    EXPECT_LE(abs(result.accepted_area - exact_area()), result.receipt.achieved_error);
+}
+
+TEST_F(quadrature_degraded_steep_tanh_integration_test_t, actual_error_is_within_share)
+{
+    ASSERT_TRUE(has_degraded_children(left));
+    EXPECT_LT(abs(build(integrand(), left).accepted_area - exact_area()), share(left));
+}
 
 // Spacing just below 2048 equals the minimum refinement width. The same spacing one binade higher exceeds it, so
 // nothing but the midpoint itself stops refinement there. Construction once repeated the interval to the depth limit

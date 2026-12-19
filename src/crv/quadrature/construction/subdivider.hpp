@@ -31,6 +31,11 @@ struct refinement_decision_t
 /// This cannot fail when its inputs meet the contracts of segment_t and refinement_t. The noise margin is below one, so
 /// scaling a finite area by it cannot overflow. It may round to zero, which leaves only the segment's tolerance. If
 /// that is zero too, only a zero error converges.
+///
+/// A refined error within the local tolerance converges whatever else is true, including when the children's geometry
+/// is unresolved. Otherwise, refinement is structurally limited at the depth limit, at the minimum width, or when
+/// either child is unresolved. Unresolved children cannot serve as baselines for another level, so the refined area is
+/// accepted with its error and the limit is reported.
 template <typename t_scalar_t> struct refinement_predicate_t
 {
     using scalar_t = t_scalar_t;
@@ -40,14 +45,15 @@ template <typename t_scalar_t> struct refinement_predicate_t
     static constexpr auto min_width = epsilon * scalar_t{1024};
     static constexpr auto relative_noise_margin = epsilon * scalar_t{64};
 
-    constexpr auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit) const noexcept
-        -> refinement_decision_t
+    constexpr auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit,
+        bool children_resolved) const noexcept -> refinement_decision_t
     {
         auto const current_width = segment.right - segment.left;
         auto const noise_floor = abs(area) * relative_noise_margin;
         auto const local_tolerance = max(segment.tolerance, noise_floor);
         auto const converged = error <= local_tolerance;
-        auto const structurally_limited = !converged && (segment.depth >= depth_limit || current_width <= min_width);
+        auto const structurally_limited
+            = !converged && (segment.depth >= depth_limit || current_width <= min_width || !children_resolved);
 
         return {
             .refine = !converged && !structurally_limited,
@@ -79,8 +85,8 @@ template <std::floating_point t_scalar_t, typename t_refinement_predicate_t, typ
             stack.pop_back();
 
             auto const refinement = bisect(integral, segment);
-            auto const decision
-                = should_refine(segment, refinement.refined_integral, refinement.refined_error, depth_limit);
+            auto const decision = should_refine(segment, refinement.refined_integral, refinement.refined_error,
+                depth_limit, refinement.children_resolved);
 
             if (decision)
             {
