@@ -1413,5 +1413,98 @@ TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_above_tolerance)
     EXPECT_GT(error, prospective_policy_t::spline_gain_tolerance);
 }
 
+// A linear gain with slope 3.5 keeps G below 900, but its transfer slope G + xG' passes the gain format's limit of
+// 1024 near x = 147. Before the runtime evaluated gain by delayed alignment, it aligned that transfer secant to the
+// gain format and saturated it, so refinement exhausted the segment budget with gain errors above 1. Now only the
+// intervals containing the kink stay above tolerance, limited by the production width floor as in the slope-1.5 control
+// above.
+struct spline_steep_linear_gain_integration_test_t : Test
+{
+    using x_t = base_policy_t::x_t;
+    using y_t = base_policy_t::y_t;
+    using spline_t = base_policy_t::spline_t;
+
+    static constexpr auto kink = scalar_t{1.1};
+    static constexpr auto slope = scalar_t{3.5};
+    static constexpr auto domain_end = scalar_t{base_policy_t::domain_end};
+    static_assert(1 + slope * (domain_end - kink) < base_policy_t::y_limit);
+    static_assert(1 + slope * (domain_end - kink) + slope * domain_end > from_fixed<scalar_t>(max<y_t>()));
+
+    // a few output units of the gain tolerance: ordinary production splines measure up to about 2.1e-6 off the
+    // estimator, and the saturated spline measured 1.2
+    static constexpr auto ordinary_bound = scalar_t{1e-5};
+
+    struct target_t
+    {
+        auto gain(scalar_t x) const noexcept -> scalar_t { return 1 + slope * std::abs(x - kink); }
+
+        auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+        {
+            auto const g = gain(x.f);
+            auto const dg = x.f < kink ? -slope : slope;
+            return {x.f * g, (g + x.f * dg) * x.df};
+        }
+    };
+
+    spline_t spline;
+
+    auto SetUp() -> void override
+    {
+        auto generator = spline_generator_factory_t<base_policy_t>{}(base_policy_t::spline_gain_tolerance);
+        ASSERT_TRUE(generator(spline, target_t{}, {}));
+    }
+
+    auto contains_kink(int_t segment) const -> bool
+    {
+        auto const kink_fixed = to_fixed<x_t>(kink);
+        auto const& locator = spline.segment_locator;
+        return locator.segment_origin(segment) <= kink_fixed && kink_fixed <= locator.segment_end(segment);
+    }
+
+    // measures k/8 of each segment for k = 1..7, which the residual estimator never samples
+    auto max_error_away_from_kink() const -> scalar_t
+    {
+        auto const& locator = spline.segment_locator;
+        auto result = scalar_t{0};
+        for (auto segment = int_t{0}; segment < locator.segment_count(); ++segment)
+        {
+            if (contains_kink(segment)) continue;
+            auto const origin = locator.segment_origin(segment);
+            auto const width = (locator.segment_end(segment) - origin).value;
+            for (auto eighth = int64_t{1}; eighth < 8; ++eighth)
+            {
+                auto const x = origin + x_t::literal(width / 8 * eighth);
+                auto const error = std::abs(
+                    from_fixed<scalar_t>(evaluate_spline(spline, x)) - target_t{}.gain(from_fixed<scalar_t>(x)));
+                result = std::max(result, error);
+            }
+        }
+        return result;
+    }
+};
+
+TEST_F(spline_steep_linear_gain_integration_test_t, builds_within_segment_budget)
+{
+    EXPECT_LT(spline.segment_locator.segment_count(), base_policy_t::max_segment_count);
+}
+
+TEST_F(spline_steep_linear_gain_integration_test_t, refines_kink_only_to_production_width_floor)
+{
+    auto const& locator = spline.segment_locator;
+    auto narrowest_kink_width = locator.x_max();
+    for (auto segment = int_t{0}; segment < locator.segment_count(); ++segment)
+    {
+        if (!contains_kink(segment)) continue;
+        narrowest_kink_width
+            = std::min(narrowest_kink_width, locator.segment_end(segment) - locator.segment_origin(segment));
+    }
+    EXPECT_EQ(narrowest_kink_width, base_policy_t::subdivision_predicate_t::min_width);
+}
+
+TEST_F(spline_steep_linear_gain_integration_test_t, meets_bound_away_from_kink)
+{
+    EXPECT_LE(max_error_away_from_kink(), ordinary_bound);
+}
+
 } // namespace
 } // namespace crv::spline

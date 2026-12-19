@@ -318,6 +318,7 @@ set(regression_test_files
     model/shaping/transitions/nast_test.cpp
     model/shaping/transitions/polynomial_test.cpp
     overloaded_test.cpp
+    pipeline/configuration/compiler_gain_accuracy_integration_test.cpp
     pipeline/configuration/compiler_test.cpp
     pipeline/configuration/committer_test.cpp
     pipeline/configuration/construction/authored_validator_test.cpp
