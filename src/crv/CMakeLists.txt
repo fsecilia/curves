@@ -585,7 +585,7 @@ target_link_libraries(lib tomlplusplus::tomlplusplus)
 option(ENABLE_ASAN "Enable AddressSanitizer (ASan) for debug builds." OFF)
 if (ENABLE_ASAN)
     target_compile_options(lib PUBLIC -fsanitize=address -fno-omit-frame-pointer)
-    target_link_options(lib PUBLIC link_options_user_mode -fsanitize=address)
+    target_link_options(lib PUBLIC -fsanitize=address)
 endif()
 
 add_subdirectory(test)
