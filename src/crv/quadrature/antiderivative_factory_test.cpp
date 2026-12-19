@@ -749,7 +749,7 @@ struct quadrature_adaptive_overflow_integration_test_t : Test
     using error_t = adaptive_error_t<scalar_t>;
 
     static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
-    static constexpr auto knot = scalar_t{256};
+    static constexpr auto critical_point = scalar_t{256};
     static constexpr auto domain_end = scalar_t{512};
     static constexpr auto tolerance = scalar_t{1e-8};
     static constexpr auto samples_per_rule = int_t{15};
@@ -801,7 +801,7 @@ struct quadrature_adaptive_overflow_integration_test_t : Test
 
     auto build(state_t& state, int_t depth_limit = int_t{64}) -> factory_t::result_t<integrand_t>
     {
-        return factory(integrand_t{&state}, domain_end, tolerance, std::array{knot}, depth_limit);
+        return factory(integrand_t{&state}, domain_end, tolerance, std::array{critical_point}, depth_limit);
     }
 };
 
@@ -823,7 +823,7 @@ TEST_P(quadrature_adaptive_overflow_case_integration_test_t, reports_operation_a
     auto state = GetParam().state;
 
     EXPECT_THAT([&] { static_cast<void>(build(state)); },
-        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = knot, .right = domain_end}));
+        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = critical_point, .right = domain_end}));
     EXPECT_EQ(state.calls, 6 * samples_per_rule);
 }
 
@@ -898,7 +898,7 @@ TEST_P(quadrature_cache_overflow_integration_test_t, reports_total_after_accepte
     auto state = GetParam().state;
 
     EXPECT_THAT([&] { static_cast<void>(build(state, GetParam().depth_limit)); },
-        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = knot, .right = domain_end}));
+        throws_diagnostic<error_t>(error_t{.reason = GetParam().reason, .left = critical_point, .right = domain_end}));
     EXPECT_EQ(state.calls, 6 * samples_per_rule);
 }
 
@@ -954,7 +954,7 @@ struct quadrature_cache_compensation_integration_test_t : Test
     using error_t = antiderivative_cache_error_t<scalar_t>;
 
     static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
-    static constexpr auto knot = scalar_t{256};
+    static constexpr auto critical_point = scalar_t{256};
     static constexpr auto domain_end = scalar_t{512};
     static constexpr auto tolerance = scalar_t{1e-8};
 
@@ -972,7 +972,7 @@ struct quadrature_cache_compensation_integration_test_t : Test
 
     static auto integrand(scalar_t x) -> scalar_t
     {
-        if (x < knot) return left_area / knot;
+        if (x < critical_point) return left_area / critical_point;
         return x == spike_coordinate ? spike_value : right_base;
     }
 
@@ -991,8 +991,8 @@ struct quadrature_cache_compensation_integration_test_t : Test
 TEST_F(quadrature_cache_compensation_integration_test_t, accepted_areas_overflow_compensation_alone)
 {
     auto running_area = compensated_accumulator_t<scalar_t>{};
-    running_area += refined_area(0.0, knot);
-    running_area += refined_area(knot, domain_end);
+    running_area += refined_area(0.0, critical_point);
+    running_area += refined_area(critical_point, domain_end);
     ASSERT_TRUE(std::isfinite(running_area.sum));
 
     EXPECT_FALSE(isfinite(running_area));
@@ -1000,9 +1000,10 @@ TEST_F(quadrature_cache_compensation_integration_test_t, accepted_areas_overflow
 
 TEST_F(quadrature_cache_compensation_integration_test_t, rejects_total_with_overflowed_compensation)
 {
-    EXPECT_THAT([&] { static_cast<void>(factory(&integrand, domain_end, tolerance, std::array{knot})); },
-        throws_diagnostic<error_t>(error_t{
-            .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = knot, .right = domain_end}));
+    EXPECT_THAT([&] { static_cast<void>(factory(&integrand, domain_end, tolerance, std::array{critical_point})); },
+        throws_diagnostic<error_t>(error_t{.reason = antiderivative_cache_error_reason_t::area_total_not_finite,
+            .left = critical_point,
+            .right = domain_end}));
 }
 
 // ====================================================================================================================

@@ -31,9 +31,9 @@ namespace crv::quadrature {
 /// mean over [a, x]. The residual is never assessed adaptively, whatever its geometry. A cached segment that was
 /// assessed when it was built does not certify a fresh subinterval of it, and no error estimate accompanies a residual.
 ///
-/// A narrow residual's samples may be unresolved; see gauss_kronrod_t::resolves(). That is routine, because cache
-/// boundaries and spline knots can lie a few steps apart, so queries do not reject it, substitute an endpoint, or use a
-/// different prefix. Its effect is limited instead by what the residual contributes:
+/// A narrow residual's samples may be unresolved; see gauss_kronrod_t::resolves(). That is routine, because a query
+/// coordinate can lie a few representable steps above a cache boundary. Queries therefore do not reject it, substitute
+/// an endpoint, or use a different prefix. Its effect is limited instead by what the residual contributes:
 ///
 /// - In exact arithmetic, with positive weights normalized to one and samples inside [a, x], the true mean and the
 ///   rule's mean both lie within the integrand's range on [a, x]. Their difference is at most the integrand's
@@ -47,10 +47,8 @@ namespace crv::quadrature {
 /// - The first residual, [0, x], has no such attenuation: its mean is the result.
 ///
 /// None of this is an error certificate for a query. It needs a quantitative bound on the integrand's variation, which
-/// no evaluator supplies. Design measurements on production sensitivity curves found algebraic attenuation near 1e-29
-/// relative or smaller and final gain differences up to 2.3e-16 relative; those are observations, not guarantees for
-/// arbitrary integrands. Production queries use coordinates from a normal fixed grid. Generic and NAST queries can be
-/// subnormal, where scaled rule operations keep their existing half-width underflow limitation.
+/// the integral does not supply. Subnormal residuals keep the existing half-width underflow limitation of scaled rule
+/// operations.
 template <typename t_integral_t> class antiderivative_t
 {
 public:

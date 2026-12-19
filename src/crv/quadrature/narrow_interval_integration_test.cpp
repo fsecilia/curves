@@ -50,7 +50,7 @@ struct quadrature_narrow_interval_integration_test_t : Test
         auto operator()(scalar_t x) const -> scalar_t { return x < location ? scalar_t{1} : scalar_t{1} + jump; }
     };
 
-    // matches the tolerance per unit width used for authored sensitivity curves
+    // tolerance per unit width, so each segment's share is this times its width
     static constexpr auto relative_tolerance = scalar_t{1e-10};
 
     static auto below(scalar_t x) -> scalar_t { return std::nextafter(x, scalar_t{0}); }
@@ -479,7 +479,7 @@ INSTANTIATE_TEST_SUITE_P(residuals, quadrature_residual_step_query_integration_t
 
 // Spacing just below 2048 equals the minimum refinement width. The same spacing one binade higher exceeds it, so
 // nothing but the midpoint itself stops refinement there. Construction once repeated the interval to the depth limit
-// and cached 67 segments, most with no width. This is outside the production domain of 256.
+// and cached 67 segments, most with no width.
 TEST_F(quadrature_narrow_interval_integration_test_t, interval_wider_than_minimum_cannot_be_assessed)
 {
     constexpr auto k = scalar_t{4096};
