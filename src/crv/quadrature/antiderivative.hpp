@@ -26,6 +26,31 @@ namespace crv::quadrature {
 /// accuracy.
 ///
 /// Exceptions from the integral propagate unchanged.
+///
+/// A query between cache boundaries combines the cached prefix at the previous boundary a with a residual integral or
+/// mean over [a, x]. The residual is never assessed adaptively, whatever its geometry. A cached segment that was
+/// assessed when it was built does not certify a fresh subinterval of it, and no error estimate accompanies a residual.
+///
+/// A narrow residual's samples may be unresolved; see gauss_kronrod_t::resolves(). That is routine, because cache
+/// boundaries and spline knots can lie a few steps apart, so queries do not reject it, substitute an endpoint, or use a
+/// different prefix. Its effect is limited instead by what the residual contributes:
+///
+/// - In exact arithmetic, with positive weights normalized to one and samples inside [a, x], the true mean and the
+///   rule's mean both lie within the integrand's range on [a, x]. Their difference is at most the integrand's
+///   oscillation there. The rule also rounds its values, weights, accumulation and scaling, so this is conditional, not
+///   a bound on the floating result. Zero oscillation does not make the floating mean exact.
+/// - F(x) adds the residual integral to the prefix, so an error delta in the residual mean changes F(x) by
+///   (x - a) delta.
+/// - For mean_integrand() with a > 0, hold the cached prefix and the represented ratio r = round(a/x) fixed. In exact
+///   arithmetic, changing the residual mean by delta changes the blend below by (1 - r) delta. The rounding of the
+///   ratio, the blend's own roundoff and the scaling of the prefix add to that separately.
+/// - The first residual, [0, x], has no such attenuation: its mean is the result.
+///
+/// None of this is an error certificate for a query. It needs a quantitative bound on the integrand's variation, which
+/// no evaluator supplies. Design measurements on production sensitivity curves found algebraic attenuation near 1e-29
+/// relative or smaller and final gain differences up to 2.3e-16 relative; those are observations, not guarantees for
+/// arbitrary integrands. Production queries use coordinates from a normal fixed grid. Generic and NAST queries can be
+/// subnormal, where scaled rule operations keep their existing half-width underflow limitation.
 template <typename t_integral_t> class antiderivative_t
 {
 public:

@@ -4,10 +4,14 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "transition_factory_builder.hpp"
+#include <crv/model/shaping/transitions/nast.hpp>
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/rules.hpp>
 #include <crv/test/test.hpp>
+#include <cmath>
 #include <gmock/gmock.h>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -173,6 +177,49 @@ TEST_F(transition_factory_builder_production_test_t, constructs_accurate_nast_an
 
     EXPECT_NEAR(actual, 0.0688874741344636, 2e-14);
 }
+
+// A query a few steps above a cache boundary uses a residual whose samples are unresolved. The quadrature for this
+// tolerance and depth splits [0, 0.5] into three segments, so 0.25, the first split, is a cache boundary. Across so
+// short a residual, F changes by the integrand times the width, to within rounding of the prefix.
+struct transition_factory_builder_residual_query_test_t : transition_factory_builder_production_test_t,
+                                                          WithParamInterface<int_t>
+{
+    static constexpr auto boundary = scalar_t{0.25};
+
+    struct query_t
+    {
+        scalar_t at_boundary;
+        scalar_t above_boundary;
+        int_t segment_count;
+    };
+
+    scalar_t const x = [] {
+        auto result = boundary;
+        for (auto step = int_t{0}; step < GetParam(); ++step) result = std::nextafter(result, scalar_t{1});
+        return result;
+    }();
+
+    auto query() const -> query_t
+    {
+        return factory(continuity_t::cinfinity, [this]<typename product_t>(product_t product) -> query_t {
+            return {.at_boundary = product.transition.antiderivative(boundary),
+                .above_boundary = product.transition.antiderivative(x),
+                .segment_count = product.quadrature_receipt ? product.quadrature_receipt->segment_count : int_t{0}};
+        });
+    }
+};
+
+TEST_P(transition_factory_builder_residual_query_test_t, residual_above_boundary_is_integrand_times_width)
+{
+    auto const result = query();
+    ASSERT_EQ(result.segment_count, 3);
+    ASSERT_FALSE(quadrature::rules::gauss_kronrod_t<scalar_t>{}.resolves(boundary, x));
+
+    auto const expected = result.at_boundary + nast_base_t<scalar_t>{}.value(boundary) * (x - boundary);
+    EXPECT_NEAR(result.above_boundary, expected, 2 * std::numeric_limits<scalar_t>::epsilon() * result.at_boundary);
+}
+
+INSTANTIATE_TEST_SUITE_P(steps, transition_factory_builder_residual_query_test_t, Values(1, 7, 117));
 
 } // namespace
 } // namespace crv::shaping::transitions::construction

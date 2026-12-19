@@ -88,8 +88,9 @@ public:
     /// \throws partition_exception_t<scalar_t> before evaluating the integrand if the domain or critical points are
     /// invalid
     /// \throws rule_exception_t<scalar_t> if the default rule cannot produce a valid result over some interval
-    /// \throws adaptive_exception_t<scalar_t> if an interval cannot be split to assess its error, rule results
-    /// cannot be combined, or a substituted rule returns an invalid one
+    /// \throws adaptive_exception_t<scalar_t> if a segment cannot be assessed, because it has no interior midpoint or
+    /// the rule's samples of it are unresolved, if rule results cannot be combined, or if a substituted rule returns an
+    /// invalid one. An unassessable seed is rejected before its integrand is sampled.
     /// \throws antiderivative_cache_exception_t<scalar_t> if adding accepted segments overflows the total area or error
     template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
         requires detail::quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>

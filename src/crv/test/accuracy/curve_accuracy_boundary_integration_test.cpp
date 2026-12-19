@@ -439,6 +439,25 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unspl
         "Curve accuracy run aborted: adaptive quadrature no_interior_midpoint; interval [3, 3.0000000000000004]\n");
 }
 
+TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unresolved_interval)
+{
+    auto const build_target
+        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
+    auto const right = std::nextafter(std::nextafter(scalar_t{3}, scalar_t{4}), scalar_t{4});
+    auto const knots = std::array{scalar_t{3}, right};
+
+    auto const status = boundary([&] {
+        static_cast<void>(build_target([](scalar_t x) { return x; }, scalar_t{4}, knots));
+        return EXIT_SUCCESS;
+    });
+
+    EXPECT_EQ(status, EXIT_FAILURE);
+    EXPECT_EQ(diagnostics.str(),
+        "Curve accuracy run aborted: adaptive quadrature unresolved_parent_geometry; interval [3, "
+        "3.0000000000000009]\n");
+}
+
 // The rule and refinement accept every segment, but the running total overflows at the last one.
 TEST_F(curve_accuracy_boundary_integration_test_t, real_cache_detects_overflowing_total_and_next_run_completes)
 {

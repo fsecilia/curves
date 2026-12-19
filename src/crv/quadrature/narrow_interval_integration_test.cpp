@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT
 
 /// \file
-/// \brief records unresolved quadrature behavior on intervals with few representable coordinates
+/// \brief quadrature contracts on intervals with few representable coordinates
 ///
-/// These tests describe what the code does today, not what it should do. Every expectation marked "unresolved" is a
-/// known defect, kept here so the adaptive assessment contract can be designed against a concrete case. Change such an
-/// expectation when that contract changes; do not preserve the behavior for its own sake.
+/// On such an interval, some of the rule's samples coincide or land on a bound; the rule calls that geometry
+/// unresolved. Direct rule operations keep sampling exactly as before, and their results there are documented rather
+/// than repaired. Adaptive construction never uses an estimate from unresolved samples as a baseline. A seed or parent
+/// with unresolved samples fails without publishing an antiderivative or a receipt. A resolved parent's unresolved
+/// children are accepted with the established two-level error, as a structural limit when it misses tolerance.
 ///
-/// The integrand steps from 1 to a higher value at k and takes the higher value at k itself. The interval [a, k], with
-/// a just below k, therefore lies wholly on the low side apart from its right bound. Some nodes round onto that bound
-/// and sample the high side. The mirrored interval [k, b] has no such sample and is integrated exactly.
+/// Cached antiderivative queries are unchanged: a residual between cache boundaries is never assessed, whatever its
+/// geometry, and a narrow residual's effect on the result is attenuated by its width.
+///
+/// The step integrand rises from 1 to a higher value at k and takes the higher value at k itself. The interval [a, k],
+/// with a just below k, therefore lies wholly on the low side apart from its right bound. Some nodes round onto that
+/// bound and sample the high side. The mirrored interval [k, b] has no such sample and is integrated exactly.
 ///
 /// \copyright Copyright (C) 2026 Frank Secilia
 
@@ -22,6 +27,7 @@
 #include <array>
 #include <cmath>
 #include <gmock/gmock.h>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
@@ -79,23 +85,37 @@ struct quadrature_narrow_rule_integration_test_t : quadrature_narrow_interval_in
     step_t const step{.location = k};
 };
 
-// unresolved: the area is 55% high, but the reported error covers only a tenth of that
+// the classification identifies the geometry behind each of the results below
+TEST_P(quadrature_narrow_rule_integration_test_t, geometry_below_step_is_unresolved)
+{
+    EXPECT_FALSE(rule.resolves(left, k));
+}
+
+// The area is 55% high, but the embedded error covers only a tenth of that. An embedded error from unresolved geometry
+// is not evidence of accuracy, which is why construction never relies on one.
 TEST_P(quadrature_narrow_rule_integration_test_t, estimate_understates_error_below_step)
 {
     auto const estimate = rule.estimate(left, k, step);
     EXPECT_GT(abs(estimate.sum - width), 10 * estimate.error);
 }
 
-// unresolved: a residual integral has no error channel at all
-TEST_P(quadrature_narrow_rule_integration_test_t, residual_integral_samples_wrong_side_below_step)
+// direct integration keeps its arithmetic on unresolved geometry; it has no error channel
+TEST_P(quadrature_narrow_rule_integration_test_t, integral_samples_wrong_side_below_step)
 {
     EXPECT_NEAR(rule.integrate(left, k, step) / width, 1.552, 1e-3);
 }
 
-// unresolved: a residual mean has no error channel either, and no small width to hide the discrepancy
-TEST_P(quadrature_narrow_rule_integration_test_t, residual_mean_samples_wrong_side_below_step)
+// the direct mean has no error channel either, and no small width to hide the discrepancy
+TEST_P(quadrature_narrow_rule_integration_test_t, mean_samples_wrong_side_below_step)
 {
     EXPECT_NEAR(rule.average(left, k, step), 1.552, 1e-3);
+}
+
+// unresolved geometry is not necessarily wrong: this interval has no sample on the far side of the step
+TEST_P(quadrature_narrow_rule_integration_test_t, unresolved_geometry_above_step_is_still_exact)
+{
+    ASSERT_FALSE(rule.resolves(k, above(k)));
+    EXPECT_EQ(rule.integrate(k, above(k), step), (above(k) - k) * (scalar_t{1} + step.jump));
 }
 
 INSTANTIATE_TEST_SUITE_P(steps, quadrature_narrow_rule_integration_test_t, Values(2.0, 3.0, 64.0));
@@ -150,6 +170,18 @@ TEST_P(quadrature_narrow_construction_integration_test_t, small_step_with_strict
     ASSERT_GT(area - width, 2 * relative_tolerance * width);
 
     EXPECT_THAT([&] { construct(step, left, k, domain_end); },
+        throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
+            .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = k}));
+}
+
+// a seed many steps wide is still rejected when its samples are unresolved
+TEST_P(quadrature_narrow_construction_integration_test_t, wider_unresolved_seed_cannot_be_assessed)
+{
+    auto left = k;
+    for (auto step = 0; step < 117; ++step) left = below(left);
+    ASSERT_FALSE(rule.resolves(left, k));
+
+    EXPECT_THAT([&] { construct({.location = k, .jump = 1e-9}, left, k, domain_end); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
             .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = k}));
 }
@@ -348,6 +380,102 @@ TEST_F(quadrature_seed_assessment_integration_test_t, unresolved_children_still_
 
     EXPECT_THROW(build(singular_at(left), left), domain_error_t);
 }
+
+// --------------------------------------------------------------------------------------------------------------------
+// residual queries
+//
+// A query just above a cache boundary a uses a residual over [a, x] whose samples are unresolved. Queries do not reject
+// that. Instead, the residual's effect is bounded by its width: an error delta in the residual mean changes F(x) by
+// (x - a) delta, and changes the conditioned mean by (1 - r) delta, where r is the represented ratio a/x. Rounding of
+// that ratio and of the final arithmetic adds to these separately, so each bound carries an explicit allowance for it.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct residual_query_case_t
+{
+    char const* name;
+    int_t steps_above_boundary;
+};
+
+struct quadrature_residual_query_integration_test_t : quadrature_narrow_interval_integration_test_t,
+                                                      WithParamInterface<residual_query_case_t>
+{
+    static constexpr auto boundary = scalar_t{3};
+    static constexpr auto domain_end = scalar_t{8};
+    static constexpr auto epsilon = std::numeric_limits<scalar_t>::epsilon();
+
+    scalar_t const x = [] {
+        auto result = boundary;
+        for (auto step = int_t{0}; step < GetParam().steps_above_boundary; ++step) result = above(result);
+        return result;
+    }();
+
+    // the represented ratio a/x and its rounding error; the fused residual of the division is exact
+    scalar_t const ratio = boundary / x;
+    scalar_t const ratio_rounding = abs(std::fma(ratio, x, -boundary)) / x;
+
+    // boundary is a partition point, so it is a cache boundary
+    template <typename integrand_t> static auto build(integrand_t integrand)
+    {
+        return factory_t{}(integrand, domain_end, domain_end * relative_tolerance, std::array{boundary}).antiderivative;
+    }
+};
+
+// smooth integrands of either sign: the queries succeed and match the analytic result
+TEST_P(quadrature_residual_query_integration_test_t, smooth_integral_matches_exact)
+{
+    ASSERT_FALSE(rule.resolves(boundary, x));
+    auto const antiderivative = build([](scalar_t t) { return -t * t; });
+    EXPECT_NEAR(antiderivative(x), -x * x * x / 3, 4 * epsilon * x * x * x / 3);
+}
+
+TEST_P(quadrature_residual_query_integration_test_t, smooth_mean_matches_exact)
+{
+    ASSERT_FALSE(rule.resolves(boundary, x));
+    auto const antiderivative = build([](scalar_t t) { return t * t; });
+    EXPECT_NEAR(antiderivative.mean_integrand(x), x * x / 3, 4 * epsilon * x * x / 3);
+}
+
+// The step is 1 up to and including the boundary and 2 above it, so the residual's samples at the boundary take the
+// wrong side. The raw residual mean misses 2 by more than half at one step and by about 1% when only the outermost
+// nodes touch the boundary, but the query attenuates that error.
+struct quadrature_residual_step_query_integration_test_t : quadrature_residual_query_integration_test_t
+{
+    static auto step(scalar_t t) -> scalar_t { return t <= boundary ? scalar_t{1} : scalar_t{2}; }
+
+    scalar_t const residual_mean = rule.average(boundary, x, &step);
+    scalar_t const residual_mean_error = abs(residual_mean - scalar_t{2});
+};
+
+TEST_P(quadrature_residual_step_query_integration_test_t, raw_residual_mean_samples_wrong_side)
+{
+    ASSERT_FALSE(rule.resolves(boundary, x));
+    EXPECT_GT(residual_mean_error, 1e-3);
+}
+
+TEST_P(quadrature_residual_step_query_integration_test_t, integral_error_is_bounded_by_residual_width)
+{
+    auto const exact = boundary + scalar_t{2} * (x - boundary);
+    auto const actual = build(&step)(x);
+    EXPECT_LE(abs(actual - exact), (x - boundary) * residual_mean_error + 2 * epsilon * exact);
+}
+
+TEST_P(quadrature_residual_step_query_integration_test_t, mean_error_is_attenuated_by_prefix_ratio)
+{
+    auto const exact = scalar_t{1} + (x - boundary) / x;
+    auto const actual = build(&step).mean_integrand(x);
+    auto const attenuation = (scalar_t{1} - ratio + ratio_rounding) * residual_mean_error;
+    EXPECT_LE(abs(actual - exact), attenuation + 2 * epsilon * exact);
+}
+
+residual_query_case_t const residual_query_cases[] = {
+    {"one_step", 1},
+    {"seven_steps", 7},
+    {"widest_unresolved", 117},
+};
+INSTANTIATE_TEST_SUITE_P(residuals, quadrature_residual_query_integration_test_t, ValuesIn(residual_query_cases),
+    test_name_generator_t<residual_query_case_t>{});
+INSTANTIATE_TEST_SUITE_P(residuals, quadrature_residual_step_query_integration_test_t, ValuesIn(residual_query_cases),
+    test_name_generator_t<residual_query_case_t>{});
 
 // Spacing just below 2048 equals the minimum refinement width. The same spacing one binade higher exceeds it, so
 // nothing but the midpoint itself stops refinement there. Construction once repeated the interval to the depth limit

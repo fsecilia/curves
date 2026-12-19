@@ -75,6 +75,24 @@ TEST_F(float128_adaptive_quadrature_test_t, reports_unsplittable_interval_at_its
         throws_diagnostic<error_t>(Field(&error_t::reason, adaptive_error_reason_t::no_interior_midpoint)));
 }
 
+// one interior scalar splits the interval, but the rule's samples of it are unresolved at this spacing too
+TEST_F(float128_adaptive_quadrature_test_t, reports_unresolved_interval_at_its_own_spacing)
+{
+    using error_t = adaptive_error_t<scalar_t>;
+    auto const knots = std::array{scalar_t{3.0Q}, scalar_t{3.0Q + 0x1p-110Q}};
+    EXPECT_THAT([&] { static_cast<void>(factory([](scalar_t x) { return x; }, 4.0Q, 1e-28Q, knots)); },
+        throws_diagnostic<error_t>(error_t{
+            .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = knots[0], .right = knots[1]}));
+}
+
+// a resolved interval whose halves are not is still accepted
+TEST_F(float128_adaptive_quadrature_test_t, accepts_resolved_interval_with_unresolved_halves)
+{
+    auto const knots = std::array{scalar_t{3.0Q}, scalar_t{3.0Q + 150 * 0x1p-111Q}};
+    auto const result = factory([](scalar_t x) { return x; }, 4.0Q, 1e-20Q, knots);
+    EXPECT_TRUE(abs(result.antiderivative(4.0Q) - 8.0Q) < 1e-28Q);
+}
+
 TEST_F(float128_adaptive_quadrature_test_t, rejects_overflowing_total_at_its_own_range)
 {
     using error_t = antiderivative_cache_error_t<scalar_t>;

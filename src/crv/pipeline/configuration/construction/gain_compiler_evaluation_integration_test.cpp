@@ -367,6 +367,29 @@ TEST_F(gain_compiler_synthetic_curve_test_t, adjacent_knots_preserve_published_g
     EXPECT_EQ(gain, published);
 }
 
+// Two steps apart, the knots leave an interval that can be split but whose samples are unresolved. It is rejected
+// before it is sampled, after the interval before it was accepted.
+TEST_F(gain_compiler_synthetic_curve_test_t, unresolved_knots_preserve_published_gain_and_recover)
+{
+    ASSERT_TRUE(compile(interpretation_t::sensitivity));
+    auto const published = gain;
+
+    auto const left = scalar_t{64};
+    auto const right = std::nextafter(std::nextafter(left, domain_end), domain_end);
+    evaluator.knots = {left, right};
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
+                                      .left = left,
+                                      .right = right,
+                                  }};
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+    EXPECT_EQ(gain, published);
+}
+
 // Each half of the domain has an area of 0.9 of the largest scalar. The rule and refinement accept both, so only adding
 // the second to the first can report this.
 struct gain_compiler_cache_failure_test_t : gain_compiler_synthetic_curve_test_t
