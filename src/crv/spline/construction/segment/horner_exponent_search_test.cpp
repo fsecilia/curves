@@ -19,6 +19,7 @@ struct horner_exponent_search_test_t : Test
     using source_t = horner_terms_t<term_t>;
     using unpacked_segment_t = traits_t::unpacked_segment_t;
     using result_t = std::optional<unpacked_segment_t>;
+    using build_result_t = std::expected<unpacked_segment_t, horner_candidate_rejection_t>;
     using quantized_t = std::optional<int8_t>;
 
     static constexpr auto layout
@@ -43,16 +44,15 @@ struct horner_exponent_search_test_t : Test
     struct mock_candidate_builder_t
     {
         virtual ~mock_candidate_builder_t() = default;
-        MOCK_METHOD(result_t, call, (source_t const&, horner_exponents_t, y_t, x_t, x_t), (const, noexcept));
+        MOCK_METHOD(build_result_t, call, (source_t const&, horner_exponents_t, y_t, x_t, x_t), (const, noexcept));
     };
     StrictMock<mock_candidate_builder_t> mock_build;
 
     struct candidate_builder_t
     {
-        using result_t = horner_exponent_search_test_t::result_t;
         mock_candidate_builder_t* mock;
         auto operator()(source_t const& source, horner_exponents_t exponents, y_t g0, x_t width,
-            x_t origin) const noexcept -> result_t
+            x_t origin) const noexcept -> build_result_t
         {
             return mock->call(source, exponents, g0, width, origin);
         }
@@ -65,6 +65,9 @@ struct horner_exponent_search_test_t : Test
     x_t const width = x_t::literal(5);
     x_t const origin = x_t::literal(7);
     unpacked_segment_t const candidate{{3, 0}, {-5, 1}, {7, -1}, g0};
+    std::unexpected<horner_candidate_rejection_t> const unencodable{horner_candidate_rejection_t::unencodable};
+    std::unexpected<horner_candidate_rejection_t> const unsafe{horner_candidate_rejection_t::unsafe};
+    std::unexpected<horner_candidate_rejection_t> const range_unproved{horner_candidate_rejection_t::range_unproved};
 
     auto expect_quantize(term_t term, int_t exponent, quantized_t result) -> void
     {
@@ -91,7 +94,7 @@ struct horner_exponent_search_test_t : Test
         expect_quantize(source.b, -1, 1);
     }
 
-    auto expect_candidate(horner_exponents_t exponents, result_t result) -> void
+    auto expect_candidate(horner_exponents_t exponents, build_result_t result) -> void
     {
         EXPECT_CALL(mock_build, call(source, exponents, g0, width, origin)).WillOnce(Return(result));
     }
@@ -194,10 +197,10 @@ TEST_F(horner_exponent_search_test_t, revisits_earlier_allocations_and_breaks_ti
     expect_d_fits_all();
     expect_c_fits_all();
     expect_b_fits_all();
-    expect_candidate({-1, -1, -1}, std::nullopt);
-    expect_candidate({0, -1, -1}, std::nullopt);
-    expect_candidate({0, 0, -1}, std::nullopt);
-    expect_candidate({1, 0, -1}, std::nullopt);
+    expect_candidate({-1, -1, -1}, unencodable);
+    expect_candidate({0, -1, -1}, unsafe);
+    expect_candidate({0, 0, -1}, unencodable);
+    expect_candidate({1, 0, -1}, unsafe);
     expect_candidate({0, 0, 0}, candidate);
     EXPECT_EQ(sut(source, g0, width, origin), candidate);
 }
@@ -208,14 +211,50 @@ TEST_F(horner_exponent_search_test_t, visits_every_remaining_allocation_once_bef
     expect_d_fits_all();
     expect_c_fits_all();
     expect_b_fits_all();
-    expect_candidate({-1, -1, -1}, std::nullopt);
-    expect_candidate({0, -1, -1}, std::nullopt);
-    expect_candidate({0, 0, -1}, std::nullopt);
-    expect_candidate({1, 0, -1}, std::nullopt);
-    expect_candidate({0, 0, 0}, std::nullopt);
-    expect_candidate({1, 0, 0}, std::nullopt);
-    expect_candidate({1, 1, 0}, std::nullopt);
-    expect_candidate({2, 1, 0}, std::nullopt);
+    expect_candidate({-1, -1, -1}, unencodable);
+    expect_candidate({0, -1, -1}, unsafe);
+    expect_candidate({0, 0, -1}, unencodable);
+    expect_candidate({1, 0, -1}, unsafe);
+    expect_candidate({0, 0, 0}, unencodable);
+    expect_candidate({1, 0, 0}, unsafe);
+    expect_candidate({1, 1, 0}, unencodable);
+    expect_candidate({2, 1, 0}, unsafe);
+    EXPECT_EQ(sut(source, g0, width, origin), std::nullopt);
+}
+
+// The search refines rather than trying later allocations once a range proof fails. StrictMock rejects any further
+// builder call, so these also show that no later allocation is tried.
+TEST_F(horner_exponent_search_test_t, stops_at_unproved_range_of_finest_allocation)
+{
+    InSequence sequence;
+    expect_d_fits_all();
+    expect_c_fits_all();
+    expect_b_fits_all();
+    expect_candidate({-1, -1, -1}, range_unproved);
+    EXPECT_EQ(sut(source, g0, width, origin), std::nullopt);
+}
+
+TEST_F(horner_exponent_search_test_t, stops_at_unproved_range_after_unencodable_allocation)
+{
+    InSequence sequence;
+    expect_d_fits_all();
+    expect_c_fits_all();
+    expect_b_fits_all();
+    expect_candidate({-1, -1, -1}, unencodable);
+    expect_candidate({0, -1, -1}, range_unproved);
+    EXPECT_EQ(sut(source, g0, width, origin), std::nullopt);
+}
+
+TEST_F(horner_exponent_search_test_t, stops_at_unproved_range_after_unsafe_allocations)
+{
+    InSequence sequence;
+    expect_d_fits_all();
+    expect_c_fits_all();
+    expect_b_fits_all();
+    expect_candidate({-1, -1, -1}, unsafe);
+    expect_candidate({0, -1, -1}, unencodable);
+    expect_candidate({0, 0, -1}, unsafe);
+    expect_candidate({1, 0, -1}, range_unproved);
     EXPECT_EQ(sut(source, g0, width, origin), std::nullopt);
 }
 

@@ -299,7 +299,22 @@ private:
     }
 };
 
+/// outcome of validating a runtime segment over a closed coordinate interval
+///
+/// unsafe means the validator could not establish that the runtime arithmetic stays representable. range_unproved
+/// means the arithmetic is proved safe, but a conservative proof that the induced gain stays inside y_t failed. It is a
+/// proof failure, not a witnessed overflow: the encoded gain may still fit.
+enum class segment_validation_t
+{
+    valid,
+    unsafe,
+    range_unproved,
+};
+
 /// proves arithmetic safety for the runtime segment over a closed coordinate interval
+///
+/// This validator mirrors an evaluator that saturates S to y_t, so it has no separate output-range proof and never
+/// reports range_unproved.
 template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propagator_t> struct segment_validator_t
 {
     using unpacked_segment_t = traits_t::unpacked_segment_t;
@@ -329,8 +344,17 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
     /// proves evaluator arithmetic safe for every local coordinate in [0, u_max]
     constexpr auto operator()(unpacked_segment_t const& unpacked_segment, x_t u_max, x_t x0) const noexcept -> bool
     {
-        if (u_max < x_t{0} || x0 < x_t{0}) return false;
-        if (u_max.value > max<x_value_t>() - x0.value) return false;
+        return classify(unpacked_segment, u_max, x0) == segment_validation_t::valid;
+    }
+
+    /// proves evaluator arithmetic safe for every local coordinate in [0, u_max], reporting why a proof failed
+    constexpr auto classify(unpacked_segment_t const& unpacked_segment, x_t u_max, x_t x0) const noexcept
+        -> segment_validation_t
+    {
+        using enum segment_validation_t;
+
+        if (u_max < x_t{0} || x0 < x_t{0}) return unsafe;
+        if (u_max.value > max<x_value_t>() - x0.value) return unsafe;
         auto bounds = bounds_t{
             .lower = unpacked_segment.d.significand,
             .upper = unpacked_segment.d.significand,
@@ -338,19 +362,19 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
         auto const coordinates = bounds_t{.lower = 0, .upper = int_cast<narrow_t>(u_max.value)};
         if (!propagate.try_apply(bounds, unpacked_segment.c.significand, unpacked_segment.d.shift, coordinates))
         {
-            return false;
+            return unsafe;
         }
         if (!propagate.try_apply(bounds, unpacked_segment.b.significand, unpacked_segment.c.shift, coordinates))
         {
-            return false;
+            return unsafe;
         }
 
         auto s_bounds = aligned_bounds_t{};
-        if (!propagate.try_align(bounds, unpacked_segment.b.shift, s_bounds)) return false;
+        if (!propagate.try_align(bounds, unpacked_segment.b.shift, s_bounds)) return unsafe;
         // Saturate both endpoints as the evaluator does, even when the entire interval lies outside y_t.
         s_bounds.lower = int_cast<wide_t>(saturate_cast<y_value_t>(s_bounds.lower));
         s_bounds.upper = int_cast<wide_t>(saturate_cast<y_value_t>(s_bounds.upper));
-        if (x0 == x_t{0}) return true;
+        if (x0 == x_t{0}) return valid;
 
         // correction delta must be representable before multiplication/division
         auto const g0 = int_cast<wide_t>(unpacked_segment.g0.value);
@@ -358,14 +382,14 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
         auto const delta_upper = g0 - s_bounds.lower;
         auto const y_min = int_cast<wide_t>(min<y_value_t>());
         auto const y_max = int_cast<wide_t>(max<y_value_t>());
-        if (delta_lower < y_min || delta_upper > y_max) return false;
+        if (delta_lower < y_min || delta_upper > y_max) return unsafe;
 
         auto const x0_wide = int_cast<wide_t>(x0.value);
         auto const product_lower = delta_lower < 0 ? delta_lower * x0_wide : wide_t{0};
         auto const product_upper = delta_upper > 0 ? delta_upper * x0_wide : wide_t{0};
         auto const product_min = int_cast<wide_t>(min<correction_product_value_t>());
         auto const product_max = int_cast<wide_t>(max<correction_product_value_t>());
-        if (product_lower < product_min || product_upper > product_max) return false;
+        if (product_lower < product_min || product_upper > product_max) return unsafe;
 
         // fast division adds divisor/2 to the unsigned product magnitude before dividing
         using unsigned_product_t = make_unsigned_t<correction_product_value_t>;
@@ -373,11 +397,11 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
             unsigned_magnitude(int_cast<correction_product_value_t>(product_upper)));
         auto const x_max = int_cast<unsigned_product_t>(x0.value + u_max.value);
         auto const divide_bias = x_max >> 1;
-        if (max_product_magnitude > max<unsigned_product_t>() - divide_bias) return false;
+        if (max_product_magnitude > max<unsigned_product_t>() - divide_bias) return unsafe;
 
         // x0/x is in (0, 1], so rounded correction magnitude cannot exceed delta. The final sum therefore stays
         // between s and g0 and is representable once delta itself is representable.
-        return true;
+        return valid;
     }
 
 private:

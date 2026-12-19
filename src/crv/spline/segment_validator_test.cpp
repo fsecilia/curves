@@ -82,23 +82,23 @@ struct segment_validator_test_t : Test
 
 TEST_F(segment_validator_test_t, rejects_negative_width)
 {
-    EXPECT_FALSE(sut(unpacked, x_t::literal(-1), x_t{}));
+    EXPECT_EQ(sut.classify(unpacked, x_t::literal(-1), x_t{}), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_negative_origin)
 {
-    EXPECT_FALSE(sut(unpacked, width, x_t::literal(-1)));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t::literal(-1)), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_unrepresentable_endpoint)
 {
-    EXPECT_FALSE(sut(unpacked, width, max<x_t>()));
+    EXPECT_EQ(sut.classify(unpacked, width, max<x_t>()), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_failed_first_step)
 {
     expect_first_step(false);
-    EXPECT_FALSE(sut(unpacked, width, x_t{}));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t{}), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_failed_second_step)
@@ -106,7 +106,7 @@ TEST_F(segment_validator_test_t, rejects_failed_second_step)
     InSequence sequence;
     expect_first_step(true);
     expect_second_step(false);
-    EXPECT_FALSE(sut(unpacked, width, x_t{}));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t{}), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_failed_alignment)
@@ -115,7 +115,7 @@ TEST_F(segment_validator_test_t, rejects_failed_alignment)
     expect_first_step(true);
     expect_second_step(true);
     expect_alignment({}, false);
-    EXPECT_FALSE(sut(unpacked, width, x_t{}));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t{}), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, accepts_aligned_origin_segment)
@@ -124,7 +124,7 @@ TEST_F(segment_validator_test_t, accepts_aligned_origin_segment)
     expect_first_step(true);
     expect_second_step(true);
     expect_alignment({-22, 26});
-    EXPECT_TRUE(sut(unpacked, width, x_t{}));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t{}), segment_validation_t::valid);
 }
 
 TEST_F(segment_validator_test_t, accepts_representable_nonzero_origin_correction)
@@ -133,7 +133,7 @@ TEST_F(segment_validator_test_t, accepts_representable_nonzero_origin_correction
     expect_first_step(true);
     expect_second_step(true);
     expect_alignment({-22, 26});
-    EXPECT_TRUE(sut(unpacked, width, x_t::literal(17)));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t::literal(17)), segment_validation_t::valid);
 }
 
 TEST_F(segment_validator_test_t, rejects_unrepresentable_positive_correction)
@@ -142,7 +142,7 @@ TEST_F(segment_validator_test_t, rejects_unrepresentable_positive_correction)
     expect_first_step(true);
     expect_second_step(true);
     expect_alignment({min<int64_t>(), 0});
-    EXPECT_FALSE(sut(unpacked, width, x_t::literal(17)));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t::literal(17)), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, rejects_unrepresentable_negative_correction)
@@ -153,7 +153,7 @@ TEST_F(segment_validator_test_t, rejects_unrepresentable_negative_correction)
     expect_alignment({0, max<int64_t>()});
     auto segment = unpacked;
     segment.g0 = y_t::literal(-15);
-    EXPECT_FALSE(sut(segment, width, x_t::literal(17)));
+    EXPECT_EQ(sut.classify(segment, width, x_t::literal(17)), segment_validation_t::unsafe);
 }
 
 TEST_F(segment_validator_test_t, accepts_representable_correction_after_saturation)
@@ -162,14 +162,14 @@ TEST_F(segment_validator_test_t, accepts_representable_correction_after_saturati
     expect_first_step(true);
     expect_second_step(true);
     expect_alignment({0, int128_t{max<int64_t>()} + 1});
-    EXPECT_TRUE(sut(unpacked, width, x_t::literal(17)));
+    EXPECT_EQ(sut.classify(unpacked, width, x_t::literal(17)), segment_validation_t::valid);
 }
 
 struct saturation_case_t
 {
     segment_validator_test_t::aligned_bounds_t aligned;
     int64_t g0;
-    bool safe;
+    segment_validation_t expected;
 };
 
 struct segment_saturation_test_t : segment_validator_test_t, WithParamInterface<saturation_case_t>
@@ -177,15 +177,15 @@ struct segment_saturation_test_t : segment_validator_test_t, WithParamInterface<
 
 saturation_case_t const saturation_cases[] = {
     // partially below, or spanning, the output range
-    {{int128_t{min<int64_t>()} - 1, 0}, -1, true},
-    {{int128_t{min<int64_t>()} - 1, int128_t{max<int64_t>()} + 1}, 0, false},
+    {{int128_t{min<int64_t>()} - 1, 0}, -1, segment_validation_t::valid},
+    {{int128_t{min<int64_t>()} - 1, int128_t{max<int64_t>()} + 1}, 0, segment_validation_t::unsafe},
     // entirely above the output range
-    {{int128_t{max<int64_t>()} + 1, max<int128_t>()}, -1, true},
-    {{max<int128_t>(), max<int128_t>()}, -2, false},
+    {{int128_t{max<int64_t>()} + 1, max<int128_t>()}, -1, segment_validation_t::valid},
+    {{max<int128_t>(), max<int128_t>()}, -2, segment_validation_t::unsafe},
     // entirely below the output range
-    {{min<int128_t>(), int128_t{min<int64_t>()} - 1}, -1, true},
-    {{min<int128_t>(), min<int128_t>()}, 0, false},
-    {{min<int128_t>(), min<int128_t>()}, 1, false},
+    {{min<int128_t>(), int128_t{min<int64_t>()} - 1}, -1, segment_validation_t::valid},
+    {{min<int128_t>(), min<int128_t>()}, 0, segment_validation_t::unsafe},
+    {{min<int128_t>(), min<int128_t>()}, 1, segment_validation_t::unsafe},
 };
 
 TEST_P(segment_saturation_test_t, validates_correction_from_saturated_interval)
@@ -197,7 +197,7 @@ TEST_P(segment_saturation_test_t, validates_correction_from_saturated_interval)
     expect_alignment(test_case.aligned);
     auto segment = unpacked;
     segment.g0 = y_t::literal(test_case.g0);
-    EXPECT_EQ(sut(segment, width, x_t::literal(17)), test_case.safe);
+    EXPECT_EQ(sut.classify(segment, width, x_t::literal(17)), test_case.expected);
 }
 
 INSTANTIATE_TEST_SUITE_P(cases, segment_saturation_test_t, ValuesIn(saturation_cases));
@@ -210,6 +210,14 @@ TEST_F(segment_validator_test_t, validates_the_unpacked_segment)
     expect_second_step(true);
     expect_alignment({-22, 26});
     EXPECT_TRUE(sut(mock_segment, width, x_t::literal(17)));
+}
+
+TEST_F(segment_validator_test_t, rejects_through_boolean_interface)
+{
+    InSequence sequence;
+    expect_first_step(true);
+    expect_second_step(false);
+    EXPECT_FALSE(sut(unpacked, width, x_t{}));
 }
 
 } // namespace

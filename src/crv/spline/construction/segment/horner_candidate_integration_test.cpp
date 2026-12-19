@@ -17,6 +17,9 @@ namespace {
 
 struct horner_candidate_integration_test_t : Test
 {
+    static constexpr auto unencodable = std::unexpected{horner_candidate_rejection_t::unencodable};
+    static constexpr auto unsafe = std::unexpected{horner_candidate_rejection_t::unsafe};
+
     using scalar_t = float_t;
     using policy_t = default_spline_policy_t<scalar_t, prod_pipeline_config_t>;
     using x_t = policy_t::x_t;
@@ -107,19 +110,19 @@ TEST_F(horner_candidate_integration_test_t, preserves_nonzero_origin_correction)
 TEST_F(horner_candidate_integration_test_t, rejects_unrepresentable_coefficient)
 {
     auto const source = source_t{{3, 102}, {0, 0}, {0, 0}};
-    EXPECT_EQ(build(source, ordinary_exponents, y_t{0}, one_quantum, x_t{0}), std::nullopt);
+    EXPECT_EQ(build(source, ordinary_exponents, y_t{0}, one_quantum, x_t{0}), unencodable);
 }
 
 TEST_F(horner_candidate_integration_test_t, rejects_intermediate_overflow)
 {
     auto const source = source_t{{3, 102}, {0, 0}, {0, 0}};
-    EXPECT_EQ(build(source, narrow_exponents, y_t{0}, x_t{1}, x_t{0}), std::nullopt);
+    EXPECT_EQ(build(source, narrow_exponents, y_t{0}, x_t{1}, x_t{0}), unsafe);
 }
 
 TEST_F(horner_candidate_integration_test_t, rejects_second_intermediate_overflow)
 {
     auto const source = source_t{{0, 0}, {3, 50}, {0, 0}};
-    EXPECT_EQ(build(source, narrow_exponents, y_t{0}, x_t{1}, x_t{0}), std::nullopt);
+    EXPECT_EQ(build(source, narrow_exponents, y_t{0}, x_t{1}, x_t{0}), unsafe);
 }
 
 TEST_F(horner_candidate_integration_test_t, permits_safe_saturation)
@@ -136,7 +139,7 @@ TEST_F(horner_candidate_integration_test_t, rejects_unsafe_origin_correction)
 {
     auto const source = source_t{{0, 0}, {0, 0}, {1, 11}};
     auto const exponents = horner_exponents_t{115, 63, 11};
-    EXPECT_EQ(build(source, exponents, y_t::literal(min<int64_t>()), x_t{1}, x_t{1}), std::nullopt);
+    EXPECT_EQ(build(source, exponents, y_t::literal(min<int64_t>()), x_t{1}, x_t{1}), unsafe);
 }
 
 TEST_F(horner_candidate_integration_test_t, preserves_radix_at_final_right_shift_limit)
@@ -154,17 +157,17 @@ TEST_F(horner_candidate_integration_test_t, rejects_out_of_range_final_radix_ins
 {
     auto const source = source_t{{0, 0}, {1, -64}, {0, 0}};
     auto const exponents = horner_exponents_t{-64, -116, -117};
-    EXPECT_EQ(build(source, exponents, y_t{0}, x_t{256}, x_t{0}), std::nullopt);
+    EXPECT_EQ(build(source, exponents, y_t{0}, x_t{256}, x_t{0}), unencodable);
 }
 
 TEST_F(horner_candidate_integration_test_t, rejects_unrepresentable_right_coordinate)
 {
-    EXPECT_EQ(build(ordinary_source, ordinary_exponents, y_t{0}, x_t{1}, x_t::literal(max<int64_t>())), std::nullopt);
+    EXPECT_EQ(build(ordinary_source, ordinary_exponents, y_t{0}, x_t{1}, x_t::literal(max<int64_t>())), unsafe);
 }
 
 TEST_F(horner_candidate_integration_test_t, rejects_negative_origin)
 {
-    EXPECT_EQ(build(ordinary_source, ordinary_exponents, y_t{0}, x_t{1}, x_t::literal(-1)), std::nullopt);
+    EXPECT_EQ(build(ordinary_source, ordinary_exponents, y_t{0}, x_t{1}, x_t::literal(-1)), unsafe);
 }
 
 } // namespace

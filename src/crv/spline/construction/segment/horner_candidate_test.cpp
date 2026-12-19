@@ -43,18 +43,21 @@ struct horner_candidate_test_t : Test
     struct mock_segment_validator_t
     {
         virtual ~mock_segment_validator_t() = default;
-        MOCK_METHOD(bool, call, (unpacked_segment_t const&, x_t, x_t), (const, noexcept));
+        MOCK_METHOD(segment_validation_t, classify, (unpacked_segment_t const&, x_t, x_t), (const, noexcept));
     };
     StrictMock<mock_segment_validator_t> mock_validate;
 
     struct segment_validator_t
     {
         mock_segment_validator_t* mock;
-        auto operator()(unpacked_segment_t const& segment, x_t width, x_t origin) const noexcept -> bool
+        auto classify(unpacked_segment_t const& segment, x_t width, x_t origin) const noexcept -> segment_validation_t
         {
-            return mock->call(segment, width, origin);
+            return mock->classify(segment, width, origin);
         }
     };
+
+    using rejection_t = horner_candidate_rejection_t;
+    static constexpr auto unencodable = std::unexpected{rejection_t::unencodable};
 
     using sut_t = horner_candidate_builder_t<traits_t, x_t, layout, coefficient_quantizer_t, segment_validator_t>;
     sut_t sut{.quantize = {&mock_quantize}, .validate = {&mock_validate}};
@@ -80,12 +83,12 @@ struct horner_candidate_test_t : Test
 
 TEST_F(horner_candidate_test_t, rejects_empty_interval)
 {
-    EXPECT_EQ(sut(source, exponents, g0, x_t{0}, origin), std::nullopt);
+    EXPECT_EQ(sut(source, exponents, g0, x_t{0}, origin), unencodable);
 }
 
 TEST_F(horner_candidate_test_t, rejects_negative_width)
 {
-    EXPECT_EQ(sut(source, exponents, g0, x_t::literal(-1), origin), std::nullopt);
+    EXPECT_EQ(sut(source, exponents, g0, x_t::literal(-1), origin), unencodable);
 }
 
 struct invalid_exponents_test_t : horner_candidate_test_t, WithParamInterface<horner_exponents_t>
@@ -108,7 +111,7 @@ horner_exponents_t const invalid_exponents[] = {
 
 TEST_P(invalid_exponents_test_t, rejects_unencodable_shifts_before_quantization)
 {
-    EXPECT_EQ(sut(source, GetParam(), g0, width, origin), std::nullopt);
+    EXPECT_EQ(sut(source, GetParam(), g0, width, origin), unencodable);
 }
 
 INSTANTIATE_TEST_SUITE_P(cases, invalid_exponents_test_t, ValuesIn(invalid_exponents));
@@ -116,7 +119,7 @@ INSTANTIATE_TEST_SUITE_P(cases, invalid_exponents_test_t, ValuesIn(invalid_expon
 TEST_F(horner_candidate_test_t, rejects_unrepresentable_d)
 {
     expect_d(std::nullopt);
-    EXPECT_EQ(sut(source, exponents, g0, width, origin), std::nullopt);
+    EXPECT_EQ(sut(source, exponents, g0, width, origin), unencodable);
 }
 
 TEST_F(horner_candidate_test_t, rejects_unrepresentable_c)
@@ -124,7 +127,7 @@ TEST_F(horner_candidate_test_t, rejects_unrepresentable_c)
     InSequence sequence;
     expect_d(7);
     expect_c(std::nullopt);
-    EXPECT_EQ(sut(source, exponents, g0, width, origin), std::nullopt);
+    EXPECT_EQ(sut(source, exponents, g0, width, origin), unencodable);
 }
 
 TEST_F(horner_candidate_test_t, rejects_unrepresentable_b)
@@ -133,19 +136,35 @@ TEST_F(horner_candidate_test_t, rejects_unrepresentable_b)
     expect_d(7);
     expect_c(-3);
     expect_b(std::nullopt);
-    EXPECT_EQ(sut(source, exponents, g0, width, origin), std::nullopt);
+    EXPECT_EQ(sut(source, exponents, g0, width, origin), unencodable);
 }
 
-TEST_F(horner_candidate_test_t, rejects_unsafe_candidate)
+struct validation_rejection_case_t
+{
+    segment_validation_t validation;
+    horner_candidate_rejection_t rejection;
+};
+
+struct validation_rejection_test_t : horner_candidate_test_t, WithParamInterface<validation_rejection_case_t>
+{};
+
+validation_rejection_case_t const validation_rejection_cases[] = {
+    {segment_validation_t::unsafe, horner_candidate_rejection_t::unsafe},
+    {segment_validation_t::range_unproved, horner_candidate_rejection_t::range_unproved},
+};
+
+TEST_P(validation_rejection_test_t, reports_why_validation_rejected_the_candidate)
 {
     InSequence sequence;
     expect_d(7);
     expect_c(-3);
     expect_b(5);
-    EXPECT_CALL(mock_validate, call((unpacked_segment_t{{7, 1}, {-3, 2}, {5, 2}, g0}), width, origin))
-        .WillOnce(Return(false));
-    EXPECT_EQ(sut(source, exponents, g0, width, origin), std::nullopt);
+    EXPECT_CALL(mock_validate, classify((unpacked_segment_t{{7, 1}, {-3, 2}, {5, 2}, g0}), width, origin))
+        .WillOnce(Return(GetParam().validation));
+    EXPECT_EQ(sut(source, exponents, g0, width, origin), std::unexpected{GetParam().rejection});
 }
+
+INSTANTIATE_TEST_SUITE_P(cases, validation_rejection_test_t, ValuesIn(validation_rejection_cases));
 
 struct accepted_case_t
 {
@@ -177,7 +196,7 @@ TEST_P(accepted_candidate_test_t, preserves_selected_radices_and_injected_signif
     EXPECT_CALL(mock_quantize, call(source.d, e.d, -32, 31)).WillOnce(Return(q.d));
     EXPECT_CALL(mock_quantize, call(source.c, e.c, -32, 31)).WillOnce(Return(q.c));
     EXPECT_CALL(mock_quantize, call(source.b, e.b, -16, 15)).WillOnce(Return(q.b));
-    EXPECT_CALL(mock_validate, call(expected, width, origin)).WillOnce(Return(true));
+    EXPECT_CALL(mock_validate, classify(expected, width, origin)).WillOnce(Return(segment_validation_t::valid));
     EXPECT_EQ(sut(source, e, g0, width, origin), expected);
 }
 

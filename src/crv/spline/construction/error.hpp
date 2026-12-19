@@ -21,6 +21,10 @@ enum class spline_construction_error_reason_t
     segment_budget_exhausted,
     minimum_interval_width,
     gain_anchor_not_representable,
+
+    // The exponent search found no admissible encoding under its policy. The search stops at the first unproved output
+    // range rather than trying every allocation, so this does not prove that no encoding exists. The interval factory
+    // turns it into mandatory refinement, so spline generation reports the refinement failure instead.
     segment_not_representable,
     locator_not_representable,
     tangent_not_representable,

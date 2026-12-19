@@ -29,12 +29,20 @@ namespace crv::spline {
 /// This favors retaining precision across the chain instead of exhausting one coefficient's precision before
 /// reconsidering another. It is a deterministic search order, not a bound on approximation error or a proof of
 /// optimality. Only the injected candidate builder decides whole-segment arithmetic safety.
+///
+/// The search is deliberately not exhaustive. It continues past allocations that are unencodable or whose arithmetic
+/// cannot be proved safe, but stops without a candidate at the first allocation whose arithmetic is safe and whose
+/// output-range proof fails, even after earlier rejections of other kinds. That is a refinement-first policy, not a
+/// proof that no allocation is admissible: a later allocation quantizes the coefficients differently and could pass,
+/// and the range proof is conservative. Construction then refines the interval instead of trying progressively
+/// coarser coefficients, which near a failed range proof have so far given degenerate encodings.
 template <typename traits_t, is_fixed x_t, segment_layout_t segment_layout, typename coefficient_quantizer_t,
     typename candidate_builder_t>
 struct horner_exponent_search_t
 {
     using y_t = traits_t::y_t;
-    using result_t = candidate_builder_t::result_t;
+    using unpacked_segment_t = traits_t::unpacked_segment_t;
+    using result_t = std::optional<unpacked_segment_t>;
     using exponent_arithmetic_t = widened_t<int_t>;
     using range_t = integer_interval_t<exponent_arithmetic_t>;
     using field_layout_t = spline::field_layout_t<typename traits_t::packed_field_t>;
@@ -45,7 +53,8 @@ struct horner_exponent_search_t
     [[no_unique_address]] coefficient_quantizer_t quantize;
     [[no_unique_address]] candidate_builder_t build;
 
-    /// returns the first admissible candidate in precision order, or no candidate after exhaustion
+    /// returns the first admissible candidate in precision order, or no candidate after exhaustion or at the first
+    /// allocation whose output range could not be proved
     template <signed_integral source_t>
     constexpr auto operator()(
         horner_terms_t<scaled_int_t<source_t>> const& source, y_t g0, x_t width, x_t origin) const noexcept -> result_t
@@ -95,7 +104,9 @@ struct horner_exponent_search_t
                         .c = int_cast<int_t>(ec),
                         .b = int_cast<int_t>(eb),
                     };
-                    if (auto candidate = build(source, exponents, g0, width, origin)) return candidate;
+                    auto const candidate = build(source, exponents, g0, width, origin);
+                    if (candidate) return *candidate;
+                    if (candidate.error() == horner_candidate_rejection_t::range_unproved) return std::nullopt;
                 }
             }
         }
