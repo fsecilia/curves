@@ -335,9 +335,15 @@ template <typename traits_t, is_fixed x_t, is_fixed y_t, typename bounds_propaga
             .lower = unpacked_segment.d.significand,
             .upper = unpacked_segment.d.significand,
         };
-        auto const width = int_cast<narrow_t>(u_max.value);
-        if (!propagate.try_apply(bounds, unpacked_segment.c.significand, unpacked_segment.d.shift, width)) return false;
-        if (!propagate.try_apply(bounds, unpacked_segment.b.significand, unpacked_segment.c.shift, width)) return false;
+        auto const coordinates = bounds_t{.lower = 0, .upper = int_cast<narrow_t>(u_max.value)};
+        if (!propagate.try_apply(bounds, unpacked_segment.c.significand, unpacked_segment.d.shift, coordinates))
+        {
+            return false;
+        }
+        if (!propagate.try_apply(bounds, unpacked_segment.b.significand, unpacked_segment.c.shift, coordinates))
+        {
+            return false;
+        }
 
         auto s_bounds = aligned_bounds_t{};
         if (!propagate.try_align(bounds, unpacked_segment.b.shift, s_bounds)) return false;

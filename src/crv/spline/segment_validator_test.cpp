@@ -22,7 +22,7 @@ struct segment_validator_test_t : Test
     struct mock_propagator_t
     {
         virtual ~mock_propagator_t() = default;
-        MOCK_METHOD(bool, try_apply, (bounds_t&, int64_t, int_t, int64_t), (const, noexcept));
+        MOCK_METHOD(bool, try_apply, (bounds_t&, int64_t, int_t, bounds_t), (const, noexcept));
         MOCK_METHOD(bool, try_align, (bounds_t, int_t, aligned_bounds_t&), (const, noexcept));
     };
     StrictMock<mock_propagator_t> mock_propagator;
@@ -30,9 +30,9 @@ struct segment_validator_test_t : Test
     struct propagator_t
     {
         mock_propagator_t* mock;
-        auto try_apply(bounds_t& bounds, int64_t coefficient, int_t shift, int64_t width) const noexcept -> bool
+        auto try_apply(bounds_t& bounds, int64_t coefficient, int_t shift, bounds_t coordinates) const noexcept -> bool
         {
-            return mock->try_apply(bounds, coefficient, shift, width);
+            return mock->try_apply(bounds, coefficient, shift, coordinates);
         }
         auto try_align(bounds_t bounds, int_t shift, aligned_bounds_t& result) const noexcept -> bool
         {
@@ -57,18 +57,19 @@ struct segment_validator_test_t : Test
         .g0 = y_t::literal(15),
     };
     static constexpr auto width = x_t::literal(23);
+    static constexpr auto coordinates = bounds_t{0, width.value};
     static constexpr auto first = bounds_t{-5, 7};
     static constexpr auto second = bounds_t{-11, 13};
 
     auto expect_first_step(bool success) -> void
     {
-        EXPECT_CALL(mock_propagator, try_apply(Eq(bounds_t{3, 3}), -5, 1, width.value))
+        EXPECT_CALL(mock_propagator, try_apply(Eq(bounds_t{3, 3}), -5, 1, coordinates))
             .WillOnce(DoAll(SetArgReferee<0>(first), Return(success)));
     }
 
     auto expect_second_step(bool success) -> void
     {
-        EXPECT_CALL(mock_propagator, try_apply(Eq(first), 9, 2, width.value))
+        EXPECT_CALL(mock_propagator, try_apply(Eq(first), 9, 2, coordinates))
             .WillOnce(DoAll(SetArgReferee<0>(second), Return(success)));
     }
 
