@@ -43,6 +43,20 @@ struct policy_t : base_policy_t
     using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,
         refinement_pool_seeder_t, refiner_t, assembler_t>;
 };
+
+// use the anticipated optional refinement floor, 2^-16
+//
+// Production defaults are unchanged. Shared by the fixtures that compare optional and mandatory refinement under it.
+struct prospective_floor_policy_t : base_policy_t
+{
+    static constexpr auto log2_min_width = -16;
+    using subdivision_predicate_t = crv::spline::subdivision_predicate_t<scalar_t, x_t, log2_min_width>;
+    using refiner_t
+        = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, subdivision_predicate_t, max_segment_count>;
+    using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,
+        refinement_pool_seeder_t, refiner_t, assembler_t>;
+};
+
 using x_t = policy_t::x_t;
 using y_t = policy_t::y_t;
 using spline_factory_t = spline_factory_t<policy_t, spline_generator_factory_t<policy_t>>;
@@ -1192,6 +1206,169 @@ TEST_F(required_quantization_refinement_test_t, genuine_search_exhaustion_at_one
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), (error_t{.reason = reason_t::minimum_interval_width, .left = zero, .right = quantum}));
     EXPECT_TRUE(workspace.completed_intervals.empty());
+}
+
+// The anticipated floor leaves mandatory refinement as it is: an interval with no encoding still splits below the
+// optional minimum width, and still fails explicitly at one quantum.
+struct prospective_floor_required_refinement_test_t : required_quantization_refinement_test_t
+{
+    using prospective_policy_t = prospective_floor_policy_t;
+
+    static constexpr auto refine_under_prospective_floor = prospective_policy_t::refiner_t{
+        .requires_subdivision = prospective_policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
+        .subdivide = refine.subdivide,
+    };
+    static_assert(end - origin < prospective_policy_t::subdivision_predicate_t::min_width);
+
+    // queues the parent from above, whose polynomial has no encoding
+    auto queue_parent_without_encoding() -> void
+    {
+        auto const target = target_t{};
+        auto const left_sample = sample_transfer(target, jet_t{from_fixed<scalar_t>(origin), scalar_t{1}});
+        auto const parent = create_interval(target, create_subdomain(target, left_sample, origin, end));
+        ASSERT_TRUE(parent);
+        ASSERT_FALSE(parent->approximation);
+        workspace.refinement_pool.push(*parent);
+    }
+
+    auto completed_widths() const -> std::vector<x_t>
+    {
+        auto result = std::vector<x_t>{};
+        for (auto const& interval : workspace.completed_intervals) result.push_back(interval.subdomain.width());
+        return result;
+    }
+};
+
+TEST_F(prospective_floor_required_refinement_test_t, splits_below_optional_minimum_into_one_quantum_children)
+{
+    ASSERT_NO_FATAL_FAILURE(queue_parent_without_encoding());
+
+    ASSERT_TRUE(refine_under_prospective_floor(policy_t::typestates_t::unrefined_t{workspace}, target_t{}));
+    EXPECT_EQ(completed_widths(), (std::vector<x_t>{quantum, quantum}));
+}
+
+TEST_F(prospective_floor_required_refinement_test_t, genuine_search_exhaustion_at_one_quantum_is_a_refinement_failure)
+{
+    struct target_t
+    {
+        constexpr auto gain(scalar_t) const noexcept -> scalar_t { return std::ldexp(scalar_t{1}, 67); }
+        constexpr auto transfer(jet_t x) const noexcept -> jet_t { return gain(x.f) * x; }
+    };
+    auto const target = target_t{};
+    auto const zero = x_t{0};
+    auto const left_sample = sample_transfer(target, jet_t{scalar_t{0}, scalar_t{1}});
+    auto const parent = create_interval(target, create_subdomain(target, left_sample, zero, quantum));
+    ASSERT_TRUE(parent);
+    ASSERT_FALSE(parent->approximation);
+    workspace.refinement_pool.push(*parent);
+
+    auto const result = refine_under_prospective_floor(policy_t::typestates_t::unrefined_t{workspace}, target);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), (error_t{.reason = reason_t::minimum_interval_width, .left = zero, .right = quantum}));
+}
+
+// Compares optional refinement under the production and anticipated floors.
+//
+// The gain has one kink, away from any knot and from every midpoint either floor allows, so each interval containing it
+// stays above tolerance however far it is split. Each side of the kink has linear gain and quadratic transfer, which a
+// cubic reproduces, so only the intervals containing the kink are refined. The runtime segment stores the transfer's
+// secant slope in the gain format, so the transfer slope G + xG' is kept below the gain limit as well as the gain.
+struct spline_optional_floor_integration_test_t : Test
+{
+    using x_t = base_policy_t::x_t;
+    using spline_t = base_policy_t::spline_t;
+    using critical_points_t = base_policy_t::spline_generator_t::critical_points_t;
+    using prospective_policy_t = prospective_floor_policy_t;
+
+    static constexpr auto kink = scalar_t{1.1};
+    static constexpr auto slope = scalar_t{1.5};
+    static constexpr auto domain_end = scalar_t{base_policy_t::domain_end};
+    static_assert(1 + slope * (domain_end - kink) + slope * domain_end < base_policy_t::y_limit);
+
+    struct target_t
+    {
+        auto gain(scalar_t x) const noexcept -> scalar_t { return 1 + slope * std::abs(x - kink); }
+
+        auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+        {
+            auto const g = gain(x.f);
+            auto const dg = x.f < kink ? -slope : slope;
+            return {x.f * g, (g + x.f * dg) * x.df};
+        }
+    };
+
+    spline_t spline;
+
+    template <typename policy_t> auto build(critical_points_t points) -> bool
+    {
+        auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+        return generator(spline, target_t{}, std::move(points)).has_value();
+    }
+
+    auto narrowest_width() const -> x_t
+    {
+        auto const& locator = spline.segment_locator;
+        auto result = locator.x_max();
+        for (auto i = int_t{0}; i < locator.segment_count(); ++i)
+        {
+            result = std::min(result, locator.segment_end(i) - locator.segment_origin(i));
+        }
+        return result;
+    }
+
+    auto has_segment(x_t origin, x_t end) const -> bool
+    {
+        auto const& locator = spline.segment_locator;
+        for (auto i = int_t{0}; i < locator.segment_count(); ++i)
+        {
+            if (locator.segment_origin(i) == origin && locator.segment_end(i) == end) return true;
+        }
+        return false;
+    }
+};
+
+TEST_F(spline_optional_floor_integration_test_t, production_floor_stops_at_its_minimum_width)
+{
+    ASSERT_TRUE(build<base_policy_t>({}));
+    EXPECT_EQ(narrowest_width(), base_policy_t::subdivision_predicate_t::min_width);
+}
+
+TEST_F(spline_optional_floor_integration_test_t, prospective_floor_refines_to_its_minimum_width)
+{
+    ASSERT_TRUE(build<prospective_policy_t>({}));
+    EXPECT_EQ(narrowest_width(), prospective_policy_t::subdivision_predicate_t::min_width);
+}
+
+TEST_F(spline_optional_floor_integration_test_t, prospective_floor_publishes_valid_spline)
+{
+    ASSERT_TRUE(build<prospective_policy_t>({}));
+    EXPECT_TRUE(validate_encoded_spline(spline));
+}
+
+// A seed narrower than two minimum widths contains the kink. It is valid geometry, so it is published whole, above
+// tolerance, rather than split into children that optional refinement may not create.
+struct spline_optional_floor_narrow_seed_test_t : spline_optional_floor_integration_test_t
+{
+    static constexpr auto half_width = 3 * (prospective_policy_t::subdivision_predicate_t::min_width >> 2);
+
+    static auto left() -> x_t { return to_fixed<x_t>(kink) - half_width; }
+    static auto right() -> x_t { return to_fixed<x_t>(kink) + half_width; }
+
+    auto SetUp() -> void override { ASSERT_TRUE(build<prospective_policy_t>({left(), right()})); }
+};
+
+TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_without_children)
+{
+    EXPECT_TRUE(has_segment(left(), right()));
+}
+
+// shows that the seed needed refinement it could not receive
+TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_above_tolerance)
+{
+    auto const x = to_fixed<x_t>(kink);
+    auto const error
+        = std::abs(from_fixed<scalar_t>(evaluate_spline(spline, x)) - target_t{}.gain(from_fixed<scalar_t>(x)));
+    EXPECT_GT(error, prospective_policy_t::spline_gain_tolerance);
 }
 
 } // namespace
