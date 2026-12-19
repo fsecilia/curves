@@ -15,6 +15,7 @@
 #include <crv/quadrature/integral.hpp>
 #include <cmath>
 #include <concepts>
+#include <numeric>
 
 namespace crv::quadrature::construction {
 
@@ -31,7 +32,7 @@ concept is_bisector = requires(bisector_t const& bisector, integral_t const& int
 /// overflow.
 ///
 /// The parent must be assessable before either child is estimated: its midpoint must lie strictly between the bounds,
-/// and the integral must classify its samples as resolved. See assessable_midpoint(). Otherwise the parent's coarse
+/// and the integral must classify its samples as resolved. See require_assessable(). Otherwise the parent's coarse
 /// area is not a usable baseline, and the failure is reported over the parent.
 ///
 /// A resolved parent can still have unresolved children. Both children are estimated anyway, with the usual checks, and
@@ -51,7 +52,9 @@ struct bisector_t
         segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
     {
         using enum adaptive_error_reason_t;
-        auto const parent_midpoint = assessable_midpoint(integral, parent.left, parent.right);
+        require_assessable(integral, parent.left, parent.right);
+
+        auto const parent_midpoint = std::midpoint(parent.left, parent.right);
         auto const left_resolved = integral.resolves(parent.left, parent_midpoint);
         auto const right_resolved = integral.resolves(parent_midpoint, parent.right);
 

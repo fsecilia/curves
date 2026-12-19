@@ -49,22 +49,22 @@ struct quadrature_assessable_interval_test_t : Test
 };
 
 // the strict integral also proves that the integrand is never sampled
-TEST_F(quadrature_assessable_interval_test_t, returns_midpoint_of_resolved_interval)
+TEST_F(quadrature_assessable_interval_test_t, accepts_resolved_interval)
 {
     EXPECT_CALL(mock_integral, resolves(2.0, 6.0)).WillOnce(Return(true));
-    EXPECT_EQ(assessable_midpoint(integral, 2.0, 6.0), 4.0);
+    EXPECT_NO_THROW(require_assessable(integral, 2.0, 6.0));
 }
 
-TEST_F(quadrature_assessable_interval_test_t, returns_midpoint_of_reversed_interval)
+TEST_F(quadrature_assessable_interval_test_t, classifies_reversed_interval_as_given)
 {
     EXPECT_CALL(mock_integral, resolves(6.0, 2.0)).WillOnce(Return(true));
-    EXPECT_EQ(assessable_midpoint(integral, 6.0, 2.0), 4.0);
+    EXPECT_NO_THROW(require_assessable(integral, 6.0, 2.0));
 }
 
 TEST_F(quadrature_assessable_interval_test_t, rejects_unresolved_interval)
 {
     EXPECT_CALL(mock_integral, resolves(2.0, 6.0)).WillOnce(Return(false));
-    EXPECT_THAT([&] { assessable_midpoint(integral, 2.0, 6.0); },
+    EXPECT_THAT([&] { require_assessable(integral, 2.0, 6.0); },
         fails_with(adaptive_error_reason_t::unresolved_parent_geometry, 2.0, 6.0));
 }
 
@@ -83,7 +83,7 @@ struct quadrature_assessable_interval_unsplittable_test_t : quadrature_assessabl
 TEST_P(quadrature_assessable_interval_unsplittable_test_t, midpoint_precedes_geometry)
 {
     auto const& param = GetParam();
-    EXPECT_THAT([&] { assessable_midpoint(integral, param.left, param.right); },
+    EXPECT_THAT([&] { require_assessable(integral, param.left, param.right); },
         fails_with(adaptive_error_reason_t::no_interior_midpoint, param.left, param.right));
 }
 

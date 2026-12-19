@@ -38,7 +38,7 @@ public:
     /// is always finite, but it may round to zero.
     ///
     /// Immediately before its coarse integral, each segment must be assessable, as the bisector also requires of every
-    /// parent: see assessable_midpoint(). A valid partition can still contain a segment that adaptive refinement cannot
+    /// parent: see require_assessable(). A valid partition can still contain a segment that adaptive refinement cannot
     /// assess, such as one between adjacent scalars. Its coarse area could never serve as a baseline, so it is rejected
     /// before its integrand is sampled. Segments are seeded from right to left, so with several such segments the
     /// rightmost is reported.
@@ -86,7 +86,7 @@ private:
     static auto coarse_integral(quadrature::is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
         -> scalar_t
     {
-        static_cast<void>(assessable_midpoint(integral, left, right));
+        require_assessable(integral, left, right);
 
         auto const area = integral.integrate(left, right);
         if (!std::isfinite(area))

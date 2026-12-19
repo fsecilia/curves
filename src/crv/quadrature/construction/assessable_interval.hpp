@@ -14,7 +14,7 @@
 
 namespace crv::quadrature::construction {
 
-/// returns the interior midpoint of an interval whose rule estimate can serve as a refinement baseline
+/// requires an interval whose rule estimate can serve as a refinement baseline
 ///
 /// Refinement judges an interval by comparing its coarse estimate with the sum of its children's estimates. That
 /// comparison needs a midpoint strictly between the bounds. Between adjacent scalars the midpoint rounds to one of
@@ -24,14 +24,14 @@ namespace crv::quadrature::construction {
 /// coincide or touch a bound, the coarse estimate is not an independent baseline. A step at a bound can then be
 /// sampled on its wrong side by parent and children alike, and their agreement looks like convergence.
 ///
-/// The midpoint is checked first, so adjacent scalars keep reporting no_interior_midpoint. Neither check evaluates the
-/// integrand. Passing both establishes only that the ordinary Gauss-Kronrod comparison applies, not that the estimate
-/// is accurate.
+/// Resolved samples include the midpoint, so the first check matters only for precedence: adjacent scalars keep
+/// reporting no_interior_midpoint. Neither check evaluates the integrand. Passing both establishes only that the
+/// ordinary Gauss-Kronrod comparison applies, not that the estimate is accurate. A caller that splits the interval
+/// computes std::midpoint(left, right) itself; that is the value checked here.
 ///
 /// \throws adaptive_exception_t<scalar_t> over [left, right], with no_interior_midpoint or unresolved_parent_geometry
 template <std::floating_point scalar_t>
-constexpr auto assessable_midpoint(is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
-    -> scalar_t
+constexpr auto require_assessable(is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right) -> void
 {
     using enum adaptive_error_reason_t;
 
@@ -43,8 +43,6 @@ constexpr auto assessable_midpoint(is_integral<scalar_t> auto const& integral, s
     auto const midpoint = std::midpoint(left, right);
     if (midpoint == left || midpoint == right) reject(no_interior_midpoint);
     if (!integral.resolves(left, right)) reject(unresolved_parent_geometry);
-
-    return midpoint;
 }
 
 } // namespace crv::quadrature::construction
