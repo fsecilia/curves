@@ -393,6 +393,48 @@ TEST_F(gain_compiler_synthetic_curve_test_t, unresolved_knots_preserve_published
     EXPECT_EQ(gain, published);
 }
 
+// The knots snap to adjacent fixed coordinates, so the gain spline seeds a valid one-quantum interval between them.
+// Their hosted scalars are only two steps apart, so the same knots leave sensitivity quadrature an interval whose
+// samples are unresolved. No registered curve can author two knots this close.
+struct gain_compiler_one_quantum_knot_test_t : gain_compiler_synthetic_curve_test_t
+{
+    static constexpr auto left = scalar_t{0.5};
+    static constexpr auto right = left + 0x1p-52;
+
+    auto SetUp() -> void override { evaluator.knots = {left, right}; }
+
+    auto has_segment(x_t origin, x_t end) const -> bool
+    {
+        auto const& locator = gain.segment_locator;
+        for (auto i = int_t{0}; i < locator.segment_count(); ++i)
+        {
+            if (locator.segment_origin(i) == origin && locator.segment_end(i) == end) return true;
+        }
+        return false;
+    }
+};
+
+TEST_F(gain_compiler_one_quantum_knot_test_t, knots_snap_to_adjacent_fixed_coordinates)
+{
+    EXPECT_EQ(to_fixed<x_t>(right) - to_fixed<x_t>(left), x_t::literal(1));
+}
+
+TEST_F(gain_compiler_one_quantum_knot_test_t, gain_publishes_one_quantum_segment)
+{
+    ASSERT_TRUE(compile(interpretation_t::gain));
+    EXPECT_TRUE(has_segment(to_fixed<x_t>(left), to_fixed<x_t>(right)));
+}
+
+TEST_F(gain_compiler_one_quantum_knot_test_t, sensitivity_reports_unresolved_interval)
+{
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
+                                      .left = left,
+                                      .right = right,
+                                  }};
+    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
+}
+
 // Each half of the domain has an area of 0.9 of the largest scalar. The rule and refinement accept both, so only adding
 // the second to the first can report this.
 struct gain_compiler_cache_failure_test_t : gain_compiler_synthetic_curve_test_t
