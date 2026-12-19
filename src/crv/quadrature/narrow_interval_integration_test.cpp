@@ -24,6 +24,7 @@
 #include <gmock/gmock.h>
 #include <numbers>
 #include <numeric>
+#include <stdexcept>
 
 namespace crv::quadrature {
 namespace {
@@ -303,6 +304,49 @@ TEST_F(quadrature_degraded_steep_tanh_integration_test_t, actual_error_is_within
 {
     ASSERT_TRUE(has_degraded_children(left));
     EXPECT_LT(abs(build(integrand(), left).accepted_area - exact_area()), share(left));
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// seed assessment before sampling
+//
+// 1/sqrt(x - left) is integrable on the seed but has no value at left, so the integrand throws there. A seed that
+// cannot be assessed is rejected before anything is sampled. A resolved seed is integrated, but its unresolved halves
+// sample left and the failure propagates. Retaining the parent would avoid that sample, at the costs that kept it from
+// being chosen.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct quadrature_seed_assessment_integration_test_t : quadrature_degraded_children_integration_test_t
+{
+    struct domain_error_t : std::domain_error
+    {
+        using std::domain_error::domain_error;
+    };
+
+    static auto singular_at(scalar_t left)
+    {
+        return [=](scalar_t x) {
+            if (x == left) throw domain_error_t{"sampled the singular bound"};
+            return x < left ? scalar_t{0} : scalar_t{1} / std::sqrt(x - left);
+        };
+    }
+};
+
+TEST_F(quadrature_seed_assessment_integration_test_t, unresolved_seed_is_rejected_before_sampling_singular_bound)
+{
+    auto const left = steps_below(right, 117);
+    ASSERT_FALSE(rule.resolves(left, right));
+
+    EXPECT_THAT([&] { build(singular_at(left), left); },
+        throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
+            .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = right}));
+}
+
+TEST_F(quadrature_seed_assessment_integration_test_t, unresolved_children_still_sample_singular_bound)
+{
+    auto const left = steps_below(right, 150);
+    ASSERT_TRUE(has_degraded_children(left));
+
+    EXPECT_THROW(build(singular_at(left), left), domain_error_t);
 }
 
 // Spacing just below 2048 equals the minimum refinement width. The same spacing one binade higher exceeds it, so

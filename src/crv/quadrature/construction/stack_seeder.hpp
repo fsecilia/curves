@@ -8,6 +8,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
+#include <crv/quadrature/construction/assessable_interval.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/integral.hpp>
 #include <crv/quadrature/partition.hpp>
@@ -36,12 +37,19 @@ public:
     /// Each segment's share of the tolerance follows its share of the width. That fraction is at most one, so the share
     /// is always finite, but it may round to zero.
     ///
-    /// A failure while integrating leaves the segments seeded so far on the stack.
+    /// Immediately before its coarse integral, each segment must be assessable, as the bisector also requires of every
+    /// parent: see assessable_midpoint(). A valid partition can still contain a segment that adaptive refinement cannot
+    /// assess, such as one between adjacent scalars. Its coarse area could never serve as a baseline, so it is rejected
+    /// before its integrand is sampled. Segments are seeded from right to left, so with several such segments the
+    /// rightmost is reported.
+    ///
+    /// A failure while assessing or integrating leaves the segments seeded so far on the stack.
     ///
     /// \pre stack.empty()
     /// \pre global_tolerance is finite and positive
     /// \throws partition_exception_t<scalar_t> if the partition is invalid
-    /// \throws adaptive_exception_t<scalar_t> if the integral returns an area that is not finite
+    /// \throws adaptive_exception_t<scalar_t> if a segment cannot be assessed, or the integral returns an area that is
+    /// not finite
     auto seed(auto& stack, quadrature::is_integral<scalar_t> auto const& integral, scalar_t domain_end,
         scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
@@ -56,7 +64,7 @@ public:
             stack.push_back(segment_t<scalar_t>{
                 .left = left,
                 .right = right,
-                .coarse_integral = integrate(integral, left, right),
+                .coarse_integral = coarse_integral(integral, left, right),
                 .tolerance = global_tolerance * ((right - left) / domain_end),
                 .depth = 0,
             });
@@ -67,16 +75,19 @@ public:
         stack.push_back(segment_t<scalar_t>{
             .left = scalar_t{0},
             .right = right,
-            .coarse_integral = integrate(integral, scalar_t{0}, right),
+            .coarse_integral = coarse_integral(integral, scalar_t{0}, right),
             .tolerance = global_tolerance * (right / domain_end),
             .depth = 0,
         });
     }
 
 private:
-    static auto integrate(quadrature::is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
+    // integrates an assessable segment
+    static auto coarse_integral(quadrature::is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
         -> scalar_t
     {
+        static_cast<void>(assessable_midpoint(integral, left, right));
+
         auto const area = integral.integrate(left, right);
         if (!std::isfinite(area))
         {
