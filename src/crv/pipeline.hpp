@@ -21,6 +21,7 @@
 #include <crv/spline/segment_locator.hpp>
 #include <crv/spline/spline.hpp>
 #include <crv/spline/tangent_extension.hpp>
+#include <concepts>
 #include <cstddef>
 #include <utility>
 
@@ -51,6 +52,9 @@ class pipeline_t
         = spline::horner_bounds_propagator_t<spline_traits_t::significand_t, spline_bounds_shifter_t>;
     using spline_segment_validator_t
         = spline::segment_validator_t<spline_traits_t, speed_t, gain_value_t, spline_bounds_propagator_t>;
+
+    // The validator's range proof assumes its shifter rounds exactly as the evaluator's shifts do.
+    static_assert(std::same_as<spline_bounds_shifter_t, shifter_t<spline_segment_evaluator_t::shift_rounding_mode>>);
     using spline_validator_t
         = spline::spline_validator_t<gain_impl_t, spline_segment_locator_t::validator_t, spline_segment_validator_t>;
 

@@ -1109,16 +1109,19 @@ struct required_quantization_refinement_test_t : Test
     using subdomain_t = policy_t::subdomain_t;
 
     static constexpr auto quantum = x_t::literal(1);
-    static constexpr auto origin = x_t::literal(int64_t{1} << 40);
+    static constexpr auto origin = quantum;
     static constexpr auto split = origin + quantum;
     static constexpr auto end = split + quantum;
     static constexpr auto delta = from_fixed<scalar_t>(quantum);
-    static constexpr auto baseline = scalar_t{500};
-    static constexpr auto increment = scalar_t{4096};
+    static constexpr auto baseline = scalar_t{1000};
+    static constexpr auto increment = scalar_t{-3000};
 
     // T(x) = baseline*x on the left, plus a cubic increment on the right.
-    // The single parent Hermite fit has opposing terms too large to erase at the coarsest legal radices.
-    // The left and right child fits are respectively linear and cubic with nonnegative gain coefficients.
+    // The single parent Hermite fit has induced gain 1000, 1375 and 0 at its three coordinates. 1375 is outside y_t,
+    // whose limit is just below 1024, so the parent's encoded gain truly overshoots: the range proof fails and the
+    // search stops without a candidate. This is not the former limit on the transfer secant, which is 1750 at the
+    // middle coordinate and -500 at the right end. Each one-quantum child is exact at its endpoints: the left child is
+    // the linear gain 1000, and the right child falls from 1000 to 0.
     struct target_t
     {
         constexpr auto transfer(jet_t x) const noexcept -> jet_t
@@ -1153,18 +1156,29 @@ struct required_quantization_refinement_test_t : Test
     };
 
     policy_t::workspace_t workspace;
+
+    // returns the parent's Hermite fit in local coordinates, with u in transfer units
+    auto parent_cubic() const -> policy_t::cubic_t
+    {
+        return policy_t::cubic_t{std::ldexp(scalar_t{-1500}, 2 * x_t::frac_bits),
+            std::ldexp(scalar_t{2250}, x_t::frac_bits), baseline, baseline * from_fixed<scalar_t>(origin)};
+    }
 };
 
-TEST_F(required_quantization_refinement_test_t, genuine_search_exhaustion_subdivides_into_two_safe_children)
+TEST_F(required_quantization_refinement_test_t, expected_parent_gain_overshoots_output_between_its_endpoints)
+{
+    auto const parent_gain_at_split = parent_cubic()(delta) / from_fixed<scalar_t>(split);
+    EXPECT_GT(parent_gain_at_split, from_fixed<scalar_t>(max<y_t>()));
+}
+
+TEST_F(required_quantization_refinement_test_t, unproved_range_parent_subdivides_into_two_representable_children)
 {
     auto const target = target_t{};
     auto const left_sample = sample_transfer(target, jet_t{from_fixed<scalar_t>(origin), scalar_t{1}});
     auto const subdomain = create_subdomain(target, left_sample, origin, end);
 
-    // Independently establish that the expected parent polynomial has no admissible encoding.
-    auto const cubic = policy_t::cubic_t{std::ldexp(scalar_t{2048}, 2 * x_t::frac_bits),
-        std::ldexp(scalar_t{-3072}, x_t::frac_bits), baseline, baseline * from_fixed<scalar_t>(origin)};
-    auto const parent_segment = factory(cubic, baseline, end - origin, origin);
+    // Independently establish that the search admits no encoding for the expected parent polynomial.
+    auto const parent_segment = factory(parent_cubic(), baseline, end - origin, origin);
     ASSERT_FALSE(parent_segment);
     ASSERT_EQ(parent_segment.error().reason, reason_t::segment_not_representable);
 
@@ -1208,8 +1222,36 @@ TEST_F(required_quantization_refinement_test_t, genuine_search_exhaustion_at_one
     EXPECT_TRUE(workspace.completed_intervals.empty());
 }
 
-// The anticipated floor leaves mandatory refinement as it is: an interval with no encoding still splits below the
-// optional minimum width, and still fails explicitly at one quantum.
+TEST_F(required_quantization_refinement_test_t, unproved_range_at_one_quantum_is_a_refinement_failure)
+{
+    // The anchor gain 1000 is representable, but the gain one quantum later is 1100, outside y_t. Below 32 coordinates
+    // the range proof checks exact runtime values, so this failure is witnessed rather than conservative.
+    struct target_t
+    {
+        constexpr auto transfer(jet_t x) const noexcept -> jet_t
+        {
+            auto const left = from_fixed<scalar_t>(quantum);
+            if (x.f <= left) return baseline * x;
+            return baseline * left + scalar_t{1200} * (x - left);
+        }
+
+        constexpr auto gain(scalar_t x) const noexcept -> scalar_t { return transfer(jet_t{x, scalar_t{1}}).f / x; }
+    };
+    auto const target = target_t{};
+    auto const right = quantum + quantum;
+    auto const left_sample = sample_transfer(target, jet_t{from_fixed<scalar_t>(quantum), scalar_t{1}});
+    auto const parent = create_interval(target, create_subdomain(target, left_sample, quantum, right));
+    ASSERT_TRUE(parent);
+    ASSERT_FALSE(parent->approximation);
+    workspace.refinement_pool.push(*parent);
+
+    auto const result = refine(policy_t::typestates_t::unrefined_t{workspace}, target);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), (error_t{.reason = reason_t::minimum_interval_width, .left = quantum, .right = right}));
+}
+
+// The anticipated floor leaves mandatory refinement as it is: an interval with no admissible encoding still splits
+// below the optional minimum width, and still fails explicitly at one quantum.
 struct prospective_floor_required_refinement_test_t : required_quantization_refinement_test_t
 {
     using prospective_policy_t = prospective_floor_policy_t;
@@ -1220,7 +1262,7 @@ struct prospective_floor_required_refinement_test_t : required_quantization_refi
     };
     static_assert(end - origin < prospective_policy_t::subdivision_predicate_t::min_width);
 
-    // queues the parent from above, whose polynomial has no encoding
+    // queues the parent from above, whose polynomial has no admissible encoding
     auto queue_parent_without_encoding() -> void
     {
         auto const target = target_t{};
@@ -1271,8 +1313,8 @@ TEST_F(prospective_floor_required_refinement_test_t, genuine_search_exhaustion_a
 //
 // The gain has one kink, away from any knot and from every midpoint either floor allows, so each interval containing it
 // stays above tolerance however far it is split. Each side of the kink has linear gain and quadratic transfer, which a
-// cubic reproduces, so only the intervals containing the kink are refined. The runtime segment stores the transfer's
-// secant slope in the gain format, so the transfer slope G + xG' is kept below the gain limit as well as the gain.
+// cubic reproduces, so only the intervals containing the kink are refined. The transfer slope G + xG' also stays below
+// the gain limit. The runtime format no longer requires that, but it keeps this control unaffected by the format.
 struct spline_optional_floor_integration_test_t : Test
 {
     using x_t = base_policy_t::x_t;

@@ -67,7 +67,7 @@ template <signed_integral value_t, typename shifter_t> struct horner_bounds_prop
         return true;
     }
 
-    /// encloses the final widened shift before output saturation, leaving result unchanged on failure
+    /// encloses the final widened shift of the accumulator, leaving result unchanged on failure
     [[nodiscard]] constexpr auto try_align(bounds_t bounds, int_t shift, aligned_bounds_t& result) const noexcept
         -> bool
     {

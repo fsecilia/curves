@@ -37,15 +37,22 @@ struct reduced_exponent_search_test_t : Test
     static constexpr auto build = builder_t{.quantize = quantize, .validate = {.propagate = {.shifter = {}}}};
     static constexpr auto search = search_t{.quantize = quantize, .build = build};
 
+    /// result of the ordered policy reference
+    struct reference_result_t
+    {
+        result_t candidate;
+        bool stopped_at_unproved_range;
+    };
+
     /// models the search policy by enumerating every packed shift tuple without exponent propagation or pruning
     ///
     /// The result comes from the first allocation in precision order that the builder either accepts or reports with
     /// an unproved range; the latter means no result, as the search's refinement-first policy requires. This is an
     /// ordered reference for the policy, not a proof that no later allocation is admissible.
-    auto ordered_reference(source_t const& source, y_t g0, x_t width, x_t origin) const noexcept -> result_t
+    auto ordered_reference(source_t const& source, y_t g0, x_t width, x_t origin) const noexcept -> reference_result_t
     {
         using order_t = std::tuple<int_t, int_t, int_t>;
-        auto best = result_t{};
+        auto best = reference_result_t{.candidate = result_t{}, .stopped_at_unproved_range = false};
         auto best_order = order_t{};
         auto found = false;
         for (int_t sd = 0; sd <= 3; ++sd)
@@ -64,7 +71,9 @@ struct reduced_exponent_search_test_t : Test
                     if (decisive && (!found || order < best_order))
                     {
                         found = true;
-                        best = candidate ? result_t{*candidate} : result_t{};
+                        best = candidate
+                            ? reference_result_t{.candidate = *candidate, .stopped_at_unproved_range = false}
+                            : reference_result_t{.candidate = result_t{}, .stopped_at_unproved_range = true};
                         best_order = order;
                     }
                 }
@@ -80,6 +89,7 @@ TEST_F(reduced_exponent_search_test_t, matches_ordered_reference_for_signed_zero
     x_t const widths[] = {x_t::literal(1), x_t::literal(7), x_t::literal(31)};
     auto accepted = int_t{0};
     auto rejected = int_t{0};
+    auto stopped = int_t{0};
     for (auto const d : terms)
     {
         for (auto const c : terms)
@@ -94,9 +104,10 @@ TEST_F(reduced_exponent_search_test_t, matches_ordered_reference_for_signed_zero
                         auto const g0 = origin == x_t{0} ? y_t{0} : y_t::literal(-113);
                         auto const expected = ordered_reference(source, g0, width, origin);
                         auto const actual = search(source, g0, width, origin);
-                        ASSERT_EQ(actual, expected);
+                        ASSERT_EQ(actual, expected.candidate);
                         if (actual) ++accepted;
                         else ++rejected;
+                        if (expected.stopped_at_unproved_range) ++stopped;
                     }
                 }
             }
@@ -104,6 +115,7 @@ TEST_F(reduced_exponent_search_test_t, matches_ordered_reference_for_signed_zero
     }
     EXPECT_GT(accepted, 0);
     EXPECT_GT(rejected, 0);
+    EXPECT_GT(stopped, 0);
 }
 
 struct production_exponent_search_test_t : Test

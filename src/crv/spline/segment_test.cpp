@@ -130,7 +130,7 @@ static_assert(std::is_trivially_copyable_v<packed_segment_t>);
 
 namespace segment_evaluator_tests {
 
-// Deliberately different fixed formats. The correction product has y_frac+x_frac and division by x back to y has
+// Deliberately different fixed formats. The numerator has y_frac+x_frac and division by x back to y has
 // compile-time radix shift x_frac-(y_frac+x_frac)+y_frac == 0.
 using x_t = fixed_t<int32_t, 7>;
 using y_t = fixed_t<int64_t, 19>;
@@ -138,7 +138,7 @@ using traits_t = spline::traits_t<spline::unpacked_field_t<int64_t>, y_t>;
 using unpacked_segment_t = traits_t::unpacked_segment_t;
 constexpr auto evaluate = segment_evaluator_t<traits_t, x_t, y_t>{};
 constexpr auto evaluate_truncating = segment_evaluator_t<traits_t, x_t, y_t, rounding_modes::shr::truncate>{};
-static_assert(decltype(evaluate)::correction_divide_shift == 0);
+static_assert(decltype(evaluate)::quotient_divide_shift == 0);
 
 template <typename value_t> constexpr auto constant_s(value_t s_raw, value_t g0_raw) noexcept -> unpacked_segment_t
 {
@@ -165,19 +165,45 @@ static_assert(evaluate_truncating(rounded_s, x_t{}, x_t{}) == y_t::literal(1));
 // At a nonzero segment origin x==x0, the induced identity returns g0 exactly.
 static_assert(evaluate(constant_s(10, 14), x_t::literal(3), x_t::literal(3)) == y_t::literal(14));
 
-// Positive, negative, and zero corrections.
+// Gain below, above, and equal to the anchor.
 static_assert(evaluate(constant_s(10, 14), x_t::literal(6), x_t::literal(3)) == y_t::literal(12));
 static_assert(evaluate(constant_s(14, 10), x_t::literal(6), x_t::literal(3)) == y_t::literal(12));
 static_assert(evaluate(constant_s(12, 12), x_t::literal(6), x_t::literal(3)) == y_t::literal(12));
 
-// x >> x0 keeps the correction bounded and small.
+// x >> x0 weights the secant heavily.
 static_assert(evaluate(constant_s(10, 110), x_t::literal(100), x_t::literal(1)) == y_t::literal(11));
 
-// Explicit nearest-away division: +/- 1/2 raw output unit both round away from zero, not toward zero.
+// Explicit nearest-away division of the gain itself: exact gains 10.5, 9.5, and -9.5 round away from zero.
 static_assert(evaluate(constant_s(10, 11), x_t::literal(2), x_t::literal(1)) == y_t::literal(11));
-static_assert(evaluate(constant_s(10, 9), x_t::literal(2), x_t::literal(1)) == y_t::literal(9));
+static_assert(evaluate(constant_s(10, 9), x_t::literal(2), x_t::literal(1)) == y_t::literal(10));
+static_assert(evaluate(constant_s(-10, -9), x_t::literal(2), x_t::literal(1)) == y_t::literal(-10));
 
-TEST(segment_evaluator_test, malformed_extreme_ordinates_use_wrapping_subtraction_and_addition)
+// The weighted product is shifted before division with nearest-up rounding: 3*1/2 = 1.5 becomes 2, then 2/2 = 1.
+// -3*1/2 = -1.5 becomes -1, then -1/2 rounds away to -1.
+constexpr auto halving_s = [](int64_t significand) constexpr noexcept {
+    return unpacked_segment_t{
+        .d = {.significand = 0, .shift = 0},
+        .c = {.significand = 0, .shift = 0},
+        .b = {.significand = significand, .shift = 1},
+        .g0 = y_t{},
+    };
+};
+static_assert(evaluate(halving_s(3), x_t::literal(2), x_t::literal(1)) == y_t::literal(1));
+static_assert(evaluate(halving_s(-3), x_t::literal(2), x_t::literal(1)) == y_t::literal(-1));
+
+// A secant far beyond y_t still yields its representable weighted gain instead of saturating. S = 2^70 raw, g0 = 5,
+// x0 = 2^20 and u = 1 give (5*2^20 + 2^70)/(2^20 + 1) = 1125898833101828.9..., which rounds to ...829.
+constexpr auto wide_secant = unpacked_segment_t{
+    .d = {.significand = 0, .shift = 0},
+    .c = {.significand = 0, .shift = 0},
+    .b = {.significand = 128, .shift = -63},
+    .g0 = y_t::literal(5),
+};
+static_assert(evaluate(wide_secant, x_t::literal((1 << 20) + 1), x_t::literal(1 << 20))
+    == y_t::literal(int64_t{1125898833101829}));
+static_assert(evaluate(wide_secant, x_t::literal(1 << 20), x_t::literal(1 << 20)) == y_t::literal(5));
+
+TEST(segment_evaluator_test, recovers_extreme_anchors_exactly)
 {
     auto const x = x_t::literal(1);
     auto const max_y = max<typename y_t::value_t>();

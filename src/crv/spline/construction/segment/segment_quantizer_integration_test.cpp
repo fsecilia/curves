@@ -87,23 +87,40 @@ TEST_F(segment_quantizer_integration_test_t, separately_quantizes_anchor_at_nonz
 using policy_t = segment_quantizer_integration_test_t::policy_t;
 constexpr auto final_layout = policy_t::segment_layout.final;
 constexpr auto factory = segment_quantizer_integration_test_t::factory;
-constexpr auto quantized
-    = factory.quantize_segment(policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, 1e20, policy_t::x_t{1}, policy_t::x_t{0});
-static_assert(quantized.has_value());
-static_assert(quantized->b.significand == 48'828'125'000'000'000);
-static_assert(quantized->b.shift == -64);
-
+// probes the final field's geometry at a nonzero origin over one coordinate quantum
+//
+// There a huge secant still weights to a representable gain: 1e20*2^-52/255 is about 87. At the origin, S is gain and
+// would be rejected. The nonzero-origin anchor conversion is not constexpr, so the quantizer is checked at run time and
+// the packing of the expected field at compile time.
 struct final_b_boundary_test_t : Test
 {
     using scalar_t = policy_t::scalar_t;
+    using x_t = policy_t::x_t;
+
+    static constexpr auto boundary_origin = x_t{255};
+    static constexpr auto boundary_width = x_t::literal(1);
+    static constexpr auto expected_extreme_b
+        = policy_t::unpacked_field_t{.significand = 48'828'125'000'000'000, .shift = -64};
+    static constexpr auto packed_extreme_b = policy_t::field_packer_t{}(expected_extreme_b, final_layout);
+    static_assert(packed_extreme_b == 0x56bc75e2d6310040ULL);
+    static_assert(policy_t::field_unpacker_t{}(packed_extreme_b, final_layout) == expected_extreme_b);
+
     scalar_t const final_b_first_unencodable_source = std::ldexp(scalar_t{1}, 67);
 };
+
+TEST_F(final_b_boundary_test_t, quantizes_largest_final_shift)
+{
+    auto const quantized
+        = factory.quantize_segment(policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, 1e20, boundary_width, boundary_origin);
+    ASSERT_TRUE(quantized.has_value());
+    EXPECT_EQ(quantized->b, expected_extreme_b);
+}
 
 TEST_F(final_b_boundary_test_t, final_field_boundary_matches_layout_geometry)
 {
     auto const last = std::nextafter(final_b_first_unencodable_source, scalar_t{0});
     auto const result
-        = factory.quantize_segment(policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, last, policy_t::x_t{1}, policy_t::x_t{0});
+        = factory.quantize_segment(policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, last, boundary_width, boundary_origin);
     ASSERT_TRUE(result);
     EXPECT_TRUE(final_layout.is_encodable(result->b));
 }
@@ -111,20 +128,15 @@ TEST_F(final_b_boundary_test_t, final_field_boundary_matches_layout_geometry)
 TEST_F(final_b_boundary_test_t, segment_factory_rejects_first_unencodable_final_b)
 {
     auto const result = factory(
-        policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, final_b_first_unencodable_source, policy_t::x_t{1}, policy_t::x_t{0});
+        policy_t::cubic_t{0.0, 0.0, 0.0, 0.0}, final_b_first_unencodable_source, boundary_width, boundary_origin);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(),
         (spline_construction_error_t<policy_t::x_t>{
             .reason = spline_construction_error_reason_t::segment_not_representable,
-            .left = policy_t::x_t{0},
-            .right = policy_t::x_t{1},
+            .left = boundary_origin,
+            .right = boundary_origin + boundary_width,
         }));
 }
-
-constexpr auto packed = policy_t::field_packer_t{}(quantized->b, final_layout);
-static_assert(packed == 0x56bc75e2d6310040ULL);
-constexpr auto unpacked = policy_t::field_unpacker_t{}(packed, final_layout);
-static_assert(unpacked == quantized->b);
 
 } // namespace
 } // namespace crv::spline

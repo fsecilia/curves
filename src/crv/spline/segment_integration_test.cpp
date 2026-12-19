@@ -63,20 +63,70 @@ constexpr auto quadratic = make_segment(1, 0, 0, 0, 0, 0);
 static_assert(!sut(quadratic, x_t::literal(3'037'000'500), x_t{0}));
 static_assert(sut(quadratic, x_t::literal(1'518'500'250), x_t{0}));
 
-// deliberate final saturation and in-range signed left shifts are safe
-static_assert(sut(make_segment(0, 0, 0, 0, 1, -63), x_t::literal(1), x_t{0}));
+// the origin gain is admitted only when representable: both signs at the boundary, one past it, a value that fits
+// only the wide alignment, and an alignment that overflows the wide type
+static_assert(
+    sut.classify(make_segment(0, 0, 0, 0, narrow_max, 0), x_t::literal(1), x_t{0}) == segment_validation_t::valid);
+static_assert(sut.classify(make_segment(0, 0, 0, 0, -1, -63), x_t::literal(1), x_t{0}) == segment_validation_t::valid);
+static_assert(
+    sut.classify(make_segment(0, 0, 0, 0, 1, -63), x_t::literal(1), x_t{0}) == segment_validation_t::range_unproved);
 static_assert(sut(make_segment(0, 0, 0, 0, -1, -1), x_t::literal(1), x_t{0}));
-static_assert(!sut(make_segment(0, 0, 0, 0, narrow_max, -127), x_t::literal(1), x_t{0}));
-static_assert(sut(make_segment(0, 0, 0, 0, -1, -127), x_t::literal(1), x_t{0}));
+static_assert(
+    sut.classify(make_segment(0, 0, 0, 0, -1, -127), x_t::literal(1), x_t{0}) == segment_validation_t::range_unproved);
+static_assert(
+    sut.classify(make_segment(0, 0, 0, 0, narrow_max, -127), x_t::literal(1), x_t{0}) == segment_validation_t::unsafe);
+
+// An overshooting first segment with representable endpoint gains: H(u) = (2K - u)*u peaks at K^2 inside [0, 2K]
+// and is zero at both ends. The whole-interval enclosure bounds H by 2K*2K = 4K^2.
+constexpr auto overshoot(int64_t k, int_t left_shift) noexcept -> unpacked_segment_t
+{
+    return make_segment(-1, 0, 2 * k, 0, 0, -left_shift);
+}
+constexpr auto overshoot_k = int64_t{1} << 30;
+constexpr auto overshoot_k_nonzero = int64_t{1} << 20;
+constexpr auto overshoot_width = x_t::literal(2 * overshoot_k);
+// peak 2^62 fits; the whole interval cannot prove it, its 32 pieces can
+static_assert(sut.classify(overshoot(overshoot_k, 2), overshoot_width, x_t{0}) == segment_validation_t::valid);
+// peak 2^63 does not fit
+static_assert(sut.classify(overshoot(overshoot_k, 3), overshoot_width, x_t{0}) == segment_validation_t::range_unproved);
+// peak (2^30 - 2^20)^2 * 8 < 2^63 fits, but each piece's enclosure still exceeds y_t: a conservative rejection
+constexpr auto near_k = overshoot_k - (int64_t{1} << 20);
+static_assert(
+    sut.classify(overshoot(near_k, 3), x_t::literal(2 * near_k), x_t{0}) == segment_validation_t::range_unproved);
+
+// An overshooting segment at a nonzero origin: with x0 = 2K and the same H(u) = (2K - u)*u, the gain
+// H(u)*u*2^L/(x0 + u) peaks near 0.18*2^63 for L = 22 and is zero at u = 2K. The whole interval's quotient bound
+// evaluates H's enclosure bound 4K^2 at u = 2K, reaching 2^63, so only the 32 pieces prove it. With L = 25 the true
+// peak exceeds y_t.
+constexpr auto nonzero_overshoot(int_t left_shift) noexcept -> unpacked_segment_t
+{
+    return make_segment(-1, 0, 2 * overshoot_k_nonzero, 0, 0, -left_shift);
+}
+static_assert(
+    sut.classify(nonzero_overshoot(22), x_t::literal(2 * overshoot_k_nonzero), x_t::literal(2 * overshoot_k_nonzero))
+    == segment_validation_t::valid);
+static_assert(
+    sut.classify(nonzero_overshoot(25), x_t::literal(2 * overshoot_k_nonzero), x_t::literal(2 * overshoot_k_nonzero))
+    == segment_validation_t::range_unproved);
 
 // dynamic shift extrema are accepted when arithmetic permits them and rejected when the count is invalid
 static_assert(sut(make_segment(0, 127, 0, 127, 0, -127), x_t::literal(1), x_t{0}));
 static_assert(!sut(make_segment(0, 128, 0, 0, 0, 0), x_t::literal(1), x_t{0}));
 static_assert(!sut(make_segment(0, 0, 0, 0, 0, 128), x_t::literal(1), x_t{0}));
 
-// correction subtraction must fit y_t before the bounded x0/x correction can execute
+// A nonzero-origin gain must keep two output units of headroom, even at its exact anchor: the margin is a sufficient
+// condition, not the exact representable set. The origin segment has no quotient and needs no headroom.
 static_assert(sut(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max), x_t::literal(1), x_t{0}));
-static_assert(!sut(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max), x_t::literal(1), x_t{1}));
+static_assert(sut(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max - 2), x_t::literal(1), x_t{1}));
+static_assert(sut.classify(make_segment(0, 0, 0, 0, narrow_min, 0, narrow_max - 1), x_t::literal(1), x_t{1})
+    == segment_validation_t::range_unproved);
+static_assert(sut(make_segment(0, 0, 0, 0, narrow_max, 0, narrow_min + 2), x_t::literal(1), x_t{1}));
+static_assert(sut.classify(make_segment(0, 0, 0, 0, narrow_max, 0, narrow_min + 1), x_t::literal(1), x_t{1})
+    == segment_validation_t::range_unproved);
+
+// a secant far outside y_t is safe at a nonzero origin when its weighted gain stays inside y_t
+static_assert(sut(make_segment(0, 0, 0, 0, 1, -100, 0), x_t::literal(1), x_t::literal(int64_t{1} << 40)));
+static_assert(!sut(make_segment(0, 0, 0, 0, 1, -100, 0), x_t::literal(1), x_t::literal(int64_t{1} << 30)));
 
 // interval endpoint itself must be representable
 static_assert(!sut(make_segment(0, 0, 0, 0, 0, 0), x_t::literal(1), x_t::literal(narrow_max)));
@@ -172,7 +222,7 @@ struct spline_induced_gain_segment_test_t : Test
 static_assert(sizeof(typename spline_induced_gain_segment_test_t::segment_t) == 32);
 static_assert(std::is_trivially_copyable_v<typename spline_induced_gain_segment_test_t::segment_t>);
 
-struct spline_saturated_segment_test_t : Test
+struct spline_wide_secant_segment_test_t : Test
 {
     using policy_t = default_spline_policy_t<float_t, prod_pipeline_config_t>;
     using x_t = policy_t::x_t;
@@ -189,8 +239,10 @@ struct spline_saturated_segment_test_t : Test
     static constexpr auto endpoint = x_t::literal(512);
 };
 
-TEST_F(spline_saturated_segment_test_t, accepts_entirely_positive_saturated_gain_with_representable_correction)
+TEST_F(spline_wide_secant_segment_test_t, evaluates_secant_beyond_output_range_without_saturating)
 {
+    // S = 2^63 raw does not fit y_t, but (g0*x0 + S*u)/x = (-256 + 2^71)/512 rounds to 2^62. Saturating S first
+    // would have produced 2^62 - 1.
     constexpr auto fields = unpacked_segment_t{
         .d = {.significand = 0, .shift = 0},
         .c = {.significand = 0, .shift = 0},
@@ -201,12 +253,13 @@ TEST_F(spline_saturated_segment_test_t, accepts_entirely_positive_saturated_gain
     static_assert(segment.unpacked_segment() == fields);
     static_assert(validate(segment, width, origin));
     EXPECT_EQ(segment(origin, origin), fields.g0);
-    EXPECT_EQ(segment(endpoint, origin), y_t::literal((int64_t{1} << 62) - 1));
+    EXPECT_EQ(segment(endpoint, origin), y_t::literal(int64_t{1} << 62));
 }
 
-TEST_F(spline_saturated_segment_test_t, accepts_entirely_negative_saturated_gain_with_representable_correction)
+TEST_F(spline_wide_secant_segment_test_t, rejects_gain_beyond_output_range_instead_of_saturating)
 {
-    // The right endpoint reaches the signed accumulator minimum before final alignment.
+    // The right endpoint reaches the signed accumulator minimum, so the weighted secant is about -2^135 raw and the
+    // gain about -2^126 raw. The old evaluator saturated S and returned -2^62.
     constexpr auto fields = unpacked_segment_t{
         .d = {.significand = 0, .shift = 0},
         .c = {.significand = -(int64_t{1} << 55) + 1, .shift = 0},
@@ -215,15 +268,13 @@ TEST_F(spline_saturated_segment_test_t, accepts_entirely_negative_saturated_gain
     };
     constexpr auto segment = segment_t{pack(fields)};
     static_assert(segment.unpacked_segment() == fields);
-    static_assert(validate(segment, width, origin));
-    EXPECT_EQ(segment(origin, origin), fields.g0);
-    EXPECT_EQ(segment(endpoint, origin), y_t::literal(-(int64_t{1} << 62)));
+    static_assert(!validate(segment, width, origin));
 }
 
-TEST_F(spline_saturated_segment_test_t, rejects_unrepresentable_correction_at_widened_minimum)
+TEST_F(spline_wide_secant_segment_test_t, rejects_unrepresentable_weighted_secant_at_widened_shift)
 {
-    // The unpacked validator admits a wider shift range than the production packed layout. Before saturation,
-    // S is the widened signed minimum, so subtracting it from g0 would overflow.
+    // The unpacked validator admits a wider shift range than the production packed layout. A left shift of 127 of
+    // the weighted accumulator overflows the wide intermediate.
     constexpr auto fields = unpacked_segment_t{
         .d = {.significand = 0, .shift = 0},
         .c = {.significand = 0, .shift = 0},

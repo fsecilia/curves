@@ -19,6 +19,7 @@ struct horner_candidate_integration_test_t : Test
 {
     static constexpr auto unencodable = std::unexpected{horner_candidate_rejection_t::unencodable};
     static constexpr auto unsafe = std::unexpected{horner_candidate_rejection_t::unsafe};
+    static constexpr auto range_unproved = std::unexpected{horner_candidate_rejection_t::range_unproved};
 
     using scalar_t = float_t;
     using policy_t = default_spline_policy_t<scalar_t, prod_pipeline_config_t>;
@@ -125,21 +126,20 @@ TEST_F(horner_candidate_integration_test_t, rejects_second_intermediate_overflow
     EXPECT_EQ(build(source, narrow_exponents, y_t{0}, x_t{1}, x_t{0}), unsafe);
 }
 
-TEST_F(horner_candidate_integration_test_t, permits_safe_saturation)
+TEST_F(horner_candidate_integration_test_t, rejects_origin_gain_beyond_output_instead_of_saturating)
 {
+    // At the origin, S = 2048 is gain itself and exceeds y_t. It was formerly admitted and saturated.
     auto const source = source_t{{0, 0}, {0, 0}, {1, 11}};
     auto const exponents = horner_exponents_t{115, 63, 11};
-    auto const result = build(source, exponents, y_t{0}, x_t{1}, x_t{0});
-    ASSERT_TRUE(result);
-    auto const segment = policy_t::segment_t{pack(*result)};
-    EXPECT_EQ(segment(x_t{1}, x_t{0}).value, max<int64_t>());
+    EXPECT_EQ(build(source, exponents, y_t{0}, x_t{1}, x_t{0}), range_unproved);
 }
 
-TEST_F(horner_candidate_integration_test_t, rejects_unsafe_origin_correction)
+TEST_F(horner_candidate_integration_test_t, rejects_anchor_without_output_headroom)
 {
+    // The exact anchor y_min is representable but lacks the nonzero-origin quotient proof's two units of headroom.
     auto const source = source_t{{0, 0}, {0, 0}, {1, 11}};
     auto const exponents = horner_exponents_t{115, 63, 11};
-    EXPECT_EQ(build(source, exponents, y_t::literal(min<int64_t>()), x_t{1}, x_t{1}), unsafe);
+    EXPECT_EQ(build(source, exponents, y_t::literal(min<int64_t>()), x_t{1}, x_t{1}), range_unproved);
 }
 
 TEST_F(horner_candidate_integration_test_t, preserves_radix_at_final_right_shift_limit)

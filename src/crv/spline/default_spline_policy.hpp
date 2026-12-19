@@ -107,6 +107,9 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using bounds_propagator_t = horner_bounds_propagator_t<significand_t, bounds_shifter_t>;
     using segment_validator_t = crv::spline::segment_validator_t<traits_t, x_t, y_t, bounds_propagator_t>;
 
+    // The validator's range proof assumes its shifter rounds exactly as the evaluator's shifts do.
+    static_assert(std::same_as<bounds_shifter_t, shifter_t<segment_evaluator_t::shift_rounding_mode>>);
+
     static_assert(sizeof(packed_segment_t) == 32);
     static_assert(sizeof(segment_t) == 32);
     static_assert(64 % sizeof(segment_t) == 0);
