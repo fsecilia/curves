@@ -403,6 +403,7 @@ set(regression_test_files
     spline/construction/segment/amr/interval_integration_test.cpp
     spline/construction/segment/amr/interval_test.cpp
     spline/construction/segment/amr/node_generator_test.cpp
+    spline/construction/segment/amr/residual_estimator_integration_test.cpp
     spline/construction/segment/amr/residual_estimator_test.cpp
     spline/construction/segment/amr/subdivision_predicate_test.cpp
     spline/construction/segment/amr/subdivision_test.cpp

@@ -136,7 +136,15 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
 
     // amr
     using refinement_pool_t = priority_queue_t<std::vector<interval_t>, crv::spline::interval_priority_less_t>;
-    using node_generator_t = crv::spline::node_generator_t<scalar_t, 8>;
+
+    // interior residual nodes
+    //
+    // The count is odd so the center is sampled. For the leading Hermite error term, 9 nodes read at least 98% of the
+    // peak gain error on any segment. This is not a bound: higher-order error can hide more of its peak between nodes.
+    static constexpr auto residual_node_count = int_t{9};
+    static_assert(residual_node_count % 2 == 1);
+    using node_generator_t = crv::spline::node_generator_t<scalar_t, residual_node_count>;
+
     using residual_estimator_t
         = crv::spline::residual_estimator_t<scalar_t, node_generator_t, error_norm_t, weight_function_t>;
     using hermite_converter_t = hermite_converter_t<scalar_t>;

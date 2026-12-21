@@ -8,38 +8,32 @@
 
 #include <crv/lib.hpp>
 #include <array>
-#include <cmath>
-#include <numbers>
 
 namespace crv::spline {
 
-/// generates equioscillation extrema at Chebyshev nodes of the second kind in (0, 1), excluding the endpoints
+/// generates evenly spaced nodes in (0, 1), excluding the endpoints
 ///
 /// The residual estimator samples the endpoints separately because quantization can change their values.
+///
+/// The Hermite cubic matches the target at both ends of a segment, so its gain error vanishes there and peaks in the
+/// interior. Clustering nodes near the ends, as Chebyshev nodes do, spends samples where that error is smallest. Away
+/// from the origin the leading error term peaks at the center, which only an odd sample_count includes.
 template <typename scalar_t, int_t sample_count> struct node_generator_t
 {
-    using nodes_t = std::array<scalar_t, sample_count>;
-    static nodes_t const nodes;
-
-    auto operator()() const noexcept -> nodes_t const& { return nodes; }
-};
-
-template <typename scalar_t, int_t sample_count>
-node_generator_t<scalar_t, sample_count>::nodes_t const node_generator_t<scalar_t, sample_count>::nodes
-    = []() noexcept -> nodes_t {
     static_assert(sample_count > 1, "must have at least 2 nodes to form an interval");
 
-    nodes_t result;
+    using nodes_t = std::array<scalar_t, sample_count>;
 
-    // calc mid-range values
-    static constexpr auto scale = std::numbers::pi_v<scalar_t> / static_cast<scalar_t>(sample_count + 1);
-    for (auto sample = 0; sample < sample_count; ++sample)
-    {
-        auto const position = std::cos(static_cast<scalar_t>(sample + 1) * scale);
-        result[sample] = (1 - position) * 0.5;
-    }
+    static constexpr auto nodes = []() noexcept -> nodes_t {
+        auto result = nodes_t{};
+        for (auto sample = 0; sample < sample_count; ++sample)
+        {
+            result[sample] = static_cast<scalar_t>(sample + 1) / static_cast<scalar_t>(sample_count + 1);
+        }
+        return result;
+    }();
 
-    return result;
-}();
+    constexpr auto operator()() const noexcept -> nodes_t const& { return nodes; }
+};
 
 } // namespace crv::spline
