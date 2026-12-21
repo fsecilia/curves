@@ -14,8 +14,8 @@ namespace {
 struct float128_parent_audit_test_t : Test
 {
     using scalar_t = float128_t;
-    using segment_t = construction::segment_t<scalar_t>;
-    using refinement_t = construction::refinement_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
+    using refinement_t = construction::sampled_refinement_t<scalar_t>;
     using factory_t = barycentric_interpolant_factory_t<scalar_t>;
 
     parent_audit_t<scalar_t, factory_t> sut{factory_t{}};

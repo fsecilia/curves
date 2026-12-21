@@ -20,7 +20,7 @@ namespace {
 struct quadrature_adaptive_integrator_test_t : Test
 {
     using scalar_t = float_t;
-    using segment_t = construction::segment_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
     using rule_t = rules::gauss_kronrod_t<scalar_t>;
     using stack_t = std::vector<segment_t>;
     using critical_points_t = std::vector<scalar_t>;
@@ -89,20 +89,30 @@ struct quadrature_adaptive_integrator_test_t : Test
         virtual ~mock_subdivider_t() = default;
 
         MOCK_METHOD(void, run,
+            (stack_t & stack, integral_t const& integral, mock_cache_builder_t& cache_builder, int_t depth_limit),
+            (const));
+        MOCK_METHOD(void, run_monotone,
             (stack_t & stack, integral_t const& integral, mock_cache_builder_t& cache_builder, int_t depth_limit,
-                std::optional<scalar_t> mean_tolerance),
+                scalar_t mean_tolerance),
             (const));
     };
     StrictMock<mock_subdivider_t> mock_subdivider;
 
     struct subdivider_t
     {
+        using segment_t = quadrature_adaptive_integrator_test_t::segment_t;
         mock_subdivider_t* mock = nullptr;
 
-        auto run(stack_t& stack, integral_t const& integral, cache_builder_t& cache_builder, int_t depth_limit,
-            std::optional<scalar_t> mean_tolerance) const -> void
+        auto run(stack_t& stack, integral_t const& integral, cache_builder_t& cache_builder, int_t depth_limit) const
+            -> void
         {
-            mock->run(stack, integral, *cache_builder.mock, depth_limit, mean_tolerance);
+            mock->run(stack, integral, *cache_builder.mock, depth_limit);
+        }
+
+        auto run(stack_t& stack, integral_t const& integral, cache_builder_t& cache_builder, int_t depth_limit,
+            scalar_t mean_tolerance) const -> void
+        {
+            mock->run_monotone(stack, integral, *cache_builder.mock, depth_limit, mean_tolerance);
         }
     };
 
@@ -148,7 +158,12 @@ struct quadrature_adaptive_integrator_test_t : Test
             seed(AllOf(IsEmpty(),
                      ResultOf([](stack_t const& stack) { return stack.capacity(); }, Ge(min_stack_capacity))),
                 integral, domain_end, tolerance, critical_points));
-        EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), depth_limit, mean_tolerance));
+        if (mean_tolerance)
+        {
+            EXPECT_CALL(
+                mock_subdivider, run_monotone(_, integral, Ref(mock_cache_builder), depth_limit, *mean_tolerance));
+        }
+        else EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), depth_limit));
         EXPECT_CALL(mock_cache_builder, finalize())
             .WillOnce(Return(cache_builder_result_t{
                 .cache = cache_t{{scalar_t{0}, domain_end}, {scalar_t{0}, scalar_t{1}}},
@@ -311,8 +326,7 @@ TEST_P(quadrature_adaptive_integrator_valid_argument_test_t, forwards_arguments_
     auto const seq = InSequence{};
     EXPECT_CALL(mock_cache_builder_factory, call());
     EXPECT_CALL(mock_stack_seeder, seed(_, integral, domain_end, param.tolerance, critical_points_t{}));
-    EXPECT_CALL(
-        mock_subdivider, run(_, integral, Ref(mock_cache_builder), param.depth_limit, Eq(std::optional<scalar_t>{})));
+    EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), param.depth_limit));
     EXPECT_CALL(mock_cache_builder, finalize())
         .WillOnce(Return(cache_builder_result_t{.cache = cache_t{{scalar_t{0}, domain_end}, {scalar_t{0}, scalar_t{1}}},
             .achieved_error = achieved_error,

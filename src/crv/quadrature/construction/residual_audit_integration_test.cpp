@@ -4,19 +4,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
-#include <crv/quadrature/antiderivative.hpp>
-#include <crv/quadrature/construction/adaptive_integrator.hpp>
-#include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
-#include <crv/quadrature/construction/barycentric_interpolant.hpp>
-#include <crv/quadrature/construction/bisector.hpp>
-#include <crv/quadrature/construction/residual_audit.hpp>
-#include <crv/quadrature/construction/stack_seeder.hpp>
-#include <crv/quadrature/construction/subdivider.hpp>
-#include <crv/quadrature/integral.hpp>
-#include <crv/quadrature/rules.hpp>
+#include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/test/test.hpp>
-#include <array>
-#include <optional>
+#include <type_traits>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -24,22 +15,8 @@ namespace {
 struct residual_audit_integration_test_t : Test
 {
     using scalar_t = float_t;
-    using accumulator_t = compensated_accumulator_t<scalar_t>;
-    using builder_factory_t = antiderivative_cache_builder_factory_t<scalar_t, accumulator_t>;
-    using predicate_t = refinement_predicate_t<scalar_t>;
-    using interpolant_factory_t = barycentric_interpolant_factory_t<scalar_t>;
-    using parent_audit_t = construction::parent_audit_t<scalar_t, interpolant_factory_t>;
-    using gap_audit_t = construction::gap_audit_t<scalar_t>;
-    using audit_t = residual_audit_t<scalar_t, parent_audit_t, gap_audit_t>;
-    using subdivider_t = construction::subdivider_t<scalar_t, predicate_t, bisector_t, audit_t>;
-    using seeder_t = stack_seeder_t<scalar_t>;
-    using integrator_t = adaptive_integrator_t<scalar_t, builder_factory_t, subdivider_t, seeder_t>;
-
-    integrator_t integrate{builder_factory_t{},
-        subdivider_t{.should_refine = predicate_t{},
-            .bisect = bisector_t{},
-            .audit_residual = audit_t{parent_audit_t{interpolant_factory_t{}}, gap_audit_t{}}},
-        seeder_t{}};
+    quadrature::antiderivative_factory_t<scalar_t> factory;
+    quadrature::monotone_antiderivative_factory_t<scalar_t> monotone_factory;
 
     // Monotone C1 witness from the quadrature investigation: each child is exactly quadratic, while the parent's
     // odd departure from a linear function cancels in the full area but not in fresh partial mean queries.
@@ -61,28 +38,55 @@ struct residual_audit_integration_test_t : Test
         }
     };
 
-    using integral_t = quadrature::integral_t<integrand_t, rules::gauss_kronrod_t<scalar_t>>;
-    using antiderivative_t = quadrature::antiderivative_t<integral_t>;
+    static_assert(
+        std::same_as<decltype(factory)::result_t<integrand_t>, decltype(monotone_factory)::result_t<integrand_t>>);
+
+    struct constant_integrand_t
+    {
+        auto operator()(scalar_t) const noexcept -> scalar_t { return 3.0; }
+    };
+
+    struct unobservable_rule_t
+    {
+        using scalar_t = residual_audit_integration_test_t::scalar_t;
+        struct estimate_t
+        {
+            scalar_t sum;
+            scalar_t error;
+        };
+
+        auto estimate(scalar_t left, scalar_t right, constant_integrand_t const& integrand) const noexcept -> estimate_t
+        {
+            return {integrate(left, right, integrand), 0.0};
+        }
+        auto integrate(scalar_t left, scalar_t right, constant_integrand_t const& integrand) const noexcept -> scalar_t
+        {
+            return (right - left) * integrand(left);
+        }
+        auto average(scalar_t left, scalar_t, constant_integrand_t const& integrand) const noexcept -> scalar_t
+        {
+            return integrand(left);
+        }
+        auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return left < right; }
+    };
+    static_assert(!observes_samples<quadrature::integral_t<constant_integrand_t, unobservable_rule_t>, scalar_t>);
 
     static constexpr auto domain_end = scalar_t{256};
     static constexpr auto mean_tolerance = scalar_t{1e-10};
     static constexpr auto integral_tolerance = domain_end * mean_tolerance;
     static constexpr auto query = scalar_t{192};
-    static constexpr auto seeds = std::array<scalar_t, 0>{};
-
-    auto build(integrand_t integrand, int_t depth, std::optional<scalar_t> audit_mean_tolerance)
-    {
-        auto integral = integral_t{integrand, rules::gauss_kronrod_t<scalar_t>{}};
-        auto result = integrate(
-            sampled_integral_t{integral}, domain_end, integral_tolerance, depth, seeds, audit_mean_tolerance);
-        return std::pair{antiderivative_t{std::move(integral), std::move(result.cache)}, result.receipt};
-    }
 };
 
-TEST_F(residual_audit_integration_test_t, ordinary_comparison_misses_the_symmetric_departure)
+TEST_F(residual_audit_integration_test_t, factory_accepts_rule_without_observation_support)
+{
+    auto const result = factory(constant_integrand_t{}, domain_end, integral_tolerance, 64, unobservable_rule_t{});
+    EXPECT_EQ(result.antiderivative.mean_integrand(query), 3.0);
+}
+
+TEST_F(residual_audit_integration_test_t, rule_comparison_misses_the_symmetric_departure)
 {
     auto const integrand = integrand_t{0.25};
-    auto const [antiderivative, receipt] = build(integrand, 64, std::nullopt);
+    auto const [antiderivative, receipt] = factory(integrand, domain_end, integral_tolerance, 64);
 
     EXPECT_EQ(receipt.segment_count, 1);
     EXPECT_FALSE(receipt.refinement_limited);
@@ -92,7 +96,8 @@ TEST_F(residual_audit_integration_test_t, ordinary_comparison_misses_the_symmetr
 TEST_F(residual_audit_integration_test_t, audited_comparison_detects_the_departure)
 {
     auto const integrand = integrand_t{0.25};
-    auto const [antiderivative, receipt] = build(integrand, 64, mean_tolerance);
+    auto const [antiderivative, receipt]
+        = monotone_factory(integrand, domain_end, integral_tolerance, mean_tolerance, 64);
 
     EXPECT_EQ(receipt.segment_count, 2);
     EXPECT_FALSE(receipt.refinement_limited);
@@ -102,7 +107,8 @@ TEST_F(residual_audit_integration_test_t, audited_comparison_detects_the_departu
 TEST_F(residual_audit_integration_test_t, detects_low_amplitude_departure)
 {
     auto const integrand = integrand_t{1e-4};
-    auto const [antiderivative, receipt] = build(integrand, 64, mean_tolerance);
+    auto const [antiderivative, receipt]
+        = monotone_factory(integrand, domain_end, integral_tolerance, mean_tolerance, 64);
 
     EXPECT_EQ(receipt.segment_count, 2);
     EXPECT_FALSE(receipt.refinement_limited);
@@ -112,13 +118,14 @@ TEST_F(residual_audit_integration_test_t, detects_low_amplitude_departure)
 TEST_F(residual_audit_integration_test_t, reports_depth_limited_audit_without_inflating_error)
 {
     auto const integrand = integrand_t{0.25};
-    auto const [ordinary, ordinary_receipt] = build(integrand, 0, std::nullopt);
-    auto const [audited, audited_receipt] = build(integrand, 0, mean_tolerance);
+    auto const [antiderivative, receipt] = factory(integrand, domain_end, integral_tolerance, 0);
+    auto const [audited, audited_receipt]
+        = monotone_factory(integrand, domain_end, integral_tolerance, mean_tolerance, 0);
 
-    EXPECT_EQ(audited_receipt.segment_count, ordinary_receipt.segment_count);
-    EXPECT_EQ(audited_receipt.achieved_error, ordinary_receipt.achieved_error);
-    EXPECT_EQ(audited_receipt.max_error, ordinary_receipt.max_error);
-    EXPECT_EQ(audited(domain_end), ordinary(domain_end));
+    EXPECT_EQ(audited_receipt.segment_count, receipt.segment_count);
+    EXPECT_EQ(audited_receipt.achieved_error, receipt.achieved_error);
+    EXPECT_EQ(audited_receipt.max_error, receipt.max_error);
+    EXPECT_EQ(audited(domain_end), antiderivative(domain_end));
     EXPECT_TRUE(audited_receipt.refinement_limited);
 }
 

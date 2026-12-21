@@ -98,9 +98,9 @@ template <typename integrand_t, typename rule_t> struct integral_t
 template <typename integral_t>
 constexpr auto make_parent(integral_t const& integral, typename integral_t::scalar_t left,
     typename integral_t::scalar_t right, typename integral_t::scalar_t tolerance) noexcept
-    -> segment_t<typename integral_t::scalar_t>
+    -> sampled_segment_t<typename integral_t::scalar_t>
 {
-    return segment_t<typename integral_t::scalar_t>{
+    return sampled_segment_t<typename integral_t::scalar_t>{
         .left = left,
         .right = right,
         .coarse_integral = integral.integrate(left, right).sum,
@@ -391,13 +391,14 @@ struct quadrature_bisector_exception_test_t : Test
         int_t code;
     };
     exception_t const failure{83};
-    segment_t<scalar_t> const parent{.left = 0.0, .right = 6.0, .coarse_integral = 18.0, .tolerance = 0.5, .depth = 0};
+    sampled_segment_t<scalar_t> const parent{
+        .left = 0.0, .right = 6.0, .coarse_integral = 18.0, .tolerance = 0.5, .depth = 0};
     bisector_t sut;
     integral_t integral{&mock_integral};
 
     // classifies a resolved parent and each of its children
-    auto expect_geometry(segment_t<scalar_t> const& segment, scalar_t midpoint, bool left_resolved, bool right_resolved)
-        -> void
+    auto expect_geometry(
+        sampled_segment_t<scalar_t> const& segment, scalar_t midpoint, bool left_resolved, bool right_resolved) -> void
     {
         EXPECT_CALL(mock_integral, resolves(segment.left, segment.right)).WillOnce(Return(true));
         EXPECT_CALL(mock_integral, resolves(segment.left, midpoint)).WillOnce(Return(left_resolved));
@@ -543,7 +544,7 @@ struct child_geometry_case_t
 struct quadrature_bisector_child_geometry_test_t : quadrature_bisector_exception_test_t,
                                                    WithParamInterface<child_geometry_case_t>
 {
-    static auto child(scalar_t left, scalar_t right, scalar_t coarse_integral) -> segment_t<scalar_t>
+    static auto child(scalar_t left, scalar_t right, scalar_t coarse_integral) -> sampled_segment_t<scalar_t>
     {
         return {.left = left, .right = right, .coarse_integral = coarse_integral, .tolerance = 0.25, .depth = 1};
     }
@@ -557,7 +558,7 @@ TEST_P(quadrature_bisector_child_geometry_test_t, estimates_both_children_and_re
     EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(sampled_estimate_t{estimate_t{5.0, 0.5}, {}}));
 
     EXPECT_EQ(sut(integral, parent),
-        (refinement_t<scalar_t>{
+        (sampled_refinement_t<scalar_t>{
             .left = child(0.0, 3.0, 4.0),
             .right = child(3.0, 6.0, 5.0),
             .refined_integral = 9.0,
@@ -669,7 +670,7 @@ INSTANTIATE_TEST_SUITE_P(children, quadrature_bisector_invalid_child_test_t, Val
 
 struct quadrature_bisector_combination_test_t : quadrature_bisector_exception_test_t
 {
-    auto refine(scalar_t coarse_area, estimate_t left, estimate_t right) -> refinement_t<scalar_t>
+    auto refine(scalar_t coarse_area, estimate_t left, estimate_t right) -> sampled_refinement_t<scalar_t>
     {
         expect_resolved();
         EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{left, {}}));

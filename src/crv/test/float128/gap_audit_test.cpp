@@ -14,8 +14,8 @@ namespace {
 struct float128_gap_audit_test_t : Test
 {
     using scalar_t = float128_t;
-    using segment_t = construction::segment_t<scalar_t>;
-    using refinement_t = construction::refinement_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
+    using refinement_t = construction::sampled_refinement_t<scalar_t>;
     using sample_t = construction::sample_t<scalar_t>;
 
     static constexpr auto delta = scalar_t{0x1p-80};

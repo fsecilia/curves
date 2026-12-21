@@ -9,6 +9,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/math/limits.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
@@ -173,7 +174,7 @@ struct unclassified_rule_t
     auto integrate(scalar_t, scalar_t, auto const&) const -> scalar_t;
     auto average(scalar_t, scalar_t, auto const&) const -> scalar_t;
 };
-// an adaptive rule must accept the same integrand through an observer
+// only monotone construction requires a rule that accepts the same integrand through an observer
 struct unobservable_rule_t
 {
     using scalar_t = crv::float_t;
@@ -186,7 +187,10 @@ struct unobservable_rule_t
 };
 static_assert(detail::quadrature_rule_for<observed_rule_t, integrand_t, scalar_t>);
 static_assert(!detail::quadrature_rule_for<unclassified_rule_t, integrand_t, scalar_t>);
-static_assert(!detail::quadrature_rule_for<unobservable_rule_t, integrand_t, scalar_t>);
+static_assert(detail::quadrature_rule_for<unobservable_rule_t, integrand_t, scalar_t>);
+static_assert(detail::monotone_quadrature_rule_for<observed_rule_t, integrand_t, scalar_t>);
+static_assert(!detail::monotone_quadrature_rule_for<unclassified_rule_t, integrand_t, scalar_t>);
+static_assert(!detail::monotone_quadrature_rule_for<unobservable_rule_t, integrand_t, scalar_t>);
 
 TEST(antiderivative_factory_test_t, explicit_rule_instance_is_injected)
 {

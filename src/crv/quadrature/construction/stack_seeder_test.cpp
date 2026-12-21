@@ -19,8 +19,8 @@ namespace crv::quadrature::construction {
 namespace {
 
 using scalar_t = float_t;
-using segment_t = construction::segment_t<scalar_t>;
-using refinement_t = construction::refinement_t<scalar_t>;
+using segment_t = construction::sampled_segment_t<scalar_t>;
+using refinement_t = construction::sampled_refinement_t<scalar_t>;
 using stack_t = std::vector<segment_t>;
 
 // ====================================================================================================================

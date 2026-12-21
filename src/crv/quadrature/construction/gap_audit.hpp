@@ -35,8 +35,8 @@ template <std::floating_point t_scalar_t> class gap_audit_t
 public:
     using scalar_t = t_scalar_t;
     using sample_t = construction::sample_t<scalar_t>;
-    using segment_t = construction::segment_t<scalar_t>;
-    using refinement_t = construction::refinement_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
+    using refinement_t = construction::sampled_refinement_t<scalar_t>;
     using result_t = std::expected<void, gap_audit_error_t>;
 
     /// checks each initially significant gap, then its more uncertain half if warranted

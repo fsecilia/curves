@@ -51,9 +51,11 @@ public:
     /// \throws partition_exception_t<scalar_t> if the partition is invalid
     /// \throws adaptive_exception_t<scalar_t> if a segment cannot be assessed, or the integral returns an area that is
     /// not finite
-    auto seed(auto& stack, is_sampled_integral<scalar_t> auto const& integral, scalar_t domain_end,
-        scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
+    template <is_construction_integral<scalar_t> integral_t>
+    auto seed(auto& stack, integral_t const& integral, scalar_t domain_end, scalar_t global_tolerance,
+        critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
+        using segment_t = segment_for_t<integral_t, scalar_t>;
         assert(stack.empty() && "stack_seeder_t: stack must be empty before seeding");
         admit_partition(domain_end, critical_points);
 
@@ -63,7 +65,7 @@ public:
         {
             auto const left = static_cast<scalar_t>(critical_point);
             auto coarse = coarse_integral(integral, left, right);
-            stack.push_back(segment_t<scalar_t>{
+            stack.push_back(segment_t{
                 .left = left,
                 .right = right,
                 .coarse_integral = coarse.sum,
@@ -76,7 +78,7 @@ public:
         }
 
         auto coarse = coarse_integral(integral, scalar_t{0}, right);
-        stack.push_back(segment_t<scalar_t>{
+        stack.push_back(segment_t{
             .left = scalar_t{0},
             .right = right,
             .coarse_integral = coarse.sum,
@@ -88,12 +90,11 @@ public:
 
 private:
     // integrates an assessable segment
-    static auto coarse_integral(is_sampled_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
-        -> sampled_area_t<scalar_t>
+    static auto coarse_integral(is_construction_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
     {
         require_assessable(integral, left, right);
 
-        auto area = integral.integrate(left, right);
+        auto area = primary_integral(integral, left, right);
         if (!std::isfinite(area.sum))
         {
             throw adaptive_exception_t<scalar_t>{adaptive_error_t<scalar_t>{

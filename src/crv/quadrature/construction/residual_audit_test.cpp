@@ -16,8 +16,8 @@ namespace {
 struct residual_audit_test_t : Test
 {
     using scalar_t = float_t;
-    using segment_t = construction::segment_t<scalar_t>;
-    using refinement_t = construction::refinement_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
+    using refinement_t = construction::sampled_refinement_t<scalar_t>;
 
     struct integral_t
     {

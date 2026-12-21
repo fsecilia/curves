@@ -4,11 +4,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "subdivider.hpp"
+#include <crv/quadrature/construction/monotone_refinement_policy.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
 #include <numeric>
-#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -16,8 +16,8 @@ namespace crv::quadrature::construction {
 namespace {
 
 using scalar_t = float_t;
-using segment_t = construction::segment_t<scalar_t>;
-using refinement_t = construction::refinement_t<scalar_t>;
+using segment_t = construction::sampled_segment_t<scalar_t>;
+using refinement_t = construction::sampled_refinement_t<scalar_t>;
 
 using stack_t = std::vector<segment_t>;
 
@@ -27,15 +27,6 @@ struct stub_integral_t
     auto estimate(scalar_t, scalar_t) const noexcept -> estimate_t;
     auto integrate(scalar_t, scalar_t) const noexcept -> sampled_area_t<scalar_t>;
     auto resolves(scalar_t, scalar_t) const noexcept -> bool;
-};
-
-// Used only in tests that explicitly disable the audit. A call is a test failure.
-struct disabled_audit_t
-{
-    auto operator()(stub_integral_t const&, segment_t const&, refinement_t const&, scalar_t) const -> bool
-    {
-        throw std::logic_error{"disabled audit was called"};
-    }
 };
 
 // ====================================================================================================================
@@ -196,7 +187,7 @@ static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit, unresolved).ref
 static_assert(sut(base_segment, base_area, base_error, 5, unresolved).refinement_limited);
 static_assert(sut(narrow_segment, base_area, base_error, base_limit, unresolved).refinement_limited);
 
-// Audits can request subdivision even when the ordinary error is within tolerance, but cannot waive any limit.
+// Audits can request subdivision even when the quadrature error is within tolerance, but cannot waive any limit.
 static_assert(sut(base_segment, base_area, 0.0, base_limit, resolved, true).refine);
 static_assert(sut(base_segment, base_area, 0.0, 5, resolved, true).refinement_limited);
 static_assert(sut(narrow_segment, base_area, 0.0, base_limit, resolved, true).refinement_limited);
@@ -263,7 +254,7 @@ struct stub_predicate_t
 
     int_t depth;
 
-    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t, bool, bool) const noexcept
+    constexpr auto operator()(stub_integral_t const&, segment_t const& seg, refinement_t const&, int_t) const noexcept
         -> refinement_decision_t
     {
         return {.refine = seg.depth < depth, .refinement_limited = false};
@@ -280,13 +271,12 @@ constexpr auto test_immediate_termination() -> bool
     stack.push_back(initial_segment);
 
     // predicate stops immediately at depth 0
-    auto const sut = subdivider_t<scalar_t, stub_predicate_t, stub_bisector_t, disabled_audit_t>{
+    auto const sut = subdivider_t<segment_t, stub_predicate_t, stub_bisector_t>{
         .should_refine = stub_predicate_t{.depth = 0},
         .bisect = stub_bisector_t{},
-        .audit_residual = disabled_audit_t{},
     };
 
-    sut.run(stack, stub_integral_t{}, builder, 10, std::nullopt);
+    sut.run(stack, stub_integral_t{}, builder, 10);
 
     // halts immediately, refines once, fails the predicate, and appends
     return builder.appended_segment_count == 1 && builder.total_integral == 100.0;
@@ -303,13 +293,12 @@ constexpr auto test_shallow_subdivision() -> bool
     stack.push_back(initial_segment);
 
     // predicate allows exactly one level of refinement
-    auto const sut = subdivider_t<scalar_t, stub_predicate_t, stub_bisector_t, disabled_audit_t>{
+    auto const sut = subdivider_t<segment_t, stub_predicate_t, stub_bisector_t>{
         .should_refine = stub_predicate_t{.depth = 1},
         .bisect = stub_bisector_t{},
-        .audit_residual = disabled_audit_t{},
     };
 
-    sut.run(stack, stub_integral_t{}, builder, 10, std::nullopt);
+    sut.run(stack, stub_integral_t{}, builder, 10);
 
     // splits root into 2 segments, which then fail the predicate and append
     return builder.appended_segment_count == 2 && builder.total_integral == 100.0;
@@ -320,9 +309,7 @@ constexpr auto test_structural_limit_is_forwarded_to_builder() -> bool
 {
     struct always_limited_predicate_t
     {
-        using scalar_t = float_t;
-
-        constexpr auto operator()(segment_t const&, scalar_t, scalar_t, int_t, bool, bool) const noexcept
+        constexpr auto operator()(stub_integral_t const&, segment_t const&, refinement_t const&, int_t) const noexcept
             -> refinement_decision_t
         {
             return {.refine = false, .refinement_limited = true};
@@ -333,9 +320,8 @@ constexpr auto test_structural_limit_is_forwarded_to_builder() -> bool
     auto builder = builder_t{};
     stack.push_back(segment_t{.left = 0.0, .right = 1.0, .coarse_integral = 1.0, .tolerance = 0.0, .depth = 0});
 
-    auto const sut = subdivider_t<scalar_t, always_limited_predicate_t, stub_bisector_t, disabled_audit_t>{
-        .audit_residual = disabled_audit_t{}};
-    sut.run(stack, stub_integral_t{}, builder, 10, std::nullopt);
+    auto const sut = subdivider_t<segment_t, always_limited_predicate_t, stub_bisector_t>{};
+    sut.run(stack, stub_integral_t{}, builder, 10);
 
     return builder.appended_segment_count == 1 && builder.was_refinement_limited;
 }
@@ -377,7 +363,7 @@ struct stub_predicate_t
 
     int_t depth;
 
-    constexpr auto operator()(segment_t const& seg, scalar_t, scalar_t, int_t, bool, bool) const noexcept
+    constexpr auto operator()(stub_integral_t const&, segment_t const& seg, refinement_t const&, int_t) const noexcept
         -> refinement_decision_t
     {
         return {.refine = seg.depth < depth, .refinement_limited = false};
@@ -419,12 +405,11 @@ TEST(quadrature_subdivider_bisector_contract_test, refines_once_per_popped_segme
     StrictMock<mock_bisector_t> mock_bisector;
     EXPECT_CALL(mock_bisector, call(_)).Times(7).WillRepeatedly(make_balanced_refinement);
 
-    auto const sut = subdivider_t<scalar_t, stub_predicate_t, bisector_t, disabled_audit_t>{
+    auto const sut = subdivider_t<segment_t, stub_predicate_t, bisector_t>{
         .should_refine = stub_predicate_t{.depth = 2},
         .bisect = bisector_t{&mock_bisector},
-        .audit_residual = disabled_audit_t{},
     };
-    sut.run(stack, stub_integral_t{}, builder, 10, std::nullopt);
+    sut.run(stack, stub_integral_t{}, builder, 10);
 
     EXPECT_EQ(builder.appended_segment_count, 4);
 }
@@ -438,12 +423,11 @@ TEST(quadrature_subdivider_bisector_contract_test, refines_once_when_predicate_s
     StrictMock<mock_bisector_t> mock_bisector;
     EXPECT_CALL(mock_bisector, call(_)).WillOnce(make_balanced_refinement);
 
-    auto const sut = subdivider_t<scalar_t, stub_predicate_t, bisector_t, disabled_audit_t>{
+    auto const sut = subdivider_t<segment_t, stub_predicate_t, bisector_t>{
         .should_refine = stub_predicate_t{.depth = 0},
         .bisect = bisector_t{&mock_bisector},
-        .audit_residual = disabled_audit_t{},
     };
-    sut.run(stack, stub_integral_t{}, builder, 10, std::nullopt);
+    sut.run(stack, stub_integral_t{}, builder, 10);
 
     EXPECT_EQ(builder.appended_segment_count, 1);
 }
@@ -486,11 +470,18 @@ struct quadrature_subdivider_interaction_test_t : Test
 
     struct predicate_t
     {
+        using scalar_t = float_t;
         mock_predicate_t* mock;
         auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit,
             bool children_resolved, bool audit_requests_refinement) const -> refinement_decision_t
         {
             return mock->call(segment, area, error, depth_limit, children_resolved, audit_requests_refinement);
+        }
+        auto operator()(stub_integral_t const&, segment_t const& parent, refinement_t const& refinement,
+            int_t depth) const -> refinement_decision_t
+        {
+            return (*this)(parent, refinement.refined_integral, refinement.refined_error, depth,
+                refinement.children_resolved, false);
         }
     };
 
@@ -540,9 +531,12 @@ struct quadrature_subdivider_interaction_test_t : Test
     segment_t const first = segment(0.0, 4.0, 0);
     segment_t const second = segment(4.0, 8.0, 0);
     stack_t stack{second, first};
-    subdivider_t<scalar_t, predicate_t, bisector_t, audit_t> const sut{.should_refine = predicate_t{&mock_predicate},
-        .bisect = bisector_t{&mock_bisector},
-        .audit_residual = audit_t{&mock_audit}};
+    subdivider_t<segment_t, predicate_t, bisector_t> const sut{
+        .should_refine = predicate_t{&mock_predicate}, .bisect = bisector_t{&mock_bisector}};
+    using monotone_policy_t = monotone_refinement_policy_t<predicate_t, audit_t>;
+    subdivider_t<segment_t, monotone_policy_t, bisector_t> const monotone_sut{
+        .should_refine = monotone_policy_t{predicate_t{&mock_predicate}, audit_t{&mock_audit}},
+        .bisect = bisector_t{&mock_bisector}};
 
     auto expect_accepted(
         segment_t const& parent, scalar_t area, scalar_t error, bool limited, bool children_resolved = true) -> void
@@ -567,7 +561,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, refines_and_appends_from_left_t
     expect_accepted(split.right, 0.0, 0.25, true);
     expect_accepted(second, 5.0, 0.125, false);
 
-    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, std::nullopt);
+    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
 }
 
 // The predicate receives the bisector's child geometry with the refined area and error. A limited decision appends that
@@ -578,7 +572,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, forwards_unresolved_children_to
     expect_accepted(first, 4.0, 3.0, true, false);
     expect_accepted(second, 5.0, 0.125, false, false);
 
-    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, std::nullopt);
+    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
 }
 
 // the strict mocks also prove that the failed segment is neither judged nor appended
@@ -588,7 +582,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, refinement_failure_propagates_a
     expect_accepted(first, 4.0, 0.0, false);
     EXPECT_CALL(mock_bisector, call(second)).WillOnce(Throw(exception_t{71}));
 
-    EXPECT_THAT([&] { sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, std::nullopt); },
+    EXPECT_THAT([&] { sut.run(stack, stub_integral_t{}, mock_builder, depth_limit); },
         Throws<exception_t>(Field(&exception_t::code, 71)));
     EXPECT_TRUE(stack.empty());
 }
@@ -609,7 +603,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, only_audits_otherwise_accepted_
     expect_accepted(split.right, 2.0, 0.25, true);
     expect_accepted(second, 5.0, 0.125, true);
 
-    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
+    monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
 
 TEST_F(quadrature_subdivider_interaction_test_t, audit_requests_subdivision_without_changing_area_or_error)
@@ -626,7 +620,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, audit_requests_subdivision_with
     expect_accepted(split.right, 2.0, 0.25, true);
     expect_accepted(second, 5.0, 0.125, true);
 
-    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
+    monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
 
 TEST_F(quadrature_subdivider_interaction_test_t, limited_audit_appends_measured_area_and_error)
@@ -642,7 +636,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, limited_audit_appends_measured_
     EXPECT_CALL(mock_builder, append(first.right, 4.0, 0.125, true));
     expect_accepted(second, 5.0, 0.125, true);
 
-    sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
+    monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
 
 TEST_F(quadrature_subdivider_interaction_test_t, audit_failure_propagates_before_appending)
@@ -654,7 +648,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, audit_failure_propagates_before
         .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = false}));
     EXPECT_CALL(mock_audit, call(first, split, 0.25)).WillOnce(Throw(exception_t{71}));
 
-    EXPECT_THAT([&] { sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25); },
+    EXPECT_THAT([&] { monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25); },
         Throws<exception_t>(Field(&exception_t::code, 71)));
     EXPECT_THAT(stack, ElementsAre(second));
 }

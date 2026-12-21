@@ -26,19 +26,30 @@ template <typename scalar_t> struct sample_t
 
 template <typename scalar_t> using samples_t = std::vector<sample_t<scalar_t>>;
 
-// couples a primary integral result with its samples
-template <typename scalar_t> struct sampled_area_t
+// empty storage when samples are not recorded
+struct no_samples_t
 {
-    scalar_t sum;
-    samples_t<scalar_t> samples{};
+    constexpr auto operator<=>(no_samples_t const&) const noexcept = default;
+    constexpr auto operator==(no_samples_t const&) const noexcept -> bool = default;
 };
 
-// couples a primary rule estimate with its samples
-template <typename estimate_t, typename scalar_t> struct sampled_estimate_t
+// couples a primary integral result with its construction-time observation storage
+template <typename scalar_t, typename samples_t> struct primary_area_t
+{
+    scalar_t sum;
+    [[no_unique_address]] samples_t samples{};
+};
+
+// couples a primary rule estimate with its construction-time observation storage
+template <typename estimate_t, typename samples_t> struct primary_estimate_t
 {
     estimate_t estimate;
-    samples_t<scalar_t> samples{};
+    [[no_unique_address]] samples_t samples{};
 };
+
+template <typename scalar_t> using sampled_area_t = primary_area_t<scalar_t, samples_t<scalar_t>>;
+template <typename estimate_t, typename scalar_t>
+using sampled_estimate_t = primary_estimate_t<estimate_t, samples_t<scalar_t>>;
 
 // construction integral that returns primary samples with each rule result
 template <typename integral_t, typename scalar_t>
@@ -48,6 +59,29 @@ concept is_sampled_integral
           { integral.integrate(value, value) } -> std::same_as<sampled_area_t<scalar_t>>;
           { integral.estimate(value, value) } -> std::same_as<typename integral_t::estimate_t>;
       };
+
+// admits either construction path without imposing sample recording on an integral
+template <typename integral_t, typename scalar_t>
+concept is_construction_integral = is_integral<integral_t, scalar_t> || is_sampled_integral<integral_t, scalar_t>;
+
+// presents the two primary results in the same form for common construction arithmetic
+template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
+constexpr auto primary_integral(integral_t const& integral, scalar_t left, scalar_t right)
+{
+    if constexpr (is_sampled_integral<integral_t, scalar_t>) return integral.integrate(left, right);
+    else return primary_area_t<scalar_t, no_samples_t>{.sum = integral.integrate(left, right)};
+}
+
+template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
+constexpr auto primary_estimate(integral_t const& integral, scalar_t left, scalar_t right)
+{
+    if constexpr (is_sampled_integral<integral_t, scalar_t>) return integral.estimate(left, right);
+    else
+    {
+        return primary_estimate_t<typename integral_t::estimate_t, no_samples_t>{
+            .estimate = integral.estimate(left, right)};
+    }
+}
 
 // records observations into a single operation's sample set
 template <typename scalar_t> struct sample_recorder_t

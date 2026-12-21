@@ -22,9 +22,10 @@ namespace crv::quadrature::construction {
 
 /// callable that refines a parent segment into two children and the parent's refined estimate
 template <typename bisector_t, typename integral_t, typename scalar_t>
-concept is_bisector = requires(bisector_t const& bisector, integral_t const& integral, segment_t<scalar_t> segment) {
-    { bisector(integral, segment) } -> std::same_as<refinement_t<scalar_t>>;
-};
+concept is_bisector
+    = requires(bisector_t const& bisector, integral_t const& integral, segment_for_t<integral_t, scalar_t> segment) {
+          { bisector(integral, segment) } -> std::same_as<basic_refinement_t<segment_for_t<integral_t, scalar_t>>>;
+      };
 
 /// bisects a parent segment into two children and the parent's level-N+1 estimate
 ///
@@ -48,10 +49,13 @@ struct bisector_t
 {
     /// \throws adaptive_exception_t<scalar_t> if the parent has no interior midpoint or unresolved geometry, or if a
     /// child estimate or a combination of them is invalid
-    template <std::floating_point scalar_t>
-    constexpr auto operator()(is_sampled_integral<scalar_t> auto const& integral,
-        segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
+    template <std::floating_point scalar_t, typename samples_t, is_construction_integral<scalar_t> integral_t>
+        requires std::same_as<basic_segment_t<scalar_t, samples_t>, segment_for_t<integral_t, scalar_t>>
+    constexpr auto operator()(integral_t const& integral, basic_segment_t<scalar_t, samples_t> const& parent) const
+        -> basic_refinement_t<basic_segment_t<scalar_t, samples_t>>
     {
+        using segment_t = basic_segment_t<scalar_t, samples_t>;
+        using refinement_t = basic_refinement_t<segment_t>;
         using enum adaptive_error_reason_t;
         require_assessable(integral, parent.left, parent.right);
 
@@ -77,9 +81,9 @@ struct bisector_t
         auto const refined_error = max(quadrature_error, subdivision_error);
 
         // clang-format off
-        return refinement_t<scalar_t>
+        return refinement_t
         {
-            .left = segment_t<scalar_t>
+            .left = segment_t
             {
                 .left = parent.left,
                 .right = parent_midpoint,
@@ -88,7 +92,7 @@ struct bisector_t
                 .depth = child_depth,
                 .samples = std::move(left_rule_result.samples),
             },
-            .right = segment_t<scalar_t>
+            .right = segment_t
             {
                 .left = parent_midpoint,
                 .right = parent.right,
@@ -105,12 +109,11 @@ struct bisector_t
     }
 
 private:
-    template <std::floating_point scalar_t, is_sampled_integral<scalar_t> integral_t>
+    template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
     static constexpr auto estimate_child(integral_t const& integral, scalar_t left, scalar_t right)
-        -> integral_t::estimate_t
     {
         using enum adaptive_error_reason_t;
-        auto result = integral.estimate(left, right);
+        auto result = primary_estimate(integral, left, right);
         require(std::isfinite(result.estimate.sum), child_area_not_finite, left, right);
         require(std::isfinite(result.estimate.error), child_error_not_finite, left, right);
         require(result.estimate.error >= scalar_t{0}, child_error_negative, left, right);

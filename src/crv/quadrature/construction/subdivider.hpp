@@ -13,7 +13,6 @@
 #include <crv/quadrature/construction/segment.hpp>
 #include <concepts>
 #include <limits>
-#include <optional>
 #include <utility>
 
 namespace crv::quadrature::construction {
@@ -42,13 +41,12 @@ struct refinement_decision_t
 template <typename t_scalar_t> struct refinement_predicate_t
 {
     using scalar_t = t_scalar_t;
-    using segment_t = construction::segment_t<scalar_t>;
 
     static constexpr auto epsilon = std::numeric_limits<scalar_t>::epsilon();
     static constexpr auto min_width = epsilon * scalar_t{1024};
     static constexpr auto relative_noise_margin = epsilon * scalar_t{64};
 
-    constexpr auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit,
+    constexpr auto operator()(auto const& segment, scalar_t area, scalar_t error, int_t depth_limit,
         bool children_resolved, bool audit_requests_refinement = false) const noexcept -> refinement_decision_t
     {
         auto const current_width = segment.right - segment.left;
@@ -63,6 +61,14 @@ template <typename t_scalar_t> struct refinement_predicate_t
             .refinement_limited = structurally_limited,
         };
     }
+
+    // supplies the refinement predicate to the subdivision loop
+    constexpr auto operator()(auto const&, auto const& segment, auto const& refinement,
+        int_t depth_limit) const noexcept -> refinement_decision_t
+    {
+        return (*this)(
+            segment, refinement.refined_integral, refinement.refined_error, depth_limit, refinement.children_resolved);
+    }
 };
 
 /// adaptively subdivides the contents of a segment stack
@@ -70,24 +76,20 @@ template <typename t_scalar_t> struct refinement_predicate_t
 /// Each segment is refined before it is judged, even when the limits already forbid splitting it, because the refined
 /// estimate is what gets accepted. A refinement failure propagates before anything is queued or appended for that
 /// segment. The stack then still holds the remaining segments.
-template <std::floating_point t_scalar_t, typename t_refinement_predicate_t, typename t_bisector_t,
-    typename t_residual_audit_t>
-struct subdivider_t
+template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisector_t> struct subdivider_t
 {
-    using scalar_t = t_scalar_t;
-    using refinement_predicate_t = t_refinement_predicate_t;
+    using segment_t = t_segment_t;
+    using scalar_t = segment_t::scalar_t;
+    using refinement_policy_t = t_refinement_policy_t;
     using bisector_t = t_bisector_t;
-    using residual_audit_t = t_residual_audit_t;
 
-    [[no_unique_address]] refinement_predicate_t should_refine{};
-    [[no_unique_address]] bisector_t bisect{};
-    [[no_unique_address]] residual_audit_t audit_residual;
+    [[no_unique_address]] refinement_policy_t should_refine;
+    [[no_unique_address]] bisector_t bisect;
 
-    /// \pre if mean_tolerance is present, it is finite and positive, and the integrand is monotone on each seed
-    /// interval between its one-sided endpoints
-    template <is_sampled_integral<scalar_t> integral_t>
+    template <is_construction_integral<scalar_t> integral_t, typename... refinement_args_t>
+        requires std::same_as<segment_t, segment_for_t<integral_t, scalar_t>>
     constexpr auto run(auto& stack, integral_t const& integral, auto& builder, int_t depth_limit,
-        std::optional<scalar_t> mean_tolerance) const -> void
+        refinement_args_t const&... refinement_args) const -> void
     {
         while (!stack.empty())
         {
@@ -95,17 +97,7 @@ struct subdivider_t
             stack.pop_back();
 
             auto refinement = bisect(integral, segment);
-            auto decision = should_refine(segment, refinement.refined_integral, refinement.refined_error, depth_limit,
-                refinement.children_resolved, false);
-
-            // Only audit an interval that the rule comparison would otherwise accept. If the audit requests
-            // subdivision, apply the same structural limits without changing the measured quadrature error.
-            if (mean_tolerance && !decision.refine && !decision.refinement_limited
-                && audit_residual(integral, segment, refinement, *mean_tolerance))
-            {
-                decision = should_refine(segment, refinement.refined_integral, refinement.refined_error, depth_limit,
-                    refinement.children_resolved, true);
-            }
+            auto const decision = should_refine(integral, segment, refinement, depth_limit, refinement_args...);
 
             if (decision)
             {

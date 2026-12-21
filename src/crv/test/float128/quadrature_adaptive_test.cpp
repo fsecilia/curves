@@ -7,6 +7,7 @@
 #include "float128.hpp"
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -31,6 +32,14 @@ TEST_F(float128_adaptive_quadrature_test_t, integrates_beyond_double_precision)
     auto const result = factory([](scalar_t x) { return 1.0Q / (1.0Q + x); }, 1.0Q, 1e-28Q);
     EXPECT_FALSE(result.receipt.refinement_limited);
     EXPECT_TRUE(abs(result.antiderivative(1.0Q) - 0x1.62e42fefa39ef35793c7673007e6p-1Q) < 1e-28Q);
+}
+
+TEST_F(float128_adaptive_quadrature_test_t, integrates_monotone_polynomial_beyond_double_precision)
+{
+    monotone_antiderivative_factory_t<scalar_t> monotone_factory;
+    auto const result = monotone_factory([](scalar_t x) { return 1.0Q + x * x; }, 1.0Q, 1e-28Q, 1e-28Q);
+    EXPECT_FALSE(result.receipt.refinement_limited);
+    EXPECT_TRUE(abs(result.antiderivative(1.0Q) - 4.0Q / 3.0Q) < 1e-28Q);
 }
 
 TEST_F(float128_adaptive_quadrature_test_t, rejects_invalid_tolerance)

@@ -12,10 +12,7 @@
 #include <crv/quadrature/antiderivative.hpp>
 #include <crv/quadrature/construction/adaptive_integrator.hpp>
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
-#include <crv/quadrature/construction/barycentric_interpolant.hpp>
 #include <crv/quadrature/construction/bisector.hpp>
-#include <crv/quadrature/construction/residual_audit.hpp>
-#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/stack_seeder.hpp>
 #include <crv/quadrature/construction/subdivider.hpp>
 #include <crv/quadrature/integral.hpp>
@@ -23,6 +20,7 @@
 #include <crv/quadrature/rules.hpp>
 #include <array>
 #include <concepts>
+#include <functional>
 #include <type_traits>
 #include <utility>
 
@@ -37,7 +35,34 @@ concept quadrature_rule_for = std::same_as<typename rule_t::scalar_t, scalar_t> 
            { rule.estimate(value, value, integrand) } -> std::same_as<typename rule_t::estimate_t>;
            { rule.integrate(value, value, integrand) } -> std::same_as<scalar_t>;
            { rule.average(value, value, integrand) } -> std::same_as<scalar_t>;
-       } && construction::observes_samples<quadrature::integral_t<integrand_t, rule_t>, scalar_t>;
+       };
+
+template <typename integrand_t, typename rule_t> struct factory_result_t
+{
+    using antiderivative_t
+        = quadrature::antiderivative_t<quadrature::integral_t<std::remove_cvref_t<integrand_t>, rule_t>>;
+    using receipt_t = adaptive_integration_receipt_t<typename rule_t::scalar_t>;
+
+    antiderivative_t antiderivative;
+    receipt_t receipt;
+};
+
+// Combines the integrand and rule once. The composition root decides whether the construction view records samples.
+template <typename integrand_t, typename rule_t, typename... refinement_args_t>
+auto construct_antiderivative(integrand_t&& integrand, rule_t&& rule, auto const& integrate, auto const& prepare,
+    typename rule_t::scalar_t domain_end, typename rule_t::scalar_t tolerance, int_t depth_limit,
+    auto const& critical_points, refinement_args_t const&... refinement_args) -> factory_result_t<integrand_t, rule_t>
+{
+    using integral_t = quadrature::integral_t<std::remove_cvref_t<integrand_t>, rule_t>;
+    auto integral = integral_t{std::move(integrand), std::move(rule)};
+    auto integration
+        = integrate(prepare(integral), domain_end, tolerance, depth_limit, critical_points, refinement_args...);
+    using result_t = factory_result_t<integrand_t, rule_t>;
+    return result_t{
+        .antiderivative = typename result_t::antiderivative_t{std::move(integral), std::move(integration.cache)},
+        .receipt = integration.receipt,
+    };
+}
 
 } // namespace detail
 
@@ -48,11 +73,8 @@ template <std::floating_point t_scalar_t> class antiderivative_factory_t
     using cache_builder_factory_t = construction::antiderivative_cache_builder_factory_t<t_scalar_t, accumulator_t>;
     using refinement_predicate_t = construction::refinement_predicate_t<t_scalar_t>;
     using bisector_t = construction::bisector_t;
-    using interpolant_factory_t = construction::barycentric_interpolant_factory_t<t_scalar_t>;
-    using parent_audit_t = construction::parent_audit_t<t_scalar_t, interpolant_factory_t>;
-    using gap_audit_t = construction::gap_audit_t<t_scalar_t>;
-    using residual_audit_t = construction::residual_audit_t<t_scalar_t, parent_audit_t, gap_audit_t>;
-    using subdivider_t = construction::subdivider_t<t_scalar_t, refinement_predicate_t, bisector_t, residual_audit_t>;
+    using subdivider_t
+        = construction::subdivider_t<construction::segment_t<t_scalar_t>, refinement_predicate_t, bisector_t>;
     using stack_seeder_t = construction::stack_seeder_t<t_scalar_t>;
     using integrator_t
         = construction::adaptive_integrator_t<t_scalar_t, cache_builder_factory_t, subdivider_t, stack_seeder_t>;
@@ -65,24 +87,14 @@ public:
     using receipt_t = adaptive_integration_receipt_t<scalar_t>;
 
     template <typename integrand_t, typename rule_t = default_rule_t>
-    using antiderivative_t
-        = quadrature::antiderivative_t<quadrature::integral_t<std::remove_cvref_t<integrand_t>, rule_t>>;
+    using antiderivative_t = detail::factory_result_t<integrand_t, rule_t>::antiderivative_t;
 
-    template <typename integrand_t, typename rule_t = default_rule_t> struct result_t
-    {
-        using antiderivative_t = antiderivative_factory_t::antiderivative_t<integrand_t, rule_t>;
-        using receipt_t = antiderivative_factory_t::receipt_t;
-
-        antiderivative_t antiderivative;
-        receipt_t receipt;
-    };
+    template <typename integrand_t, typename rule_t = default_rule_t>
+    using result_t = detail::factory_result_t<integrand_t, rule_t>;
 
     antiderivative_factory_t()
         : integrator_{cache_builder_factory_t{},
-              subdivider_t{.should_refine = refinement_predicate_t{},
-                  .bisect = bisector_t{},
-                  .audit_residual = residual_audit_t{parent_audit_t{interpolant_factory_t{}}, gap_audit_t{}}},
-              stack_seeder_t{}}
+              subdivider_t{.should_refine = refinement_predicate_t{}, .bisect = bisector_t{}}, stack_seeder_t{}}
     {}
 
     template <typename integrand_t, typename rule_t = default_rule_t>
@@ -111,14 +123,8 @@ public:
         critical_points_t const& critical_points, int_t depth_limit = default_depth_limit, rule_t rule = {}) const
         -> result_t<integrand_t, rule_t>
     {
-        using integral_t = quadrature::integral_t<std::remove_cvref_t<integrand_t>, rule_t>;
-        auto integral = integral_t{std::move(integrand), std::move(rule)};
-        auto integration = integrator_(
-            construction::sampled_integral_t{integral}, domain_end, tolerance, depth_limit, critical_points);
-        return {
-            .antiderivative = antiderivative_t<integrand_t, rule_t>{std::move(integral), std::move(integration.cache)},
-            .receipt = integration.receipt,
-        };
+        return detail::construct_antiderivative(std::move(integrand), std::move(rule), integrator_, std::identity{},
+            domain_end, tolerance, depth_limit, critical_points);
     }
 
 private:

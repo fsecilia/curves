@@ -20,8 +20,8 @@ template <std::floating_point t_scalar_t, typename t_parent_audit_t, typename t_
     using scalar_t = t_scalar_t;
     using parent_audit_t = t_parent_audit_t;
     using gap_audit_t = t_gap_audit_t;
-    using segment_t = construction::segment_t<scalar_t>;
-    using refinement_t = construction::refinement_t<scalar_t>;
+    using segment_t = construction::sampled_segment_t<scalar_t>;
+    using refinement_t = construction::sampled_refinement_t<scalar_t>;
 
     [[no_unique_address]] parent_audit_t audit_parent;
     [[no_unique_address]] gap_audit_t audit_gaps;
