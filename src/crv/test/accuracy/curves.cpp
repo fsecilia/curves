@@ -59,6 +59,7 @@ struct curves_test_t
         auto approx_impl = impl_t{};
         auto const construction = spline_factory_t{}(approx_impl, target, reference_float_t{1e-10});
         if (!construction) return accuracy::report_construction_failure(diagnostics, construction.error());
+        accuracy::report_refinement(diagnostics, *construction);
 
         auto const approximation = approximation_t{.spline = &approx_impl};
         auto const runner = accuracy_test_runner_t<approximation_t, decltype(ref_impl), error_metrics_t>{

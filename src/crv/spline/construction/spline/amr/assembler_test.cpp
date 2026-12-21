@@ -179,9 +179,19 @@ struct workspace_t
     std::vector<interval_t> completed_intervals;
 };
 
+struct report_t
+{
+    int_t id = 0;
+
+    constexpr auto operator==(report_t const&) const noexcept -> bool = default;
+};
+
 struct typestate_t
 {
+    using report_t = assembler_tests::report_t;
+
     workspace_t& workspace;
+    report_t report{};
 };
 
 struct tangent_extender_t
@@ -326,6 +336,13 @@ TEST_F(assembler_preparation_order_test_t, prepares_before_destination_writes)
     EXPECT_EQ(events,
         (events_t{event_t::sort, event_t::prepare_locator_keys, event_t::validate_locator, event_t::extend_tangent,
             event_t::project_segments}));
+}
+
+TEST_F(assembler_preparation_order_test_t, success_returns_report_that_arrived_with_intervals)
+{
+    state.report = {.id = 41};
+
+    EXPECT_EQ(make_sut()(std::move(state), spline), (sut_t::result_t{report_t{.id = 41}}));
 }
 
 TEST_F(assembler_preparation_order_test_t, validates_sorted_and_padded_locator_source)

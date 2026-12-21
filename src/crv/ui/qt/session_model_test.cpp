@@ -18,7 +18,7 @@ struct session_model_test_t : Test
 {
     using devices_result_t = std::expected<std::vector<pipeline::control::attachment_t>, pipeline::control::error_t>;
     using apply_error_t = std::variant<uint8_t, pipeline::control::error_t>;
-    using apply_result_t = std::expected<void, apply_error_t>;
+    using apply_result_t = std::expected<int_t, apply_error_t>;
     using bypass_result_t = std::expected<void, pipeline::control::error_t>;
 
     struct mock_session_t
@@ -142,18 +142,16 @@ TEST_F(session_model_test_t, enumeration_failure_preserves_previous_snapshot_and
     EXPECT_EQ(sut.selected_attachment_id(), pipeline::control::attachment_id_t{11});
 }
 
-TEST_F(session_model_test_t, apply_resolves_selected_row_to_exact_attachment)
+TEST_F(session_model_test_t, apply_resolves_selected_row_to_exact_attachment_and_preserves_result)
 {
     EXPECT_CALL(mock_session, devices)
         .WillOnce(Return(std::vector{attachment(7, "input7"), attachment(0x20000000000001, "input9")}));
     static_cast<void>(sut.refresh());
     sut.set_selected_attachment_index(1);
     EXPECT_CALL(mock_session, apply(Ref(device), Ref(profile), pipeline::control::attachment_id_t{0x20000000000001}))
-        .WillOnce(Return(apply_result_t{}));
+        .WillOnce(Return(apply_result_t{41}));
 
-    auto const result = sut.apply(device, profile);
-
-    EXPECT_TRUE(result.has_value());
+    EXPECT_EQ(sut.apply(device, profile), apply_result_t{41});
 }
 
 TEST_F(session_model_test_t, bypass_resolves_selected_row_to_exact_attachment)

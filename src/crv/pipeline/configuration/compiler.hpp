@@ -56,7 +56,8 @@ public:
     using error_t = construction_compiler_t::error_t;
     using result_t = construction_compiler_t::result_t;
     using validation_result_t = authored_validator_t::result_t;
-    using quality_report_t = spline_policy_t::refinement_report_t;
+    using quality_report_t = construction_compiler_t::quality_report_t;
+    using product_t = construction_compiler_t::product_t;
 
     auto validate(model::device_t const& device, model::profile_t const& profile) const -> validation_result_t
     {

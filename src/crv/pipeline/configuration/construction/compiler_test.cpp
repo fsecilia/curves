@@ -19,7 +19,13 @@ struct compiler_test_t : Test
     {
         failed,
     };
-    using gain_result_t = std::expected<void, gain_error_t>;
+    struct quality_report_t
+    {
+        int_t id = 0;
+
+        auto operator==(quality_report_t const&) const noexcept -> bool = default;
+    };
+    using gain_result_t = std::expected<quality_report_t, gain_error_t>;
 
     struct mock_authored_validator_t
     {
@@ -63,6 +69,7 @@ struct compiler_test_t : Test
     struct gain_compiler_delegate_t
     {
         using error_t = gain_error_t;
+        using quality_report_t = compiler_test_t::quality_report_t;
         mock_gain_compiler_t* mock;
 
         auto operator()(pipeline_t::gain_t& gain, model::curves_t const& curves) const -> gain_result_t
@@ -138,16 +145,25 @@ TEST_F(compiler_test_t, runtime_validation_failure_is_preserved)
     EXPECT_EQ(std::get<pipeline_t::validation_result_t>(result.error()), failure);
 }
 
-TEST_F(compiler_test_t, success_returns_constructed_runtime_value)
+struct compiler_success_test_t : compiler_test_t
 {
-    EXPECT_CALL(mock_authored_validator, call).WillOnce(Return(authored_validation_result_t{}));
-    EXPECT_CALL(mock_config_builder, call).WillOnce(Return(config));
-    EXPECT_CALL(mock_gain_compiler, call).WillOnce(Return(gain_result_t{}));
-    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    compiler_success_test_t()
+    {
+        EXPECT_CALL(mock_authored_validator, call).WillOnce(Return(authored_validation_result_t{}));
+        EXPECT_CALL(mock_config_builder, call).WillOnce(Return(config));
+        EXPECT_CALL(mock_gain_compiler, call).WillOnce(Return(quality_report_t{.id = 41}));
+        EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    }
+};
 
-    auto const result = sut(device, profile);
+TEST_F(compiler_success_test_t, returns_constructed_runtime_value)
+{
+    EXPECT_EQ(sut(device, profile).value().runtime.config.velocity_scale, config.velocity_scale);
+}
 
-    EXPECT_EQ(result->config.velocity_scale, config.velocity_scale);
+TEST_F(compiler_success_test_t, returns_quality_report_of_gain)
+{
+    EXPECT_EQ(sut(device, profile).value().quality, quality_report_t{.id = 41});
 }
 
 } // namespace

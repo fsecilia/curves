@@ -60,8 +60,17 @@ struct spline_generator_test_t : Test
         int_t id = 0;
     };
 
+    struct report_t
+    {
+        int_t id = 0;
+
+        auto operator==(report_t const&) const noexcept -> bool = default;
+    };
+
     struct unassembled_state_t
     {
+        using report_t = spline_generator_test_t::report_t;
+
         workspace_t& workspace;
         int_t id = 0;
     };
@@ -73,10 +82,9 @@ struct spline_generator_test_t : Test
         using unassembled_t = unassembled_state_t;
     };
 
-    using result_t = std::expected<void, error_t>;
     using seeding_result_t = std::expected<unrefined_state_t, error_t>;
     using refinement_result_t = std::expected<unassembled_state_t, error_t>;
-    using assembly_result_t = std::expected<void, error_t>;
+    using assembly_result_t = std::expected<report_t, error_t>;
 
     struct mock_refinement_seeder_t
     {
@@ -225,6 +233,19 @@ TEST_F(spline_generator_test_t, passes_spline_reference_to_assembler)
     EXPECT_CALL(mock_assembler, call(_, Ref(spline))).WillOnce(Return(assembly_result_t{}));
 
     EXPECT_TRUE(generator(spline, target, {}));
+}
+
+TEST_F(spline_generator_test_t, returns_report_from_assembler)
+{
+    EXPECT_CALL(mock_seeder, call(_, _, _)).WillOnce([](initial_state_t state, auto const&, auto) {
+        return successful_seed(state);
+    });
+    EXPECT_CALL(mock_refiner, call(_, _)).WillOnce([](unrefined_state_t state, auto const&) {
+        return successful_refinement(state);
+    });
+    EXPECT_CALL(mock_assembler, call(_, _)).WillOnce(Return(report_t{.id = 41}));
+
+    EXPECT_EQ(generator(spline, target, {}), (generator_t::result_t{report_t{.id = 41}}));
 }
 
 TEST_F(spline_generator_test_t, clears_dirty_initial_workspace_before_seeding)

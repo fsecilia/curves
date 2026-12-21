@@ -270,9 +270,9 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_sensitivity_construction)
         .WillOnce(Return(target_result_t{}));
     EXPECT_CALL(
         mock_spline_factory, call(Ref(gain), _, scalar_t{spline_policy_t::spline_gain_tolerance}, spline_points))
-        .WillOnce(Return(spline_result_t{}));
+        .WillOnce(Return(limited_report()));
 
-    EXPECT_TRUE(sut(gain, curves));
+    EXPECT_EQ(sut(gain, curves), sut_t::result_t{limited_report()});
 }
 
 TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
@@ -287,9 +287,9 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
     EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
     EXPECT_CALL(
         mock_spline_factory, call(Ref(gain), _, scalar_t{spline_policy_t::spline_gain_tolerance}, spline_points))
-        .WillOnce(Return(spline_result_t{}));
+        .WillOnce(Return(limited_report()));
 
-    EXPECT_TRUE(sut(gain, curves));
+    EXPECT_EQ(sut(gain, curves), sut_t::result_t{limited_report()});
 }
 
 TEST_F(gain_compiler_test_t, shaping_failure_is_preserved)

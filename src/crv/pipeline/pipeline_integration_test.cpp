@@ -13,6 +13,7 @@
 #include <crv/test/test.hpp>
 #include <array>
 #include <concepts>
+#include <optional>
 #include <vector>
 
 namespace crv {
@@ -51,9 +52,9 @@ struct pipeline_integration_test_t : Test
             = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
 
         auto result = spline_t{};
-        factory_t{}(
-            result, spline::gain_curve_target_t{curve}, spline_policy_t::spline_gain_tolerance, std::vector<speed_t>{})
-            .value();
+        auto const report = factory_t{}(
+            result, spline::gain_curve_target_t{curve}, spline_policy_t::spline_gain_tolerance, std::vector<speed_t>{});
+        EXPECT_EQ(report.value().excess, std::nullopt);
         return result;
     }
 

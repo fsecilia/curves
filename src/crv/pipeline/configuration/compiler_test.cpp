@@ -53,11 +53,11 @@ struct pipeline_compiler_test_t : Test
 
     pipeline_compiler_test_t() { device.dpi.value(800); }
 
-    [[nodiscard]] static auto gain_at(runtime_t const& runtime, float_t input) -> float_t
+    [[nodiscard]] static auto gain_at(compiler_t::product_t const& compiled, float_t input) -> float_t
     {
         auto hint = pipeline_t::gain_t::hint_t{};
         auto const x = to_fixed<pipeline_t::gain_t::x_t>(input);
-        return from_fixed<float_t>(runtime.gain.evaluate(x, hint));
+        return from_fixed<float_t>(compiled.runtime.gain.evaluate(x, hint));
     }
 };
 
@@ -66,7 +66,7 @@ TEST_F(pipeline_compiler_test_t, disabled_filter_reaches_runtime_zero)
     profile.filter_halflife.value(0.0);
     auto const result = sut(device, profile);
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->config.half_life, pipeline_t::duration_t{});
+    EXPECT_EQ(result->runtime.config.half_life, pipeline_t::duration_t{});
 }
 
 TEST_F(pipeline_compiler_test_t, output_dpi_reaches_runtime_scale)
@@ -76,8 +76,8 @@ TEST_F(pipeline_compiler_test_t, output_dpi_reaches_runtime_scale)
 
     auto const result = sut(device, profile);
 
-    EXPECT_TRUE(
-        result && result->config.output_transform.output_scale == pipeline_t::output_scale_t::literal(82'595'525));
+    EXPECT_TRUE(result
+        && result->runtime.config.output_transform.output_scale == pipeline_t::output_scale_t::literal(82'595'525));
 }
 
 TEST_F(pipeline_compiler_test_t, high_anisotropy_rotated_transform_is_accepted_end_to_end)
@@ -175,9 +175,53 @@ TEST_F(pipeline_compiler_test_t, synchronous_runtime_spline_keeps_quantized_sync
     ASSERT_TRUE(result);
 
     auto const& synchronous = std::get<0>(profile.curves.configs).specific;
-    auto const sync_speed = to_fixed<typename decltype(result->gain)::x_t>(synchronous.sync_speed.value());
-    EXPECT_EQ(result->gain.segment_locator.locate(sync_speed).origin, sync_speed);
+    auto const sync_speed = to_fixed<typename decltype(result->runtime.gain)::x_t>(synchronous.sync_speed.value());
+    EXPECT_EQ(result->runtime.gain.segment_locator.locate(sync_speed).origin, sync_speed);
 }
+
+struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
+{
+    pipeline_compiler_quality_test_t()
+    {
+        std::get<0>(profile.curves.configs).interpretation.value(GetParam());
+        std::get<2>(profile.curves.configs).interpretation.value(GetParam());
+    }
+
+    // puts the whole transition of SmoothGain inside a few segments of the minimum width
+    auto author_limited_curve() -> void
+    {
+        profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+        std::get<2>(profile.curves.configs).specific.v_50.value(0.001);
+    }
+};
+
+TEST_P(pipeline_compiler_quality_test_t, converged_curve_has_only_segments_within_requested_tolerance)
+{
+    auto const result = sut(device, profile);
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->quality.counts,
+        (spline::interval_outcome_counts_t{
+            .meets_requested_tolerance = result->runtime.gain.segment_locator.segment_count()}));
+}
+
+TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_excess)
+{
+    author_limited_curve();
+
+    auto const result = sut(device, profile);
+
+    ASSERT_TRUE(result);
+    auto const& quality = result->quality;
+    EXPECT_EQ(quality.counts.total(), result->runtime.gain.segment_locator.segment_count());
+    EXPECT_GT(quality.counts.children_below_min_width, 0);
+    EXPECT_EQ(quality.counts.above_effective_tolerance(), quality.counts.children_below_min_width);
+    ASSERT_TRUE(quality.excess);
+    EXPECT_GT(quality.excess->worst.metric_error, quality.excess->worst.effective_tolerance);
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_quality_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
 // case puts that midpoint on a different kind of production sample.

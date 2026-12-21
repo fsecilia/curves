@@ -1435,7 +1435,7 @@ TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_above_tolerance)
     EXPECT_GT(error, prospective_policy_t::spline_gain_tolerance);
 }
 
-// Captures the internal refinement report from the production generator on its way to assembly.
+// Checks the report returned by the production generator.
 //
 // The expected errors come from measuring the published segments again with the production estimator. An interval that
 // was replaced, repeated, or left out of the report would make the two disagree.
@@ -1447,61 +1447,16 @@ struct spline_refinement_report_integration_test_t : Test
     using jet_t = jet_t<scalar_t>;
     using report_t = policy_t::refinement_report_t;
     using critical_points_t = policy_t::spline_generator_t::critical_points_t;
-    using assembler_t = policy_t::assembler_t;
+    using generator_t = policy_t::spline_generator_t;
 
     static constexpr auto min_width = policy_t::subdivision_geometry_classifier_t::min_width;
 
-    std::optional<report_t> report;
-
-    struct capturing_assembler_t
-    {
-        using error_t = assembler_t::error_t;
-
-        assembler_t assemble;
-        std::optional<report_t>* captured;
-
-        auto operator()(policy_t::typestates_t::unassembled_t&& state, spline_t& spline) const -> assembler_t::result_t
-        {
-            *captured = state.report;
-            return assemble(std::move(state), spline);
-        }
-    };
-
-    using generator_t = spline_generator_t<scalar_t, x_t, spline_t, policy_t::typestates_t, policy_t::refinement_pool_t,
-        policy_t::refinement_pool_seeder_t, policy_t::refiner_t, capturing_assembler_t>;
-
-    static constexpr auto create_interval = policy_t::interval_factory_t{
-        .segment_factory = spline_generator_factory_t<policy_t>{}.create_segment_factory(),
-        .calc_right_gain_slope = {},
-        .validate_segment = {.propagate = {.shifter = {}}},
-        .accept_final_endpoint = {},
-        .approximant_factory = {},
-        .convert_hermite = {},
-        .convert_local_coordinate = {},
-        .estimate_residual = {},
-    };
-
-    auto create_generator(scalar_t tolerance) -> generator_t
-    {
-        return {
-            policy_t::refinement_pool_seeder_t{.create_subdomain = {}, .create_interval = create_interval},
-            policy_t::refiner_t{.assess_approximation = policy_t::approximation_assessor_t{tolerance},
-                .classify_geometry = {},
-                .subdivide = {.bisect = {}, .create_interval = create_interval}},
-            capturing_assembler_t{
-                .assemble = {.sort_intervals = {},
-                    .project_segments = {},
-                    .prepare_locator_keys = {},
-                    .validate_segment_locator = {},
-                    .extend_tangent = {.y_limit = policy_t::y_limit, .extract_float = {}, .validate = {}}},
-                .captured = &report},
-        };
-    }
-
+    spline_generator_factory_t<policy_t> create_generator;
     spline_t spline;
 
     // measures the published segments from left to right, and keeps the first of equal errors
-    auto expect_report_describes_spline(auto const& target, scalar_t tolerance) const -> void
+    auto expect_report_describes_spline(
+        generator_t::result_t const& report, auto const& target, scalar_t tolerance) const -> void
     {
         auto const assess = policy_t::approximation_assessor_t{tolerance};
         auto max_error = std::optional<report_t::interval_error_t>{};
@@ -1570,9 +1525,9 @@ struct spline_refinement_report_integration_test_t : Test
 TEST_F(spline_refinement_report_integration_test_t, curve_within_tolerance_has_no_excess)
 {
     auto const target = curved_target_t{};
-    ASSERT_TRUE(create_generator(policy_t::spline_gain_tolerance)(spline, target, {}));
+    auto const report = create_generator(policy_t::spline_gain_tolerance)(spline, target, {});
 
-    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(target, policy_t::spline_gain_tolerance));
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, policy_t::spline_gain_tolerance));
     EXPECT_EQ(report->counts,
         (interval_outcome_counts_t{.meets_requested_tolerance = spline.segment_locator.segment_count()}));
 }
@@ -1584,9 +1539,9 @@ TEST_F(spline_refinement_report_integration_test_t, geometric_limits_name_their_
     auto const knot = x_t{1} >> 1;
     auto const next = knot + x_t::literal(1);
     auto const target = displaced_sample_target_t{from_fixed<scalar_t>(knot)};
-    ASSERT_TRUE(create_generator(policy_t::spline_gain_tolerance)(spline, target, {knot, next}));
+    auto const report = create_generator(policy_t::spline_gain_tolerance)(spline, target, {knot, next});
 
-    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(target, policy_t::spline_gain_tolerance));
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, policy_t::spline_gain_tolerance));
     EXPECT_EQ(report->counts.no_interior_midpoint, 1);
     EXPECT_EQ(report->counts.children_below_min_width, 1);
     EXPECT_EQ(report->counts.segment_budget_exhausted, 0);
@@ -1600,9 +1555,9 @@ TEST_F(spline_refinement_report_integration_test_t, exhausted_budget_is_counted_
 {
     static constexpr auto tolerance = scalar_t{1e-12};
     auto const target = curved_target_t{};
-    ASSERT_TRUE(create_generator(tolerance)(spline, target, {}));
+    auto const report = create_generator(tolerance)(spline, target, {});
 
-    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(target, tolerance));
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, tolerance));
     EXPECT_EQ(report->counts.total(), policy_t::max_segment_count);
     EXPECT_GT(report->counts.segment_budget_exhausted, 0);
 }
@@ -1613,10 +1568,22 @@ TEST_F(spline_refinement_report_integration_test_t, full_budget_of_accepted_inte
     auto points = critical_points_t{};
     for (auto i = int_t{1}; i < policy_t::max_segment_count; ++i) points.push_back(x_t{i} >> 1);
     auto const target = constant_target_t{2};
-    ASSERT_TRUE(create_generator(policy_t::spline_gain_tolerance)(spline, target, points));
+    auto const report = create_generator(policy_t::spline_gain_tolerance)(spline, target, points);
 
-    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(target, policy_t::spline_gain_tolerance));
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, policy_t::spline_gain_tolerance));
     EXPECT_EQ(report->counts, (interval_outcome_counts_t{.meets_requested_tolerance = policy_t::max_segment_count}));
+}
+
+// No production tolerance is this strict, so a zero tolerance leaves only the rounding-noise allowance. The gain falls
+// between fixed values, so its error is not zero.
+TEST_F(spline_refinement_report_integration_test_t, error_within_rounding_noise_has_no_excess)
+{
+    static constexpr auto tolerance = scalar_t{0};
+    auto const target = constant_target_t{0.1};
+    auto const report = create_generator(tolerance)(spline, target, {});
+
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, tolerance));
+    EXPECT_EQ(report->counts, (interval_outcome_counts_t{.meets_effective_tolerance = 1}));
 }
 
 // The first request exhausts the budget and the second fails, leaving a partial workspace. Neither may appear in the
@@ -1625,16 +1592,13 @@ TEST_F(spline_refinement_report_integration_test_t, reused_generator_reports_onl
 {
     static constexpr auto tolerance = scalar_t{1e-12};
     auto generator = create_generator(tolerance);
-    ASSERT_TRUE(generator(spline, curved_target_t{}, {}));
-    ASSERT_TRUE(report && report->excess);
-
-    report.reset();
+    auto const exhausted = generator(spline, curved_target_t{}, {});
+    ASSERT_TRUE(exhausted && exhausted->excess);
     ASSERT_FALSE(generator(spline, constant_target_t{2048}, {x_t{1}}));
-    EXPECT_FALSE(report);
 
     auto const target = constant_target_t{3};
-    ASSERT_TRUE(generator(spline, target, {x_t{11}, x_t{19}}));
-    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(target, tolerance));
+    auto const report = generator(spline, target, {x_t{11}, x_t{19}});
+    ASSERT_NO_FATAL_FAILURE(expect_report_describes_spline(report, target, tolerance));
     EXPECT_EQ(report->counts, (interval_outcome_counts_t{.meets_requested_tolerance = 3}));
 }
 

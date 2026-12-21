@@ -5,6 +5,7 @@
 
 #include "session.hpp"
 #include <crv/pipeline.hpp>
+#include <crv/pipeline/configuration/compiled_configuration.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
@@ -23,7 +24,9 @@ struct session_open_test_t : Test
         {
             unused,
         };
-        using result_t = std::expected<configuration::runtime_t, error_t>;
+        struct quality_report_t
+        {};
+        using result_t = std::expected<configuration::compiled_configuration_t<quality_report_t>, error_t>;
 
         auto operator()(model::device_t const&, model::profile_t const&) const -> result_t
         {
@@ -65,7 +68,14 @@ struct session_test_t : Test
         invalid_authored,
     };
 
-    using compiler_result_t = std::expected<configuration::runtime_t, compiler_error_t>;
+    struct quality_report_t
+    {
+        int_t id = 0;
+
+        auto operator==(quality_report_t const&) const noexcept -> bool = default;
+    };
+    using compiled_t = configuration::compiled_configuration_t<quality_report_t>;
+    using compiler_result_t = std::expected<compiled_t, compiler_error_t>;
     using devices_result_t = std::expected<std::vector<attachment_t>, error_t>;
     using apply_result_t = std::expected<void, error_t>;
     using bypass_result_t = std::expected<void, error_t>;
@@ -81,6 +91,7 @@ struct session_test_t : Test
     {
         using error_t = compiler_error_t;
         using result_t = compiler_result_t;
+        using quality_report_t = session_test_t::quality_report_t;
         mock_compiler_t* mock;
 
         auto operator()(model::device_t const& device, model::profile_t const& profile) const -> result_t
@@ -118,13 +129,13 @@ struct session_test_t : Test
 
     model::device_t device;
     model::profile_t profile;
-    configuration::runtime_t runtime;
+    compiled_t compiled{.runtime = {}, .quality = {.id = 41}};
     sut_t sut{{&mock_compiler}, {&mock_client}};
 
     session_test_t()
     {
-        runtime.config.velocity_scale = pipeline_t::velocity_scale_t::literal(0x123456789);
-        runtime.config.half_life = pipeline_t::duration_t::literal(0x23456789);
+        compiled.runtime.config.velocity_scale = pipeline_t::velocity_scale_t::literal(0x123456789);
+        compiled.runtime.config.half_life = pipeline_t::duration_t::literal(0x23456789);
     }
 };
 
@@ -155,17 +166,25 @@ TEST_F(session_test_t, apply_compiles_supplied_authored_state_and_forwards_runti
 {
     auto const attachment = attachment_id_t{37};
     auto runtime_matches = false;
-    EXPECT_CALL(mock_compiler, call(Ref(device), Ref(profile))).WillOnce(Return(runtime));
+    EXPECT_CALL(mock_compiler, call(Ref(device), Ref(profile))).WillOnce(Return(compiled));
     EXPECT_CALL(mock_client, apply(attachment, _))
         .WillOnce([&](attachment_id_t, configuration::runtime_t const& actual) {
-            runtime_matches = actual.config.velocity_scale == runtime.config.velocity_scale
-                && actual.config.half_life == runtime.config.half_life;
+            runtime_matches = actual.config.velocity_scale == compiled.runtime.config.velocity_scale
+                && actual.config.half_life == compiled.runtime.config.half_life;
             return apply_result_t{};
         });
 
     auto const result = sut.apply(device, profile, attachment);
 
     EXPECT_TRUE(result && runtime_matches);
+}
+
+TEST_F(session_test_t, successful_apply_returns_quality_of_applied_curve)
+{
+    EXPECT_CALL(mock_compiler, call).WillOnce(Return(compiled));
+    EXPECT_CALL(mock_client, apply).WillOnce(Return(apply_result_t{}));
+
+    EXPECT_EQ(sut.apply(device, profile, attachment_id_t{19}), sut_t::apply_result_t{compiled.quality});
 }
 
 TEST_F(session_test_t, compiler_failure_is_preserved_without_control_apply)
@@ -180,7 +199,7 @@ TEST_F(session_test_t, compiler_failure_is_preserved_without_control_apply)
 TEST_F(session_test_t, control_apply_failure_is_preserved)
 {
     auto const expected = error_t{.code = error_code_t::attachment_unavailable, .native_error = ENODEV};
-    EXPECT_CALL(mock_compiler, call).WillOnce(Return(runtime));
+    EXPECT_CALL(mock_compiler, call).WillOnce(Return(compiled));
     EXPECT_CALL(mock_client, apply).WillOnce(Return(std::unexpected{expected}));
 
     auto const result = sut.apply(device, profile, attachment_id_t{19});

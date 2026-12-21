@@ -32,6 +32,7 @@
 #include <expected>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -182,7 +183,8 @@ struct gain_compiler_t
     using x_t = spline_policy_t::x_t;
     using shaping_error_t = shaped_curve_builder_t::error_t;
     using error_t = gain_compilation_error_t<scalar_t, x_t, shaping_error_t>;
-    using result_t = std::expected<void, error_t>;
+    using quality_report_t = spline_policy_t::refinement_report_t;
+    using result_t = std::expected<quality_report_t, error_t>;
 
     static_assert(std::same_as<typename spline_policy_t::spline_t, pipeline_t::gain_t>);
 
@@ -201,14 +203,16 @@ struct gain_compiler_t
     [[no_unique_address]] spline_factory_t build_spline;
 
     // compiles the authored curve into the runtime gain spline
+    //
+    // Success returns how well the spline fits the curve. A spline above its tolerance is valid and is not an error.
     auto operator()(pipeline_t::gain_t& gain, model::curves_t const& curves) const -> result_t
     {
         auto const curve_index = static_cast<std::size_t>(curves.active.value());
-        auto result = result_t{};
+        auto result = std::optional<result_t>{};
         try
         {
             tuple::visit_at(curves.configs, curve_index,
-                [&](auto const& curve_config) { result = compile_curve(gain, curve_config); });
+                [&](auto const& curve_config) { result.emplace(compile_curve(gain, curve_config)); });
         }
         catch (shaping::critical_point_exception_t const& exception)
         {
@@ -250,7 +254,7 @@ struct gain_compiler_t
         {
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
-        return result;
+        return std::move(result).value();
     }
 
 private:
@@ -305,10 +309,10 @@ private:
     template <typename target_t>
     auto compile_target(pipeline_t::gain_t& gain, target_t target, std::vector<x_t> spline_points) const -> result_t
     {
-        auto const spline_result
+        auto spline_result
             = build_spline(gain, std::move(target), spline_policy_t::spline_gain_tolerance, std::move(spline_points));
         if (!spline_result) return std::unexpected{error_t{.detail = spline_result.error()}};
-        return {};
+        return *std::move(spline_result);
     }
 };
 

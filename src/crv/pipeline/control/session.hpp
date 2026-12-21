@@ -26,7 +26,8 @@ public:
     using control_error_t = typename client_t::apply_result_t::error_type;
     using devices_result_t = typename client_t::devices_result_t;
     using apply_error_t = std::variant<compiler_error_t, control_error_t>;
-    using apply_result_t = std::expected<void, apply_error_t>;
+    using quality_report_t = typename compiler_t::quality_report_t;
+    using apply_result_t = std::expected<quality_report_t, apply_error_t>;
     using bypass_result_t = typename client_t::bypass_result_t;
     using open_result_t = std::expected<session_t, typename client_t::open_result_t::error_type>;
 
@@ -44,22 +45,25 @@ public:
 
     auto devices() const -> devices_result_t { return client_.devices(); }
 
+    // compiles the authored state and applies it to the live attachment
+    //
+    // Only the runtime configuration reaches the client. Success returns the quality of the curve that is now live.
     auto apply(model::device_t const& device, model::profile_t const& profile, attachment_id_t attachment) const
         -> apply_result_t
     {
-        auto runtime = compiler_(device, profile);
-        if (!runtime)
+        auto compiled = compiler_(device, profile);
+        if (!compiled)
         {
-            return std::unexpected{apply_error_t{std::in_place_type<compiler_error_t>, std::move(runtime.error())}};
+            return std::unexpected{apply_error_t{std::in_place_type<compiler_error_t>, std::move(compiled.error())}};
         }
 
-        auto result = client_.apply(attachment, *runtime);
+        auto result = client_.apply(attachment, compiled->runtime);
         if (!result)
         {
             return std::unexpected{apply_error_t{std::in_place_type<control_error_t>, std::move(result.error())}};
         }
 
-        return {};
+        return std::move(compiled->quality);
     }
 
     // bypasses the live attachment independently of authored configuration

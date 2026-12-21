@@ -69,6 +69,7 @@ set(lib_files
     model/shaping/transitions/smootheststep.hpp
     model/shaping/transitions/smoothstep.hpp
     overloaded.hpp
+    pipeline/configuration/compiled_configuration.hpp
     pipeline/configuration/compiler.hpp
     pipeline/configuration/construction/authored_validator.hpp
     pipeline/configuration/construction/compiler.hpp

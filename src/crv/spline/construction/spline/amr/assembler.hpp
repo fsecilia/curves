@@ -16,6 +16,7 @@
 #include <concepts>
 #include <expected>
 #include <iterator>
+#include <utility>
 
 namespace crv::spline {
 
@@ -58,6 +59,9 @@ struct locator_key_preparer_t
 };
 
 /// assembles completed intervals into final spline
+///
+/// Returns the report that arrived with the intervals, once they are committed. On failure the spline is unchanged, so
+/// the error replaces the report.
 template <typename typestate_t, typename interval_t, typename interval_sorter_t, typename segment_projector_t,
     typename locator_key_preparer_t, typename segment_locator_validator_t, typename tangent_extender_t,
     int_t domain_end>
@@ -65,7 +69,8 @@ struct assembler_t
 {
     using x_t = interval_t::segment_t::x_t;
     using error_t = spline_construction_error_t<x_t>;
-    using result_t = std::expected<void, error_t>;
+    using report_t = typestate_t::report_t;
+    using result_t = std::expected<report_t, error_t>;
     using tangent_result_t = tangent_extender_t::result_t;
     using extended_tangent_t = tangent_result_t::value_type;
 
@@ -88,7 +93,7 @@ struct assembler_t
         if (!extended_tangent) return std::unexpected{extended_tangent.error()};
 
         commit(completed_intervals, sorted_keys, *extended_tangent, spline);
-        return {};
+        return std::move(state.report);
     }
 
 private:

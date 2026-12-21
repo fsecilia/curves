@@ -243,28 +243,28 @@ gain_accuracy_case_t const gain_accuracy_cases[] = {
 
 TEST_P(pipeline_compiler_gain_accuracy_test_t, runtime_spline_meets_its_bound_off_the_estimator)
 {
-    auto const runtime = compile(device, profile);
-    ASSERT_TRUE(runtime);
+    auto const compiled = compile(device, profile);
+    ASSERT_TRUE(compiled);
     auto const target_gain = build_target_gain();
     ASSERT_TRUE(target_gain);
-    EXPECT_LE(max_spline_error(runtime->gain, target_gain), GetParam().max_spline_error);
+    EXPECT_LE(max_spline_error(compiled->runtime.gain, target_gain), GetParam().max_spline_error);
 }
 
 // The final tangent is anchored at the runtime gain of the domain end, while its slope comes from the encoded
 // coefficients of the last segment. These guard that both stay consistent for every profile above.
 TEST_P(pipeline_compiler_gain_accuracy_test_t, final_tangent_starts_at_runtime_endpoint_gain)
 {
-    auto const runtime = compile(device, profile);
-    ASSERT_TRUE(runtime);
-    auto const& gain = runtime->gain;
+    auto const compiled = compile(device, profile);
+    ASSERT_TRUE(compiled);
+    auto const& gain = compiled->runtime.gain;
     EXPECT_EQ(gain.extend_final_tangent.y0, evaluate(gain, gain.segment_locator.x_max()));
 }
 
 TEST_P(pipeline_compiler_gain_accuracy_test_t, final_extrapolation_slope_is_nonnegative)
 {
-    auto const runtime = compile(device, profile);
-    ASSERT_TRUE(runtime);
-    EXPECT_GE(runtime->gain.extend_final_tangent.slope.significand, 0);
+    auto const compiled = compile(device, profile);
+    ASSERT_TRUE(compiled);
+    EXPECT_GE(compiled->runtime.gain.extend_final_tangent.slope.significand, 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(profiles, pipeline_compiler_gain_accuracy_test_t, ValuesIn(gain_accuracy_cases),
@@ -335,9 +335,9 @@ near_origin_case_t const near_origin_cases[] = {
 
 TEST_P(pipeline_compiler_near_origin_test_t, runtime_recovers_every_anchor_exactly)
 {
-    auto const runtime = compile(device, profile);
-    ASSERT_TRUE(runtime);
-    EXPECT_EQ(inexact_anchor_count(runtime->gain), 0);
+    auto const compiled = compile(device, profile);
+    ASSERT_TRUE(compiled);
+    EXPECT_EQ(inexact_anchor_count(compiled->runtime.gain), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(profiles, pipeline_compiler_near_origin_test_t, ValuesIn(near_origin_cases),

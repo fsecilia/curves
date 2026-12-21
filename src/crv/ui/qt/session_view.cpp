@@ -743,7 +743,9 @@ auto session_view_t::apply(model::device_t const& device, model::profile_t const
     auto const result = model_.apply(device, profile);
     if (result)
     {
-        set_status({});
+        auto next = status_;
+        next.show_applied(*result);
+        set_status(std::move(next));
         return true;
     }
 

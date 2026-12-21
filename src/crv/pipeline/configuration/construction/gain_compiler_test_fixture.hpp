@@ -26,7 +26,8 @@ struct gain_compiler_fixture_t : Test
     using x_t = spline_policy_t::x_t;
     using points_builder_t = critical_point_builder_t<scalar_t, x_t>;
     using critical_points_t = points_builder_t::result_t;
-    using spline_result_t = std::expected<void, spline::spline_construction_error_t<x_t>>;
+    using quality_report_t = spline_policy_t::refinement_report_t;
+    using spline_result_t = std::expected<quality_report_t, spline::spline_construction_error_t<x_t>>;
     using shaping_error_t = shaping::construction::common_output_error_t;
 
     struct shaped_curve_t
@@ -122,6 +123,15 @@ struct gain_compiler_fixture_t : Test
     {
         return {{&mock_shaped_curve_builder}, std::move(builder), {&mock_gain_target_builder},
             {&mock_sensitivity_target_builder}, {&mock_spline_factory}};
+    }
+
+    // describes one segment that the budget left above its tolerance
+    static auto limited_report() -> quality_report_t
+    {
+        auto result = quality_report_t{.requested_tolerance = scalar_t{spline_policy_t::spline_gain_tolerance}};
+        result.record(spline::interval_outcome_t::segment_budget_exhausted,
+            {.left = x_t{1}, .right = x_t{2}, .metric_error = 0.5, .effective_tolerance = 0.25});
+        return result;
     }
 
     model::curves_t curves;

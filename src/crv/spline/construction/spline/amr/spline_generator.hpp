@@ -24,11 +24,12 @@ public:
     using workspace_t = typestates_t::workspace_t;
     using unassembled_t = typestates_t::unassembled_t;
     using error_t = refiner_t::error_t;
-    using result_t = std::expected<void, error_t>;
+    using report_t = unassembled_t::report_t;
+    using result_t = std::expected<report_t, error_t>;
 
     static_assert(std::same_as<typename refinement_pool_seeder_t::error_t, error_t>);
     static_assert(std::same_as<typename refiner_t::result_t::value_type, unassembled_t>);
-    static_assert(std::same_as<typename assembler_t::error_t, error_t>);
+    static_assert(std::same_as<typename assembler_t::result_t, result_t>);
 
     constexpr spline_generator_t(refinement_pool_seeder_t seed_refinement_pool, refiner_t refine, assembler_t assemble)
         : spline_generator_t{std::move(seed_refinement_pool), std::move(refine), std::move(assemble), {}}
@@ -44,6 +45,9 @@ public:
     ///
     /// Critical points may be unsorted and may repeat. After that normalization, a point outside the open domain or a
     /// partition beyond the segment budget is an error. The spline is unchanged on failure.
+    ///
+    /// Success means that the spline is valid, not that it meets the tolerance. The returned report says how well it
+    /// fits, so callers must check it or pass it on.
     template <typename target_t>
     constexpr auto operator()(auto& spline, target_t&& target, critical_points_t critical_points) -> result_t
     {
@@ -62,13 +66,9 @@ public:
         auto unassembled_state = refine_(std::move(*unrefined_state), construction_target);
         if (!unassembled_state) return std::unexpected{std::move(unassembled_state).error()};
 
-        // The state's refinement report ends here. Returning it needs a public result type, which is a later change.
-        // Until then, a spline above its tolerance is not reported to the caller.
-        auto const assembly_result = assemble_(std::move(*unassembled_state), spline);
-        if (!assembly_result) return std::unexpected{assembly_result.error()};
-
-        assert(workspace_.empty());
-        return {};
+        auto result = assemble_(std::move(*unassembled_state), spline);
+        assert(!result || workspace_.empty());
+        return result;
     }
 
 private:
