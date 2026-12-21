@@ -38,6 +38,7 @@
 #include <crv/spline/construction/segment/segment_quantizer.hpp>
 #include <crv/spline/construction/spline/amr/assembler.hpp>
 #include <crv/spline/construction/spline/amr/refinement_pool_seeder.hpp>
+#include <crv/spline/construction/spline/amr/refinement_report.hpp>
 #include <crv/spline/construction/spline/amr/refiner.hpp>
 #include <crv/spline/construction/spline/amr/seed/subdomain_factory.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
@@ -168,7 +169,8 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using segment_locator_t = crv::spline::segment_locator_t<x_t, depth_max>;
     using segment_locator_validator_t = segment_locator_t::validator_t;
     using workspace_t = crv::spline::workspace_t<interval_t, crv::spline::interval_priority_less_t, max_segment_count>;
-    using typestates_t = crv::spline::typestates_t<workspace_t>;
+    using refinement_report_t = crv::spline::refinement_report_t<scalar_t, x_t>;
+    using typestates_t = crv::spline::typestates_t<workspace_t, refinement_report_t>;
     using extended_tangent_t = crv::spline::extended_tangent_t<x_t, y_t, unpacked_field_t>;
     using tangent_validator_t = extended_tangent_t::validator_t;
     using tangent_extender_t

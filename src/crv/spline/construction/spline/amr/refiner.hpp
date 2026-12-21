@@ -6,22 +6,18 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/math/integer.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/segment/amr/approximation_assessor.hpp>
 #include <crv/spline/construction/segment/amr/subdivision_geometry.hpp>
+#include <crv/spline/construction/spline/amr/refinement_report.hpp>
 #include <cassert>
 #include <concepts>
 #include <expected>
+#include <optional>
 #include <utility>
 
 namespace crv::spline {
-
-enum class refinement_requirement_t
-{
-    none,
-    optional,
-    required,
-};
 
 /// best-first, best-effort adaptive mesh refiner
 ///
@@ -37,6 +33,10 @@ enum class refinement_requirement_t
 /// - With an approximation that exceeds the effective tolerance, refinement is optional. It also needs children that
 ///   meet the minimum width, and room in the segment budget. Otherwise, the interval completes above tolerance.
 /// - Any other approximation completes the interval, whatever its geometry.
+///
+/// Each completed interval gets the first interval_outcome_t that applies, and is recorded in a report that travels
+/// with the workspace to assembly. The report belongs to one call. It is not kept in the workspace, and a construction
+/// error replaces it.
 ///
 /// Every interval completes through the same assessment, including those left when the segment budget fills. Completing
 /// an interval moves it from the pool without changing the number of segments in use, so a full budget stays full and
@@ -55,6 +55,7 @@ struct refiner_t
     using x_t = interval_t::subdomain_t::x_t;
     using error_t = spline_construction_error_t<x_t>;
     using next_t = typestate_t::next_t;
+    using report_t = next_t::report_t;
     using result_t = std::expected<next_t, error_t>;
 
     static_assert(std::same_as<typename subdivider_t::error_t, error_t>);
@@ -72,83 +73,77 @@ struct refiner_t
         assert(refinement_pool.size() <= max_segment_count && "refinement_pool overfull");
         assert(completed_intervals.empty() && "completed_intervals must be empty");
 
+        auto report = report_t{.requested_tolerance = assess_approximation.requested_tolerance()};
         while (!refinement_pool.empty())
         {
             auto const& interval = refinement_pool.top();
-            switch (refinement_requirement(interval))
+            auto const budget_full = segment_budget_full(refinement_pool, completed_intervals);
+
+            if (interval.approximation)
             {
-                case refinement_requirement_t::none: complete_top(refinement_pool, completed_intervals); break;
-
-                case refinement_requirement_t::optional:
-                    if (segment_budget_full(refinement_pool, completed_intervals))
-                    {
-                        complete_top(refinement_pool, completed_intervals);
-                        break;
-                    }
-                    if (auto result = split_top(refinement_pool, target); !result)
-                    {
-                        return std::unexpected{result.error()};
-                    }
-                    break;
-
-                case refinement_requirement_t::required:
-                    if (!permits_required_split(classify_geometry(interval.subdomain)))
-                    {
-                        return failure(spline_construction_error_reason_t::minimum_interval_width, interval);
-                    }
-                    if (segment_budget_full(refinement_pool, completed_intervals))
-                    {
-                        return failure(spline_construction_error_reason_t::segment_budget_exhausted, interval);
-                    }
-                    if (auto result = split_top(refinement_pool, target); !result)
-                    {
-                        return std::unexpected{result.error()};
-                    }
-                    break;
+                auto const& residual = interval.approximation->residual;
+                auto const assessment = assess_approximation(residual);
+                if (auto const outcome = final_outcome(assessment.quality, interval.subdomain, budget_full))
+                {
+                    report.record(*outcome,
+                        {
+                            .left = interval.subdomain.left_x,
+                            .right = interval.subdomain.right_x,
+                            .metric_error = residual.metric_error,
+                            .effective_tolerance = assessment.effective_tolerance,
+                        });
+                    complete_top(refinement_pool, completed_intervals);
+                    continue;
+                }
             }
+            else
+            {
+                if (!permits_required_split(classify_geometry(interval.subdomain)))
+                {
+                    return failure(spline_construction_error_reason_t::minimum_interval_width, interval);
+                }
+                if (budget_full)
+                {
+                    return failure(spline_construction_error_reason_t::segment_budget_exhausted, interval);
+                }
+            }
+
+            if (auto result = split_top(refinement_pool, target); !result) return std::unexpected{result.error()};
         }
 
-        return next_t{workspace};
+        assert(report.counts.total() == int_cast<int_t>(completed_intervals.size()));
+        return next_t{workspace, std::move(report)};
     }
 
 private:
+    using subdomain_t = interval_t::subdomain_t;
     using operation_result_t = std::expected<void, error_t>;
 
-    constexpr auto refinement_requirement(interval_t const& interval) const noexcept -> refinement_requirement_t
+    // returns the first outcome that applies, or nothing while the interval should be split
+    //
+    // Either tolerance is enough to finish, because splitting can't reliably reduce an error within the noise
+    // allowance.
+    constexpr auto final_outcome(approximation_quality_t quality, subdomain_t const& subdomain,
+        bool budget_full) const noexcept -> std::optional<interval_outcome_t>
     {
-        if (!interval.approximation) return refinement_requirement_t::required;
-
-        auto const assessment = assess_approximation(interval.approximation->residual);
-        if (is_acceptable(assessment.quality)) return refinement_requirement_t::none;
-
-        if (permits_optional_split(classify_geometry(interval.subdomain))) return refinement_requirement_t::optional;
-        return refinement_requirement_t::none;
-    }
-
-    // accepts either tolerance, because splitting can't reliably reduce an error within the noise allowance
-    static constexpr auto is_acceptable(approximation_quality_t quality) noexcept -> bool
-    {
-        using enum approximation_quality_t;
         switch (quality)
         {
-            case meets_requested_tolerance:
-            case meets_effective_tolerance: return true;
-            case exceeds_effective_tolerance: return false;
+            case approximation_quality_t::meets_requested_tolerance:
+                return interval_outcome_t::meets_requested_tolerance;
+            case approximation_quality_t::meets_effective_tolerance:
+                return interval_outcome_t::meets_effective_tolerance;
+            case approximation_quality_t::exceeds_effective_tolerance: break;
         }
-        std::unreachable();
-    }
 
-    // binds optional refinement to the minimum width
-    static constexpr auto permits_optional_split(subdivision_geometry_t geometry) noexcept -> bool
-    {
-        using enum subdivision_geometry_t;
-        switch (geometry)
+        switch (classify_geometry(subdomain))
         {
-            case no_interior_midpoint:
-            case children_below_min_width: return false;
-            case children_meet_min_width: return true;
+            case subdivision_geometry_t::no_interior_midpoint: return interval_outcome_t::no_interior_midpoint;
+            case subdivision_geometry_t::children_below_min_width: return interval_outcome_t::children_below_min_width;
+            case subdivision_geometry_t::children_meet_min_width: break;
         }
-        std::unreachable();
+
+        if (budget_full) return interval_outcome_t::segment_budget_exhausted;
+        return std::nullopt;
     }
 
     // needs only two nonempty children, because a missing approximation has no other remedy

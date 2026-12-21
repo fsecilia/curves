@@ -62,6 +62,8 @@ public:
         auto unassembled_state = refine_(std::move(*unrefined_state), construction_target);
         if (!unassembled_state) return std::unexpected{std::move(unassembled_state).error()};
 
+        // The state's refinement report ends here. Returning it needs a public result type, which is a later change.
+        // Until then, a spline above its tolerance is not reported to the caller.
         auto const assembly_result = assemble_(std::move(*unassembled_state), spline);
         if (!assembly_result) return std::unexpected{assembly_result.error()};
 

@@ -7,19 +7,28 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <utility>
 
 namespace crv::spline {
 
 /// encodes workspace runtime state in its compile-time type
-template <typename t_workspace_t> struct typestates_t
+template <typename t_workspace_t, typename t_report_t> struct typestates_t
 {
     using workspace_t = t_workspace_t;
+    using report_t = t_report_t;
 
+    /// refined intervals, and the report that describes them
+    ///
+    /// The state owns the report and only refers to the workspace, so a reused workspace holds nothing from an earlier
+    /// report.
     struct unassembled_t
     {
-        workspace_t& workspace;
+        using report_t = typestates_t::report_t;
 
-        explicit unassembled_t(workspace_t& w) : workspace{w} {}
+        workspace_t& workspace;
+        report_t report;
+
+        explicit unassembled_t(workspace_t& w, report_t r) : workspace{w}, report{std::move(r)} {}
         unassembled_t(unassembled_t const&) = delete;
         unassembled_t& operator=(unassembled_t const&) = delete;
         unassembled_t(unassembled_t&&) = default;
