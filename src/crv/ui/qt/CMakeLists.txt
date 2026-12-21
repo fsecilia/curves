@@ -28,6 +28,8 @@ set(qt_ui_files
     quality_report_message.cpp
     quality_report_message.hpp
     session_model.hpp
+    session_status.cpp
+    session_status.hpp
     session_view.cpp
     session_view.hpp
     status_message.hpp
@@ -183,6 +185,7 @@ if (BUILD_TESTING)
         quality_report_message_test.cpp
         session_model_integration_test.cpp
         session_model_test.cpp
+        session_status_test.cpp
         session_view_test.cpp
         widgets/graph/grid_renderer_test.cpp
         widgets/graph_test.cpp

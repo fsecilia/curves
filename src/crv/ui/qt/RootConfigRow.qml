@@ -97,7 +97,8 @@ ColumnLayout {
     Label {
         text: sessionView.statusText
         visible: text !== ""
-        color: sessionView.statusIsError ? "red" : sysPalette.text
+        // the warning color contrasts with light and dark palettes about as well as red does
+        color: sessionView.statusIsError ? "red" : sessionView.statusIsWarning ? "#c46a00" : sysPalette.text
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }

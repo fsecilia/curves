@@ -12,6 +12,8 @@
 #include <crv/pipeline/control/client.hpp>
 #include <crv/ui/qt/lib.hpp>
 #include <crv/ui/qt/session_model.hpp>
+#include <crv/ui/qt/session_status.hpp>
+#include <crv/ui/qt/status_message.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -32,6 +34,7 @@ class qt_ui_api session_view_t : public QObject
     Q_PROPERTY(bool hasSelectedAttachment READ has_selected_attachment NOTIFY selectedAttachmentChanged)
     Q_PROPERTY(QString statusText READ status_text NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ status_is_error NOTIFY statusChanged)
+    Q_PROPERTY(bool statusIsWarning READ status_is_warning NOTIFY statusChanged)
 
 public:
     using open_result_t = std::expected<std::unique_ptr<session_view_t>, pipeline::control::error_t>;
@@ -42,8 +45,9 @@ public:
     auto attachment_labels() const -> QStringList;
     auto selected_attachment_index() const noexcept -> int;
     auto has_selected_attachment() const noexcept -> bool;
-    auto status_text() const -> QString const& { return status_text_; }
-    auto status_is_error() const noexcept -> bool { return status_is_error_; }
+    auto status_text() const -> QString { return status_.text(); }
+    auto status_is_error() const noexcept -> bool { return status_.severity() == status_severity_t::error; }
+    auto status_is_warning() const noexcept -> bool { return status_.severity() == status_severity_t::warning; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void selectAttachment(int index);
@@ -64,11 +68,12 @@ private:
     auto refresh_model() -> std::optional<pipeline::control::error_t>;
     auto present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void;
     auto present_control_error(pipeline::control::error_t const& error) -> void;
-    auto set_status(QString text, bool is_error) -> void;
+    auto set_status(session_status_t next) -> void;
+    auto show_info(QString text) -> void;
+    auto show_error(QString text) -> void;
 
     session_model_t model_;
-    QString status_text_;
-    bool status_is_error_ = false;
+    session_status_t status_;
 };
 
 } // namespace crv::qt

@@ -684,36 +684,40 @@ auto session_view_t::refresh() -> void
 {
     if (auto const error = refresh_model())
     {
-        set_status(control_error_message(*error), true);
+        show_error(control_error_message(*error));
         return;
     }
 
     if (model_.attachments().empty())
     {
-        set_status(QString::fromStdString(CRV_TR("No live Curves devices are attached.")), false);
+        show_info(QString::fromStdString(CRV_TR("No live Curves devices are attached.")));
         return;
     }
     if (!model_.has_selected_attachment())
     {
-        set_status(QString::fromStdString(CRV_TR("Select a live device to enable Apply and Disable.")), false);
+        show_info(QString::fromStdString(CRV_TR("Select a live device to enable Apply and Disable.")));
         return;
     }
-    set_status({}, false);
+    set_status({});
 }
 
 auto session_view_t::selectAttachment(int index) -> void
 {
     auto const previous = model_.selected_attachment_index();
     model_.set_selected_attachment_index(static_cast<int_t>(index));
-    if (previous != model_.selected_attachment_index()) emit selectedAttachmentChanged();
-    if (model_.has_selected_attachment() && !status_is_error_) set_status({}, false);
+    if (previous == model_.selected_attachment_index()) return;
+    emit selectedAttachmentChanged();
+
+    auto next = status_;
+    next.change_attachment(model_.has_selected_attachment());
+    set_status(std::move(next));
 }
 
 auto session_view_t::disable() -> bool
 {
     if (!model_.has_selected_attachment())
     {
-        set_status(QString::fromStdString(CRV_TR("Select a live device before disabling acceleration.")), true);
+        show_error(QString::fromStdString(CRV_TR("Select a live device before disabling acceleration.")));
         return false;
     }
 
@@ -724,7 +728,7 @@ auto session_view_t::disable() -> bool
         return false;
     }
 
-    set_status(QString::fromStdString(CRV_TR("Acceleration disabled for the selected device.")), false);
+    show_info(QString::fromStdString(CRV_TR("Acceleration disabled for the selected device.")));
     return true;
 }
 
@@ -732,14 +736,14 @@ auto session_view_t::apply(model::device_t const& device, model::profile_t const
 {
     if (!model_.has_selected_attachment())
     {
-        set_status(QString::fromStdString(CRV_TR("Select a live device before applying configuration.")), true);
+        show_error(QString::fromStdString(CRV_TR("Select a live device before applying configuration.")));
         return false;
     }
 
     auto const result = model_.apply(device, profile);
     if (result)
     {
-        set_status({}, false);
+        set_status({});
         return true;
     }
 
@@ -750,7 +754,7 @@ auto session_view_t::apply(model::device_t const& device, model::profile_t const
 auto session_view_t::present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void
 {
     std::visit(overloaded_t{
-                   [&](compiler_error_t const& detail) { set_status(compiler_error_message(detail), true); },
+                   [&](compiler_error_t const& detail) { show_error(compiler_error_message(detail)); },
                    [&](pipeline::control::error_t const& detail) { present_control_error(detail); },
                },
         error);
@@ -772,28 +776,42 @@ auto session_view_t::present_control_error(pipeline::control::error_t const& err
             message += control_error_message(*refresh_error);
         }
     }
-    set_status(std::move(message), true);
+    show_error(std::move(message));
 }
 
 auto session_view_t::report_saved() -> void
 {
-    set_status(QString::fromStdString(CRV_TR("Configuration applied and saved.")), false);
+    auto next = status_;
+    next.show_saved();
+    set_status(std::move(next));
 }
 
 auto session_view_t::report_save_failure(QString const& detail) -> void
 {
-    auto message
-        = QString::fromStdString(CRV_TR("Live configuration was applied, but saving the authored settings failed."));
-    if (!detail.isEmpty()) message += "\n" + detail;
-    set_status(std::move(message), true);
+    auto next = status_;
+    next.show_save_failure(detail);
+    set_status(std::move(next));
 }
 
-auto session_view_t::set_status(QString text, bool is_error) -> void
+auto session_view_t::set_status(session_status_t next) -> void
 {
-    if (status_text_ == text && status_is_error_ == is_error) return;
-    status_text_ = std::move(text);
-    status_is_error_ = is_error;
+    if (status_ == next) return;
+    status_ = std::move(next);
     emit statusChanged();
+}
+
+auto session_view_t::show_info(QString text) -> void
+{
+    auto next = status_;
+    next.show_info(std::move(text));
+    set_status(std::move(next));
+}
+
+auto session_view_t::show_error(QString text) -> void
+{
+    auto next = status_;
+    next.show_error(std::move(text));
+    set_status(std::move(next));
 }
 
 } // namespace crv::qt
