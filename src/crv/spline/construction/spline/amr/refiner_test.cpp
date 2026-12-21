@@ -321,6 +321,8 @@ TEST_F(spline_refiner_exception_test_t, subdivision_exception_leaves_parent_in_p
     EXPECT_TRUE(workspace.completed_intervals.empty());
 }
 
+// The pool and the completed intervals share one budget. Once it is full, the intervals that remain are still assessed
+// one at a time.
 TEST_F(spline_refiner_test_t, optional_refinement_stops_at_combined_segment_budget)
 {
     workspace.refinement_pool.push(approximated(10));
@@ -335,6 +337,8 @@ TEST_F(spline_refiner_test_t, optional_refinement_stops_at_combined_segment_budg
     EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), approximated(30)))
         .WillOnce(Return(subdivision_t{approximated(50), approximated(60)}));
     expect_optional(approximated(60));
+    expect_accepted(approximated(50));
+    expect_optional(approximated(10));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
@@ -358,6 +362,9 @@ TEST_F(spline_refiner_test_t, required_refinement_uses_last_split_before_optiona
     EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), mandatory))
         .WillOnce(Return(subdivision_t{approximated(2), approximated(3)}));
     expect_optional(optional);
+    expect_accepted(approximated(3));
+    expect_accepted(approximated(2));
+    expect_accepted(complete);
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
@@ -474,9 +481,8 @@ TEST_F(spline_refiner_test_t, optional_split_with_required_child_fails_at_segmen
             .right = required(60).subdomain.right_x}));
 }
 
-// An interval that can't be split completes above tolerance. That isn't a budget stop, so the rest of a full pool is
-// still assessed.
-TEST_F(spline_refiner_test_t, geometric_limit_at_full_budget_does_not_drain_pool)
+// an interval that can't be split completes above tolerance, and the rest of a full pool is still assessed
+TEST_F(spline_refiner_test_t, geometric_limit_at_full_budget_does_not_stop_assessment)
 {
     for (auto id = int_t{1}; id <= max_segment_count; ++id) workspace.refinement_pool.push(approximated(id));
 

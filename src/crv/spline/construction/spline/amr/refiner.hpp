@@ -35,8 +35,13 @@ enum class refinement_requirement_t
 /// - Without an approximation, refinement is mandatory. It needs only a distinct midpoint, so it ignores the minimum
 ///   width.
 /// - With an approximation that exceeds the effective tolerance, refinement is optional. It also needs children that
-///   meet the minimum width. Otherwise, the interval completes above tolerance.
+///   meet the minimum width, and room in the segment budget. Otherwise, the interval completes above tolerance.
 /// - Any other approximation completes the interval, whatever its geometry.
+///
+/// Every interval completes through the same assessment, including those left when the segment budget fills. Completing
+/// an interval moves it from the pool without changing the number of segments in use, so a full budget stays full and
+/// no later split can add a mandatory interval. The pool's ordering means that none was waiting behind an approximated
+/// one either.
 ///
 /// The pool holds only intervals published by interval_factory_t, through the seeder and the subdivider. Their residual
 /// fields are already finite and nonnegative, so the assessor and the pool's ordering use them without checks of
@@ -77,9 +82,8 @@ struct refiner_t
                 case refinement_requirement_t::optional:
                     if (segment_budget_full(refinement_pool, completed_intervals))
                     {
-                        auto const result = drain_remaining(refinement_pool, completed_intervals);
-                        if (!result) return std::unexpected{result.error()};
-                        return next_t{workspace};
+                        complete_top(refinement_pool, completed_intervals);
+                        break;
                     }
                     if (auto result = split_top(refinement_pool, target); !result)
                     {
@@ -183,20 +187,6 @@ private:
         assert(refinement_pool.top().approximation.has_value());
         completed_intervals.push_back(refinement_pool.top());
         refinement_pool.pop();
-    }
-
-    static constexpr auto drain_remaining(auto& refinement_pool, auto& completed_intervals) -> operation_result_t
-    {
-        while (!refinement_pool.empty())
-        {
-            // optional budget exhaustion may drain only acceptable intervals
-            if (!refinement_pool.top().approximation)
-            {
-                return failure(spline_construction_error_reason_t::segment_budget_exhausted, refinement_pool.top());
-            }
-            complete_top(refinement_pool, completed_intervals);
-        }
-        return {};
     }
 
     static constexpr auto failure(spline_construction_error_reason_t reason, interval_t const& interval) noexcept
