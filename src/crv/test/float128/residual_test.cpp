@@ -98,18 +98,18 @@ TEST_F(float128_residual_test_t, spike_beyond_float64_range_is_published)
     EXPECT_GT(result->approximation->residual.weighted_error, scalar_t{std::numeric_limits<float64_t>::max()});
 }
 
-TEST_F(float128_residual_test_t, predicate_rejects_negative_tolerance)
+TEST_F(float128_residual_test_t, assessor_rejects_negative_tolerance)
 {
     using tolerance_error_t = spline_tolerance_error_t<scalar_t>;
-    EXPECT_THAT([] { static_cast<void>(policy_t::subdivision_predicate_t{-1.0Q}); },
+    EXPECT_THAT([] { static_cast<void>(policy_t::approximation_assessor_t{-1.0Q}); },
         throws_diagnostic<tolerance_error_t>(
             tolerance_error_t{.reason = spline_tolerance_error_reason_t::negative, .tolerance = -1.0Q}));
 }
 
-TEST_F(float128_residual_test_t, predicate_rejects_infinite_tolerance)
+TEST_F(float128_residual_test_t, assessor_rejects_infinite_tolerance)
 {
     using tolerance_error_t = spline_tolerance_error_t<scalar_t>;
-    EXPECT_THAT([] { static_cast<void>(policy_t::subdivision_predicate_t{limits_t::infinity()}); },
+    EXPECT_THAT([] { static_cast<void>(policy_t::approximation_assessor_t{limits_t::infinity()}); },
         throws_diagnostic<tolerance_error_t>(tolerance_error_t{
             .reason = spline_tolerance_error_reason_t::not_finite, .tolerance = limits_t::infinity()}));
 }

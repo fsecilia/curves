@@ -18,6 +18,7 @@
 #include <crv/math/shifter.hpp>
 #include <crv/priority_queue.hpp>
 #include <crv/spline/construction/segment/amr/approximant.hpp>
+#include <crv/spline/construction/segment/amr/approximation_assessor.hpp>
 #include <crv/spline/construction/segment/amr/bisection.hpp>
 #include <crv/spline/construction/segment/amr/error_metric.hpp>
 #include <crv/spline/construction/segment/amr/final_endpoint_acceptance.hpp>
@@ -25,7 +26,7 @@
 #include <crv/spline/construction/segment/amr/node_generator.hpp>
 #include <crv/spline/construction/segment/amr/residual_estimator.hpp>
 #include <crv/spline/construction/segment/amr/subdivision.hpp>
-#include <crv/spline/construction/segment/amr/subdivision_predicate.hpp>
+#include <crv/spline/construction/segment/amr/subdivision_geometry.hpp>
 #include <crv/spline/construction/segment/coefficient_quantizer.hpp>
 #include <crv/spline/construction/segment/field_packer.hpp>
 #include <crv/spline/construction/segment/horner_candidate.hpp>
@@ -158,7 +159,8 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
         hermite_converter_t, local_coordinate_converter_t, residual_estimator_t, domain_end_fixed, y_limit_fixed>;
     using bisection_t = crv::spline::bisection_t<subdomain_t>;
     using bisector_t = crv::spline::bisector_t<bisection_t>;
-    using subdivision_predicate_t = crv::spline::subdivision_predicate_t<scalar_t, x_t, log2_min_width>;
+    using approximation_assessor_t = crv::spline::approximation_assessor_t<scalar_t>;
+    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
     using subdivision_t = crv::spline::subdivision_t<interval_t>;
     using subdivider_t = crv::spline::subdivider_t<subdivision_t, bisector_t, interval_factory_t>;
 
@@ -176,8 +178,8 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using assembler_t = crv::spline::assembler_t<typename typestates_t::unassembled_t, interval_t,
         crv::spline::interval_sorter_t, crv::spline::segment_projector_t, crv::spline::locator_key_preparer_t,
         segment_locator_validator_t, tangent_extender_t, domain_end>;
-    using refiner_t = crv::spline::refiner_t<typename typestates_t::unrefined_t, subdivider_t, subdivision_predicate_t,
-        max_segment_count>;
+    using refiner_t = crv::spline::refiner_t<typename typestates_t::unrefined_t, subdivider_t, approximation_assessor_t,
+        subdivision_geometry_classifier_t, max_segment_count>;
     using subdomain_factory_t = crv::spline::seed::subdomain_factory_t<x_t, subdomain_t>;
     using refinement_pool_seeder_t = crv::spline::refinement_pool_seeder_t<typename typestates_t::unseeded_t,
         subdomain_factory_t, interval_factory_t, max_segment_count, log2_domain_end>;

@@ -5,7 +5,9 @@
 
 #include "refiner.hpp"
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/segment/amr/approximation_assessor.hpp>
 #include <crv/spline/construction/segment/amr/interval.hpp>
+#include <crv/spline/construction/segment/amr/subdivision_geometry.hpp>
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
@@ -54,15 +56,33 @@ struct spline_refiner_test_t : Test
         constexpr auto operator==(interval_t const&) const noexcept -> bool = default;
     };
 
-    static constexpr auto acceptable(int_t id, x_t left = x_t{0}, x_t midpoint = x_t{1}, x_t right = x_t{2})
-        -> interval_t
+    // gives each interval its own subdomain, so a component that is handed the wrong one is detected
+    static constexpr auto subdomain(int_t id) -> subdomain_t
+    {
+        auto const left = x_t{4 * id};
+        return {.left_x = left, .midpoint_x = left + x_t{1}, .right_x = left + x_t{2}};
+    }
+
+    static constexpr auto approximated(int_t id) -> interval_t
+    {
+        auto const [left, midpoint, right] = subdomain(id);
+        return approximated(id, left, midpoint, right);
+    }
+
+    static constexpr auto approximated(int_t id, x_t left, x_t midpoint, x_t right) -> interval_t
     {
         return {.id = id,
             .subdomain = {left, midpoint, right},
             .approximation = approximation_t{.residual = {static_cast<float_t>(id)}}};
     }
 
-    static constexpr auto required(int_t id, x_t left = x_t{0}, x_t midpoint = x_t{1}, x_t right = x_t{2}) -> interval_t
+    static constexpr auto required(int_t id) -> interval_t
+    {
+        auto const [left, midpoint, right] = subdomain(id);
+        return required(id, left, midpoint, right);
+    }
+
+    static constexpr auto required(int_t id, x_t left, x_t midpoint, x_t right) -> interval_t
     {
         return {.id = id, .subdomain = {left, midpoint, right}, .approximation = std::nullopt};
     }
@@ -100,18 +120,60 @@ struct spline_refiner_test_t : Test
     {};
     sample_target_function_t sample_target_function{};
 
-    struct mock_subdivision_predicate_t
+    struct mock_approximation_assessor_t
     {
-        virtual ~mock_subdivision_predicate_t() = default;
-        MOCK_METHOD(bool, call, (interval_t const&), (const, noexcept));
+        virtual ~mock_approximation_assessor_t() = default;
+        MOCK_METHOD(approximation_quality_t, call, (residual_t const&), (const, noexcept));
     };
-    StrictMock<mock_subdivision_predicate_t> mock_requires_subdivision;
+    StrictMock<mock_approximation_assessor_t> mock_assess_approximation;
 
-    struct subdivision_predicate_t
+    struct approximation_assessor_t
     {
-        mock_subdivision_predicate_t* mock = nullptr;
-        auto operator()(interval_t const& interval) const noexcept -> bool { return mock->call(interval); }
+        mock_approximation_assessor_t* mock = nullptr;
+        auto operator()(residual_t const& residual) const noexcept -> approximation_quality_t
+        {
+            return mock->call(residual);
+        }
     };
+
+    struct mock_subdivision_geometry_classifier_t
+    {
+        virtual ~mock_subdivision_geometry_classifier_t() = default;
+        MOCK_METHOD(subdivision_geometry_t, call, (subdomain_t const&), (const, noexcept));
+    };
+    StrictMock<mock_subdivision_geometry_classifier_t> mock_classify_geometry;
+
+    struct subdivision_geometry_classifier_t
+    {
+        mock_subdivision_geometry_classifier_t* mock = nullptr;
+        auto operator()(subdomain_t const& subdomain) const noexcept -> subdivision_geometry_t
+        {
+            return mock->call(subdomain);
+        }
+    };
+
+    auto expect_quality(interval_t const& interval, approximation_quality_t quality) -> void
+    {
+        EXPECT_CALL(mock_assess_approximation, call(interval.approximation->residual)).WillOnce(Return(quality));
+    }
+
+    auto expect_geometry(interval_t const& interval, subdivision_geometry_t geometry) -> void
+    {
+        EXPECT_CALL(mock_classify_geometry, call(interval.subdomain)).WillOnce(Return(geometry));
+    }
+
+    // completes the interval on quality alone
+    auto expect_accepted(interval_t const& interval) -> void
+    {
+        expect_quality(interval, approximation_quality_t::meets_requested_tolerance);
+    }
+
+    // makes the interval eligible for optional refinement
+    auto expect_optional(interval_t const& interval) -> void
+    {
+        expect_quality(interval, approximation_quality_t::exceeds_effective_tolerance);
+        expect_geometry(interval, subdivision_geometry_t::children_meet_min_width);
+    }
 
     struct mock_subdivider_t
     {
@@ -135,53 +197,55 @@ struct spline_refiner_test_t : Test
     };
 
     static constexpr int_t max_segment_count = 4;
-    using sut_t = refiner_t<typestate_t, subdivider_t, subdivision_predicate_t, max_segment_count>;
+    using sut_t = refiner_t<typestate_t, subdivider_t, approximation_assessor_t, subdivision_geometry_classifier_t,
+        max_segment_count>;
 
-    sut_t sut{.requires_subdivision = subdivision_predicate_t{&mock_requires_subdivision},
+    sut_t sut{.assess_approximation = approximation_assessor_t{&mock_assess_approximation},
+        .classify_geometry = subdivision_geometry_classifier_t{&mock_classify_geometry},
         .subdivide = subdivider_t{&mock_subdivide}};
 };
 
 TEST_F(spline_refiner_test_t, acceptable_complete_interval_finishes)
 {
-    workspace.refinement_pool.push(acceptable(1));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(1))).WillOnce(Return(false));
+    workspace.refinement_pool.push(approximated(1));
+    expect_accepted(approximated(1));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
     ASSERT_TRUE(result);
     EXPECT_EQ(&result->workspace, &workspace);
     EXPECT_TRUE(workspace.refinement_pool.empty());
-    EXPECT_EQ(workspace.completed_intervals, (intervals_t{acceptable(1)}));
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{approximated(1)}));
 }
 
 TEST_F(spline_refiner_test_t, acceptable_full_pool_can_complete)
 {
-    for (auto id = int_t{1}; id <= max_segment_count; ++id) workspace.refinement_pool.push(acceptable(id));
-    for (auto id = max_segment_count; id >= 1; --id)
-    {
-        EXPECT_CALL(mock_requires_subdivision, call(acceptable(id))).WillOnce(Return(false));
-    }
+    for (auto id = int_t{1}; id <= max_segment_count; ++id) workspace.refinement_pool.push(approximated(id));
+    for (auto id = max_segment_count; id >= 1; --id) expect_accepted(approximated(id));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
     EXPECT_TRUE(result);
     EXPECT_TRUE(workspace.refinement_pool.empty());
-    EXPECT_EQ(workspace.completed_intervals, (intervals_t{acceptable(4), acceptable(3), acceptable(2), acceptable(1)}));
+    EXPECT_EQ(workspace.completed_intervals,
+        (intervals_t{approximated(4), approximated(3), approximated(2), approximated(1)}));
 }
 
+// The strict assessor mock rejects any assessment of the parent, which has no residual to assess.
 TEST_F(spline_refiner_test_t, required_interval_forces_subdivision_without_quality_evaluation)
 {
     workspace.refinement_pool.push(required(10));
 
+    expect_geometry(required(10), subdivision_geometry_t::children_meet_min_width);
     EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), required(10)))
-        .WillOnce(Return(subdivision_t{acceptable(20), acceptable(30)}));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(30))).WillOnce(Return(false));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(20))).WillOnce(Return(false));
+        .WillOnce(Return(subdivision_t{approximated(20), approximated(30)}));
+    expect_accepted(approximated(30));
+    expect_accepted(approximated(20));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
     EXPECT_TRUE(result);
-    EXPECT_EQ(workspace.completed_intervals, (intervals_t{acceptable(30), acceptable(20)}));
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{approximated(30), approximated(20)}));
 }
 
 TEST_F(spline_refiner_test_t, construction_failure_is_propagated_without_replacing_parent)
@@ -193,6 +257,7 @@ TEST_F(spline_refiner_test_t, construction_failure_is_propagated_without_replaci
         .right = x_t{5},
     };
     workspace.refinement_pool.push(parent);
+    expect_geometry(parent, subdivision_geometry_t::children_meet_min_width);
     EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), parent)).WillOnce(Return(std::unexpected{failure}));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
@@ -232,18 +297,20 @@ struct spline_refiner_exception_test_t : spline_refiner_test_t
         }
     };
 
-    using throwing_sut_t = refiner_t<typestate_t, throwing_subdivider_t, subdivision_predicate_t, max_segment_count>;
-    throwing_sut_t throwing_sut{.requires_subdivision = subdivision_predicate_t{&mock_requires_subdivision},
+    using throwing_sut_t = refiner_t<typestate_t, throwing_subdivider_t, approximation_assessor_t,
+        subdivision_geometry_classifier_t, max_segment_count>;
+    throwing_sut_t throwing_sut{.assess_approximation = approximation_assessor_t{&mock_assess_approximation},
+        .classify_geometry = subdivision_geometry_classifier_t{&mock_classify_geometry},
         .subdivide = throwing_subdivider_t{&mock_throwing_subdivide}};
 };
 
 TEST_F(spline_refiner_exception_test_t, subdivision_exception_leaves_parent_in_pool)
 {
-    auto const parent = acceptable(10, x_t{4}, x_t{5}, x_t{6});
+    auto const parent = approximated(10, x_t{4}, x_t{5}, x_t{6});
     workspace.refinement_pool.push(parent);
     {
         InSequence sequence;
-        EXPECT_CALL(mock_requires_subdivision, call(parent)).WillOnce(Return(true));
+        expect_optional(parent);
         EXPECT_CALL(mock_throwing_subdivide, call(Ref(sample_target_function), parent)).WillOnce(Throw(failure));
     }
 
@@ -256,52 +323,57 @@ TEST_F(spline_refiner_exception_test_t, subdivision_exception_leaves_parent_in_p
 
 TEST_F(spline_refiner_test_t, optional_refinement_stops_at_combined_segment_budget)
 {
-    workspace.refinement_pool.push(acceptable(10));
-    workspace.refinement_pool.push(acceptable(20));
+    workspace.refinement_pool.push(approximated(10));
+    workspace.refinement_pool.push(approximated(20));
 
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(20))).WillOnce(Return(true));
-    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), acceptable(20)))
-        .WillOnce(Return(subdivision_t{acceptable(40), acceptable(30)}));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(40))).WillOnce(Return(false));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(30))).WillOnce(Return(true));
-    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), acceptable(30)))
-        .WillOnce(Return(subdivision_t{acceptable(50), acceptable(60)}));
-    EXPECT_CALL(mock_requires_subdivision, call(acceptable(60))).WillOnce(Return(true));
+    InSequence sequence;
+    expect_optional(approximated(20));
+    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), approximated(20)))
+        .WillOnce(Return(subdivision_t{approximated(40), approximated(30)}));
+    expect_accepted(approximated(40));
+    expect_optional(approximated(30));
+    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), approximated(30)))
+        .WillOnce(Return(subdivision_t{approximated(50), approximated(60)}));
+    expect_optional(approximated(60));
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
     EXPECT_TRUE(result);
     EXPECT_TRUE(workspace.refinement_pool.empty());
-    EXPECT_EQ(
-        workspace.completed_intervals, (intervals_t{acceptable(40), acceptable(60), acceptable(50), acceptable(10)}));
+    EXPECT_EQ(workspace.completed_intervals,
+        (intervals_t{approximated(40), approximated(60), approximated(50), approximated(10)}));
 }
 
 TEST_F(spline_refiner_test_t, required_refinement_uses_last_split_before_optional_work)
 {
     auto const mandatory = required(5, x_t{8}, x_t{9}, x_t{10});
-    auto const optional = acceptable(90);
-    auto const complete = acceptable(1);
+    auto const optional = approximated(90);
+    auto const complete = approximated(1);
     workspace.refinement_pool.push(mandatory);
     workspace.refinement_pool.push(optional);
     workspace.refinement_pool.push(complete);
 
+    InSequence sequence;
+    expect_geometry(mandatory, subdivision_geometry_t::children_meet_min_width);
     EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), mandatory))
-        .WillOnce(Return(subdivision_t{acceptable(2), acceptable(3)}));
-    EXPECT_CALL(mock_requires_subdivision, call(optional)).WillOnce(Return(true));
+        .WillOnce(Return(subdivision_t{approximated(2), approximated(3)}));
+    expect_optional(optional);
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
     ASSERT_TRUE(result);
     EXPECT_TRUE(workspace.refinement_pool.empty());
-    EXPECT_EQ(workspace.completed_intervals, (intervals_t{optional, acceptable(3), acceptable(2), complete}));
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{optional, approximated(3), approximated(2), complete}));
 }
 
 TEST_F(spline_refiner_test_t, required_refinement_fails_at_segment_budget_with_exact_range)
 {
-    workspace.refinement_pool.push(acceptable(1));
-    workspace.refinement_pool.push(acceptable(2));
-    workspace.refinement_pool.push(acceptable(3));
-    workspace.refinement_pool.push(required(4, x_t{11}, x_t{12}, x_t{15}));
+    workspace.refinement_pool.push(approximated(1));
+    workspace.refinement_pool.push(approximated(2));
+    workspace.refinement_pool.push(approximated(3));
+    auto const mandatory = required(4, x_t{11}, x_t{12}, x_t{15});
+    workspace.refinement_pool.push(mandatory);
+    expect_geometry(mandatory, subdivision_geometry_t::children_meet_min_width);
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
@@ -313,7 +385,9 @@ TEST_F(spline_refiner_test_t, required_refinement_fails_at_segment_budget_with_e
 
 TEST_F(spline_refiner_test_t, required_refinement_fails_when_no_distinct_midpoint_exists)
 {
-    workspace.refinement_pool.push(required(1, x_t{7}, x_t{7}, x_t{8}));
+    auto const mandatory = required(1, x_t{7}, x_t{7}, x_t{8});
+    workspace.refinement_pool.push(mandatory);
+    expect_geometry(mandatory, subdivision_geometry_t::no_interior_midpoint);
 
     auto const result = sut(typestate_t{workspace}, sample_target_function);
 
@@ -322,6 +396,161 @@ TEST_F(spline_refiner_test_t, required_refinement_fails_when_no_distinct_midpoin
     EXPECT_EQ(result.error().left, x_t{7});
     EXPECT_EQ(result.error().right, x_t{8});
 }
+
+// at a full budget, an unapproximated interval that also can't be bisected reports the geometric limit
+TEST_F(spline_refiner_test_t, required_refinement_reports_missing_midpoint_before_full_budget)
+{
+    for (auto id = int_t{1}; id < max_segment_count; ++id) workspace.refinement_pool.push(approximated(id));
+    auto const mandatory = required(9, x_t{7}, x_t{7}, x_t{8});
+    workspace.refinement_pool.push(mandatory);
+    expect_geometry(mandatory, subdivision_geometry_t::no_interior_midpoint);
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{
+            .reason = spline_construction_error_reason_t::minimum_interval_width, .left = x_t{7}, .right = x_t{8}}));
+}
+
+TEST_F(spline_refiner_test_t, required_refinement_ignores_min_width)
+{
+    workspace.refinement_pool.push(required(10));
+
+    InSequence sequence;
+    expect_geometry(required(10), subdivision_geometry_t::children_below_min_width);
+    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), required(10)))
+        .WillOnce(Return(subdivision_t{approximated(20), approximated(30)}));
+    expect_accepted(approximated(30));
+    expect_accepted(approximated(20));
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    EXPECT_TRUE(result);
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{approximated(30), approximated(20)}));
+}
+
+// A child without an approximation is as mandatory as its parent. It stays ahead of its approximated sibling, and
+// fails with its own range rather than completing.
+TEST_F(spline_refiner_test_t, required_child_without_midpoint_fails_before_sibling_is_assessed)
+{
+    auto const parent = required(10, x_t{4}, x_t{5}, x_t{7});
+    auto const child = required(20, x_t{4}, x_t{4}, x_t{5});
+    workspace.refinement_pool.push(parent);
+
+    InSequence sequence;
+    expect_geometry(parent, subdivision_geometry_t::children_below_min_width);
+    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), parent))
+        .WillOnce(Return(subdivision_t{child, approximated(30)}));
+    expect_geometry(child, subdivision_geometry_t::no_interior_midpoint);
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{
+            .reason = spline_construction_error_reason_t::minimum_interval_width, .left = x_t{4}, .right = x_t{5}}));
+}
+
+// optional refinement that spends the last segment on a child without an approximation can't fall back to its parent
+TEST_F(spline_refiner_test_t, optional_split_with_required_child_fails_at_segment_budget)
+{
+    workspace.refinement_pool.push(approximated(1));
+    workspace.refinement_pool.push(approximated(2));
+    workspace.refinement_pool.push(approximated(50));
+
+    InSequence sequence;
+    expect_optional(approximated(50));
+    EXPECT_CALL(mock_subdivide, call(Ref(sample_target_function), approximated(50)))
+        .WillOnce(Return(subdivision_t{approximated(3), required(60)}));
+    expect_geometry(required(60), subdivision_geometry_t::children_meet_min_width);
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{.reason = spline_construction_error_reason_t::segment_budget_exhausted,
+            .left = required(60).subdomain.left_x,
+            .right = required(60).subdomain.right_x}));
+}
+
+// An interval that can't be split completes above tolerance. That isn't a budget stop, so the rest of a full pool is
+// still assessed.
+TEST_F(spline_refiner_test_t, geometric_limit_at_full_budget_does_not_drain_pool)
+{
+    for (auto id = int_t{1}; id <= max_segment_count; ++id) workspace.refinement_pool.push(approximated(id));
+
+    InSequence sequence;
+    expect_quality(approximated(4), approximation_quality_t::exceeds_effective_tolerance);
+    expect_geometry(approximated(4), subdivision_geometry_t::children_below_min_width);
+    for (auto id = max_segment_count - 1; id >= 1; --id) expect_accepted(approximated(id));
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    EXPECT_TRUE(result);
+    EXPECT_EQ(workspace.completed_intervals,
+        (intervals_t{approximated(4), approximated(3), approximated(2), approximated(1)}));
+}
+
+//
+// completion without a split
+//
+
+// Strict mocks verify that an accepted approximation never reaches the classifier, and that none of these split.
+struct accepted_quality_case_t
+{
+    char const* name;
+    approximation_quality_t quality;
+};
+
+struct spline_refiner_accepted_quality_test_t : spline_refiner_test_t, WithParamInterface<accepted_quality_case_t>
+{};
+
+TEST_P(spline_refiner_accepted_quality_test_t, completes_without_consulting_geometry)
+{
+    workspace.refinement_pool.push(approximated(1));
+    expect_quality(approximated(1), GetParam().quality);
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    EXPECT_TRUE(result);
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{approximated(1)}));
+}
+
+accepted_quality_case_t const accepted_quality_cases[] = {
+    {"meets_requested_tolerance", approximation_quality_t::meets_requested_tolerance},
+    {"meets_effective_tolerance", approximation_quality_t::meets_effective_tolerance},
+};
+INSTANTIATE_TEST_SUITE_P(cases, spline_refiner_accepted_quality_test_t, ValuesIn(accepted_quality_cases),
+    test_name_generator_t<accepted_quality_case_t>{});
+
+struct limiting_geometry_case_t
+{
+    char const* name;
+    subdivision_geometry_t geometry;
+};
+
+struct spline_refiner_limiting_geometry_test_t : spline_refiner_test_t, WithParamInterface<limiting_geometry_case_t>
+{};
+
+TEST_P(spline_refiner_limiting_geometry_test_t, completes_above_tolerance)
+{
+    workspace.refinement_pool.push(approximated(1));
+    expect_quality(approximated(1), approximation_quality_t::exceeds_effective_tolerance);
+    expect_geometry(approximated(1), GetParam().geometry);
+
+    auto const result = sut(typestate_t{workspace}, sample_target_function);
+
+    EXPECT_TRUE(result);
+    EXPECT_EQ(workspace.completed_intervals, (intervals_t{approximated(1)}));
+}
+
+limiting_geometry_case_t const limiting_geometry_cases[] = {
+    {"no_interior_midpoint", subdivision_geometry_t::no_interior_midpoint},
+    {"children_below_min_width", subdivision_geometry_t::children_below_min_width},
+};
+INSTANTIATE_TEST_SUITE_P(cases, spline_refiner_limiting_geometry_test_t, ValuesIn(limiting_geometry_cases),
+    test_name_generator_t<limiting_geometry_case_t>{});
 
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
@@ -332,14 +561,14 @@ TEST_F(spline_refiner_test_t, asserts_on_empty_refinement_pool)
 
 TEST_F(spline_refiner_test_t, asserts_on_overfull_refinement_pool)
 {
-    for (auto id = int_t{1}; id <= max_segment_count + 1; ++id) workspace.refinement_pool.push(acceptable(id));
+    for (auto id = int_t{1}; id <= max_segment_count + 1; ++id) workspace.refinement_pool.push(approximated(id));
     EXPECT_DEBUG_DEATH(static_cast<void>(sut(typestate_t{workspace}, sample_target_function)), "overfull");
 }
 
 TEST_F(spline_refiner_test_t, asserts_on_non_empty_completed_intervals)
 {
-    workspace.refinement_pool.push(acceptable(1));
-    workspace.completed_intervals.push_back(acceptable(2));
+    workspace.refinement_pool.push(approximated(1));
+    workspace.completed_intervals.push_back(approximated(2));
     EXPECT_DEBUG_DEATH(static_cast<void>(sut(typestate_t{workspace}, sample_target_function)), "must be empty");
 }
 

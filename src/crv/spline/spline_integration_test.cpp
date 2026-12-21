@@ -38,9 +38,9 @@ using base_policy_t = default_spline_policy_t<scalar_t, prod_pipeline_config_t>;
 struct policy_t : base_policy_t
 {
     static constexpr auto log2_min_width = -44;
-    using subdivision_predicate_t = crv::spline::subdivision_predicate_t<scalar_t, x_t, log2_min_width>;
-    using refiner_t
-        = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, subdivision_predicate_t, max_segment_count>;
+    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
+    using refiner_t = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, approximation_assessor_t,
+        subdivision_geometry_classifier_t, max_segment_count>;
     using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,
         refinement_pool_seeder_t, refiner_t, assembler_t>;
 };
@@ -51,9 +51,9 @@ struct policy_t : base_policy_t
 struct prospective_floor_policy_t : base_policy_t
 {
     static constexpr auto log2_min_width = -16;
-    using subdivision_predicate_t = crv::spline::subdivision_predicate_t<scalar_t, x_t, log2_min_width>;
-    using refiner_t
-        = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, subdivision_predicate_t, max_segment_count>;
+    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
+    using refiner_t = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, approximation_assessor_t,
+        subdivision_geometry_classifier_t, max_segment_count>;
     using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,
         refinement_pool_seeder_t, refiner_t, assembler_t>;
 };
@@ -831,7 +831,8 @@ struct spline_generator_seeding_exception_integration_test_t : spline_generator_
         seeder_t, policy_t::refiner_t, policy_t::assembler_t>;
     generator_t generator{
         seeder_t{.create_subdomain = {}, .create_interval = {&mock_interval_factory}},
-        policy_t::refiner_t{.requires_subdivision = policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
+        policy_t::refiner_t{.assess_approximation = policy_t::approximation_assessor_t{policy_t::spline_gain_tolerance},
+            .classify_geometry = {},
             .subdivide = {.bisect = {}, .create_interval = create_interval}},
         policy_t::assembler_t{.sort_intervals = {},
             .project_segments = {},
@@ -1170,7 +1171,8 @@ struct required_quantization_refinement_test_t : Test
     };
     static constexpr auto create_subdomain = policy_t::subdomain_factory_t{};
     static constexpr auto refine = policy_t::refiner_t{
-        .requires_subdivision = policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
+        .assess_approximation = policy_t::approximation_assessor_t{policy_t::spline_gain_tolerance},
+        .classify_geometry = {},
         .subdivide = {.bisect = {}, .create_interval = create_interval},
     };
 
@@ -1276,10 +1278,11 @@ struct prospective_floor_required_refinement_test_t : required_quantization_refi
     using prospective_policy_t = prospective_floor_policy_t;
 
     static constexpr auto refine_under_prospective_floor = prospective_policy_t::refiner_t{
-        .requires_subdivision = prospective_policy_t::subdivision_predicate_t{policy_t::spline_gain_tolerance},
+        .assess_approximation = prospective_policy_t::approximation_assessor_t{policy_t::spline_gain_tolerance},
+        .classify_geometry = {},
         .subdivide = refine.subdivide,
     };
-    static_assert(end - origin < prospective_policy_t::subdivision_predicate_t::min_width);
+    static_assert(end - origin < prospective_policy_t::subdivision_geometry_classifier_t::min_width);
 
     // queues the parent from above, whose polynomial has no admissible encoding
     auto queue_parent_without_encoding() -> void
@@ -1391,13 +1394,13 @@ struct spline_optional_floor_integration_test_t : Test
 TEST_F(spline_optional_floor_integration_test_t, production_floor_stops_at_its_minimum_width)
 {
     ASSERT_TRUE(build<base_policy_t>({}));
-    EXPECT_EQ(narrowest_width(), base_policy_t::subdivision_predicate_t::min_width);
+    EXPECT_EQ(narrowest_width(), base_policy_t::subdivision_geometry_classifier_t::min_width);
 }
 
 TEST_F(spline_optional_floor_integration_test_t, prospective_floor_refines_to_its_minimum_width)
 {
     ASSERT_TRUE(build<prospective_policy_t>({}));
-    EXPECT_EQ(narrowest_width(), prospective_policy_t::subdivision_predicate_t::min_width);
+    EXPECT_EQ(narrowest_width(), prospective_policy_t::subdivision_geometry_classifier_t::min_width);
 }
 
 TEST_F(spline_optional_floor_integration_test_t, prospective_floor_publishes_valid_spline)
@@ -1410,7 +1413,7 @@ TEST_F(spline_optional_floor_integration_test_t, prospective_floor_publishes_val
 // tolerance, rather than split into children that optional refinement may not create.
 struct spline_optional_floor_narrow_seed_test_t : spline_optional_floor_integration_test_t
 {
-    static constexpr auto half_width = 3 * (prospective_policy_t::subdivision_predicate_t::min_width >> 2);
+    static constexpr auto half_width = 3 * (prospective_policy_t::subdivision_geometry_classifier_t::min_width >> 2);
 
     static auto left() -> x_t { return to_fixed<x_t>(kink) - half_width; }
     static auto right() -> x_t { return to_fixed<x_t>(kink) + half_width; }
@@ -1517,7 +1520,7 @@ TEST_F(spline_steep_linear_gain_integration_test_t, refines_kink_only_to_product
         narrowest_kink_width
             = std::min(narrowest_kink_width, locator.segment_end(segment) - locator.segment_origin(segment));
     }
-    EXPECT_EQ(narrowest_kink_width, base_policy_t::subdivision_predicate_t::min_width);
+    EXPECT_EQ(narrowest_kink_width, base_policy_t::subdivision_geometry_classifier_t::min_width);
 }
 
 TEST_F(spline_steep_linear_gain_integration_test_t, meets_bound_away_from_kink)

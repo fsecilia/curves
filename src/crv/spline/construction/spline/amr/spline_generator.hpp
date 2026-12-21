@@ -83,7 +83,7 @@ template <typename policy_t> struct spline_generator_factory_t
 
     /// assembles a generator that converges to global_tolerance
     ///
-    /// The tolerance is admitted while the predicate is constructed, before a generator exists to sample a target.
+    /// The tolerance is admitted while the assessor is constructed, before a generator exists to sample a target.
     ///
     /// \throws spline_tolerance_exception_t<scalar_t> unless global_tolerance is finite and nonnegative
     [[nodiscard]] auto operator()(scalar_t global_tolerance) const -> product_t
@@ -91,7 +91,8 @@ template <typename policy_t> struct spline_generator_factory_t
         return typename policy_t::spline_generator_t{typename policy_t::refinement_pool_seeder_t{.create_subdomain = {},
                                                          .create_interval = create_interval_factory()},
             typename policy_t::refiner_t{
-                .requires_subdivision = typename policy_t::subdivision_predicate_t{global_tolerance},
+                .assess_approximation = typename policy_t::approximation_assessor_t{global_tolerance},
+                .classify_geometry = {},
                 .subdivide = {.bisect = {}, .create_interval = create_interval_factory()},
             },
             typename policy_t::assembler_t{

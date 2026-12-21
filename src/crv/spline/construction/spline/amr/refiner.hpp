@@ -7,8 +7,12 @@
 
 #include <crv/lib.hpp>
 #include <crv/spline/construction/error.hpp>
+#include <crv/spline/construction/segment/amr/approximation_assessor.hpp>
+#include <crv/spline/construction/segment/amr/subdivision_geometry.hpp>
 #include <cassert>
+#include <concepts>
 #include <expected>
+#include <utility>
 
 namespace crv::spline {
 
@@ -24,11 +28,22 @@ enum class refinement_requirement_t
 /// Mandatory-refinement intervals remain ahead of quality-only work in the refinement pool. Optional refinement may
 /// stop at the segment budget; mandatory refinement must either split or return a construction error.
 ///
+/// Three independent facts decide what happens to an interval: how well its approximation fits, what its geometry
+/// permits, and whether the segment budget has room. The assessor and the classifier supply the first two, and the
+/// refiner combines them with the third:
+///
+/// - Without an approximation, refinement is mandatory. It needs only a distinct midpoint, so it ignores the minimum
+///   width.
+/// - With an approximation that exceeds the effective tolerance, refinement is optional. It also needs children that
+///   meet the minimum width. Otherwise, the interval completes above tolerance.
+/// - Any other approximation completes the interval, whatever its geometry.
+///
 /// The pool holds only intervals published by interval_factory_t, through the seeder and the subdivider. Their residual
-/// fields are already finite and nonnegative, so the predicate and the pool's ordering use them without checks of
+/// fields are already finite and nonnegative, so the assessor and the pool's ordering use them without checks of
 /// their own. Both children are built before the parent is replaced, so a failed or throwing split leaves the pool as
 /// it was.
-template <typename typestate_t, typename subdivider_t, typename subdivision_predicate_t, int_t max_segment_count>
+template <typename typestate_t, typename subdivider_t, typename approximation_assessor_t,
+    typename subdivision_geometry_classifier_t, int_t max_segment_count>
 struct refiner_t
 {
     using interval_t = subdivider_t::interval_t;
@@ -39,7 +54,8 @@ struct refiner_t
 
     static_assert(std::same_as<typename subdivider_t::error_t, error_t>);
 
-    subdivision_predicate_t requires_subdivision;
+    approximation_assessor_t assess_approximation;
+    [[no_unique_address]] subdivision_geometry_classifier_t classify_geometry;
     subdivider_t subdivide;
 
     constexpr auto operator()(typestate_t&& state, auto const& target) const -> result_t
@@ -72,7 +88,7 @@ struct refiner_t
                     break;
 
                 case refinement_requirement_t::required:
-                    if (!can_bisect(interval))
+                    if (!permits_required_split(classify_geometry(interval.subdomain)))
                     {
                         return failure(spline_construction_error_reason_t::minimum_interval_width, interval);
                     }
@@ -97,14 +113,51 @@ private:
     constexpr auto refinement_requirement(interval_t const& interval) const noexcept -> refinement_requirement_t
     {
         if (!interval.approximation) return refinement_requirement_t::required;
-        if (requires_subdivision(interval)) return refinement_requirement_t::optional;
+
+        auto const quality = assess_approximation(interval.approximation->residual);
+        if (is_acceptable(quality)) return refinement_requirement_t::none;
+
+        if (permits_optional_split(classify_geometry(interval.subdomain))) return refinement_requirement_t::optional;
         return refinement_requirement_t::none;
     }
 
-    static constexpr auto can_bisect(interval_t const& interval) noexcept -> bool
+    // accepts either tolerance, because splitting can't reliably reduce an error within the noise allowance
+    static constexpr auto is_acceptable(approximation_quality_t quality) noexcept -> bool
     {
-        auto const& subdomain = interval.subdomain;
-        return subdomain.left_x < subdomain.midpoint_x && subdomain.midpoint_x < subdomain.right_x;
+        using enum approximation_quality_t;
+        switch (quality)
+        {
+            case meets_requested_tolerance:
+            case meets_effective_tolerance: return true;
+            case exceeds_effective_tolerance: return false;
+        }
+        std::unreachable();
+    }
+
+    // binds optional refinement to the minimum width
+    static constexpr auto permits_optional_split(subdivision_geometry_t geometry) noexcept -> bool
+    {
+        using enum subdivision_geometry_t;
+        switch (geometry)
+        {
+            case no_interior_midpoint:
+            case children_below_min_width: return false;
+            case children_meet_min_width: return true;
+        }
+        std::unreachable();
+    }
+
+    // needs only two nonempty children, because a missing approximation has no other remedy
+    static constexpr auto permits_required_split(subdivision_geometry_t geometry) noexcept -> bool
+    {
+        using enum subdivision_geometry_t;
+        switch (geometry)
+        {
+            case no_interior_midpoint: return false;
+            case children_below_min_width:
+            case children_meet_min_width: return true;
+        }
+        std::unreachable();
     }
 
     static constexpr auto segment_budget_full(auto const& refinement_pool, auto const& completed_intervals) noexcept

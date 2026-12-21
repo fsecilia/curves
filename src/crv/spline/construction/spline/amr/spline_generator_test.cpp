@@ -418,10 +418,13 @@ TEST_F(spline_generator_retry_test_t, propagates_exception_during_assembly_prepa
 
 struct spline_generator_factory_test_t : Test
 {
-    struct subdivision_predicate_t
+    struct approximation_assessor_t
     {
-        float_t global_tolerance;
+        float_t requested_tolerance;
     };
+
+    struct subdivision_geometry_classifier_t
+    {};
 
     struct tangent_validator_t
     {};
@@ -512,7 +515,8 @@ struct spline_generator_factory_test_t : Test
 
     struct refiner_t
     {
-        subdivision_predicate_t requires_subdivision;
+        approximation_assessor_t assess_approximation;
+        subdivision_geometry_classifier_t classify_geometry;
         subdivider_t subdivide;
     };
 
@@ -540,7 +544,7 @@ struct spline_generator_factory_test_t : Test
         using segment_factory_t = spline_generator_factory_test_t::segment_factory_t;
         using segment_validator_t = spline_generator_factory_test_t::segment_validator_t;
         using bounds_shifter_t = spline_generator_factory_test_t::bounds_shifter_t;
-        using subdivision_predicate_t = spline_generator_factory_test_t::subdivision_predicate_t;
+        using approximation_assessor_t = spline_generator_factory_test_t::approximation_assessor_t;
         using refiner_t = spline_generator_factory_test_t::refiner_t;
         using tangent_validator_t = spline_generator_factory_test_t::tangent_validator_t;
         using segment_locator_validator_t = spline_generator_factory_test_t::segment_locator_validator_t;
@@ -556,7 +560,7 @@ TEST_F(spline_generator_factory_test_t, wires_runtime_and_policy_constants)
 {
     auto const generator = spline_generator_factory_t<policy_t>{}(1.5);
 
-    EXPECT_EQ(generator.refiner.requires_subdivision.global_tolerance, 1.5);
+    EXPECT_EQ(generator.refiner.assess_approximation.requested_tolerance, 1.5);
     EXPECT_EQ(generator.assembler.extend_tangent.y_limit, policy_t::y_limit);
     EXPECT_EQ(generator.assembler.validate_segment_locator.marker, 13);
 }

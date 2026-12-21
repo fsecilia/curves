@@ -1198,7 +1198,7 @@ struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_t
         .left = spline_policy_t::domain_end_fixed - pole_distance_fixed,
         .right = spline_policy_t::domain_end_fixed,
     };
-    static_assert(pole_distance_fixed < spline_policy_t::subdivision_predicate_t::min_width);
+    static_assert(pole_distance_fixed < spline_policy_t::subdivision_geometry_classifier_t::min_width);
 
     auto expect_narrow_hyperbola_failure(interpretation_t interpretation, scalar_t numerator) -> void
     {
