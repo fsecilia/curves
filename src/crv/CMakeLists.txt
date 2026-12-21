@@ -131,6 +131,7 @@ set(lib_files
     spline/construction/segment_polynomial_error.hpp
     spline/construction/spline_tolerance_error.hpp
     spline/construction/segment/amr/approximant.hpp
+    spline/construction/segment/amr/approximation_assessor.hpp
     spline/construction/segment/amr/bisection.hpp
     spline/construction/segment/amr/error_metric.hpp
     spline/construction/segment/amr/interval.hpp
@@ -397,6 +398,7 @@ set(regression_test_files
     spline/construction/segment_polynomial_error_test.cpp
     spline/construction/spline_tolerance_error_test.cpp
     spline/construction/segment/amr/approximant_test.cpp
+    spline/construction/segment/amr/approximation_assessor_test.cpp
     spline/construction/segment/amr/bisection_test.cpp
     spline/construction/segment/amr/error_metric_test.cpp
     spline/construction/segment/amr/final_endpoint_acceptance_test.cpp
