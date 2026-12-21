@@ -20,8 +20,10 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -368,6 +370,208 @@ auto run_case(profile_t const& profile, std::string_view path, refinement_args_t
     assess(context, "interiors", profile, result.antiderivative, cells, interiors, evaluations);
 }
 
+// A compact C2 perturbation on a sloping background remains strictly monotone.
+// With amplitude = radius / (8 * domain_end), the derivative of the perturbation
+// is at most 3/4 of the background slope in magnitude.
+struct monotone_gap_t
+{
+    scalar_t center;
+    scalar_t radius;
+
+    auto amplitude() const noexcept -> scalar_t { return radius / (8 * domain_end); }
+
+    auto operator()(scalar_t x) const noexcept -> scalar_t
+    {
+        auto const t = (x - center) / radius;
+        auto const background = 1 + x / domain_end;
+        if (std::abs(t) >= 1) return background;
+        auto const u = 1 - t * t;
+        return background + amplitude() * u * u * u;
+    }
+
+    // Analytic prefix mean, using a factored primitive that vanishes at the left shoulder.
+    auto mean(wide_t x) const noexcept -> wide_t
+    {
+        auto const background = 1 + x / (2 * domain_end);
+        auto const t = (x - static_cast<wide_t>(center)) / radius;
+        if (t <= -1) return background;
+        auto const u = std::min(t + 1, wide_t{2});
+        auto const u2 = u * u;
+        auto const primitive = t >= 1 ? wide_t{32} / 35 : u2 * u2 * (2 - 12 * u / 5 + u2 - u2 * u / 7);
+        return background + static_cast<wide_t>(amplitude()) * radius * primitive / x;
+    }
+
+    // Contribution of the bump alone to the exact mean at its right shoulder.
+    auto support_end_mean_contribution() const noexcept -> wide_t
+    {
+        return static_cast<wide_t>(amplitude()) * radius * (wide_t{32} / 35) / (static_cast<wide_t>(center) + radius);
+    }
+};
+
+// Derives the fixed challenge geometry from the actual parent and child rule nodes.
+auto primary_control_points() -> std::vector<scalar_t>
+{
+    auto points = std::vector<scalar_t>{0, domain_end};
+    auto const probe = [&](scalar_t x) {
+        points.push_back(x);
+        return 1 + x / domain_end;
+    };
+    auto const half = domain_end / 2;
+    auto const rule = rule_t{};
+    for (auto const& interval : {std::pair<scalar_t, scalar_t>{0, domain_end}, {0, half}, {half, domain_end}})
+    {
+        static_cast<void>(rule.estimate(interval.first, interval.second, probe));
+    }
+    deduplicate(points);
+    return points;
+}
+
+// Records only the construction-time evaluations of the production monotone factory.
+auto audit_control_points() -> std::vector<scalar_t>
+{
+    auto points = std::vector<scalar_t>{0, domain_end};
+    auto const probe = [&](scalar_t x) {
+        points.push_back(x);
+        return 1 + x / domain_end;
+    };
+    auto const factory = production_monotone_factory_t{};
+    auto const result = factory(probe, domain_end, domain_end * policy_t::sensitivity_gain_tolerance,
+        policy_t::sensitivity_gain_tolerance, policy_t::sensitivity_depth_limit);
+    if (result.receipt.refinement_limited) throw std::runtime_error("linear audit control is refinement-limited");
+    deduplicate(points);
+    return points;
+}
+
+// Places the bump inside an observed gap, maximizing the supplied score over all gaps.
+auto largest_gap(std::vector<scalar_t> const& points, auto const& score) -> monotone_gap_t
+{
+    auto result = std::optional<monotone_gap_t>{};
+    auto best = wide_t{0};
+    for (auto i = std::size_t{1}; i < points.size(); ++i)
+    {
+        auto const left = points[i - 1];
+        auto const right = points[i];
+        auto const candidate = monotone_gap_t{std::midpoint(left, right), (right - left) / 4};
+        if (!(candidate.radius > 0 && left < candidate.center - candidate.radius
+                && candidate.center + candidate.radius < right))
+        {
+            continue;
+        }
+        auto const value = score(candidate);
+        if (value > best)
+        {
+            best = value;
+            result = candidate;
+        }
+    }
+    if (!result) throw std::runtime_error("no representable blind-gap control");
+    return *result;
+}
+
+// Measures the historical challenge at the bump center, its right shoulder, the domain end,
+// and the off-boundary sixteenths of each accepted cache cell. The boundary population is separate.
+template <typename factory_t, typename... refinement_args_t>
+auto run_gap_case(std::string_view name, std::string_view path, monotone_gap_t const& profile,
+    refinement_args_t const&... refinement_args) -> void
+{
+    // Emit the case identity before construction so failures can be attributed to the right challenge.
+    std::cout << name << " path=" << path << std::flush;
+    auto cells = std::vector<cell_t>{};
+    auto evaluations = int_t{};
+    auto const integrand = [&](scalar_t x) {
+        ++evaluations;
+        return profile(x);
+    };
+    auto const factory = factory_t{recording_builder_factory_t{cache_builder_factory_t{}, cells}};
+    auto const result = factory(integrand, domain_end, domain_end * policy_t::sensitivity_gain_tolerance,
+        refinement_args..., policy_t::sensitivity_depth_limit);
+    auto const construction_evaluations = evaluations;
+    auto const& receipt = result.receipt;
+    if (static_cast<int_t>(cells.size()) != receipt.segment_count)
+    {
+        throw std::runtime_error("recorded cell count differs from receipt");
+    }
+
+    auto queries = std::vector<scalar_t>{profile.center, profile.center + profile.radius, domain_end};
+    auto cache_error = wide_t{};
+    auto query_error = wide_t{};
+    auto worst = scalar_t{};
+    auto const mean_error_at = [&](scalar_t x) -> wide_t {
+        wide_t const error = fabsq(static_cast<wide_t>(result.antiderivative.mean_integrand(x)) - profile.mean(x));
+        if (!std::isfinite(static_cast<scalar_t>(error))) throw std::runtime_error("nonfinite gap probe error");
+        return error;
+    };
+    auto left = scalar_t{};
+    for (auto const& cell : cells)
+    {
+        cache_error = std::max(cache_error, mean_error_at(cell.right));
+        for (auto k = int_t{1}; k < 16; ++k)
+            queries.push_back(std::lerp(left, cell.right, static_cast<scalar_t>(k) / 16));
+        left = cell.right;
+    }
+    for (auto x : queries)
+    {
+        if (x <= 0 || x > domain_end) continue;
+        auto const actual = mean_error_at(x);
+        if (actual > query_error)
+        {
+            query_error = actual;
+            worst = x;
+        }
+    }
+    std::cout << " cells=" << receipt.segment_count << " limited=" << receipt.refinement_limited
+              << " cache_mean_error=" << static_cast<scalar_t>(cache_error)
+              << " query_mean_error=" << static_cast<scalar_t>(query_error) << " receipt=" << receipt.achieved_error
+              << " evaluations=" << construction_evaluations
+              << " support_end_mean_contribution=" << static_cast<scalar_t>(profile.support_end_mean_contribution())
+              << " center=" << std::hexfloat << profile.center << " radius=" << profile.radius << " worst=" << worst
+              << std::defaultfloat << '\n';
+}
+
+auto compare_gap_case(std::string_view name, monotone_gap_t const& profile) -> void
+{
+    run_gap_case<factory_t>(name, "quadrature", profile);
+    run_gap_case<monotone_factory_t>(name, "monotone_quadrature", profile, policy_t::sensitivity_gain_tolerance);
+}
+
+// Keeps the fixed challenge unchanged when the audit changes: quarter, middle and
+// three-quarter locations of each primary gap, each with radius one eighth of that gap.
+auto run_gap_sweep() -> int
+{
+    std::cout << std::setprecision(std::numeric_limits<scalar_t>::max_digits10);
+    auto const points = primary_control_points();
+    for (auto i = std::size_t{1}; i < points.size(); ++i)
+    {
+        auto const left = points[i - 1];
+        auto const right = points[i];
+        auto const radius = (right - left) / 8;
+        for (auto const& [fraction, label] :
+            {std::pair<scalar_t, std::string_view>{0.25, "left"}, {0.5, "middle"}, {0.75, "right"}})
+        {
+            auto const center = std::lerp(left, right, fraction);
+            if (!(radius > 0 && left < center - radius && center + radius < right)) continue;
+            auto name = std::ostringstream{};
+            name << "fixed_gap_" << std::hexfloat << left << '_' << label;
+            compare_gap_case(name.str(), monotone_gap_t{center, radius});
+        }
+    }
+
+    auto const by_radius = [](monotone_gap_t const& gap) -> wide_t { return gap.radius; };
+    auto const by_mean = [](monotone_gap_t const& gap) -> wide_t { return gap.support_end_mean_contribution(); };
+    compare_gap_case("monotone_primary_gap", largest_gap(points, by_radius));
+
+    // Freeze the first production parent-and-gap audit's two blind-gap controls, selected from its linear construction
+    // samples by gap width and by concealed mean. Exact hosted coordinates keep the challenge fixed as later
+    // audits change; the retargeted controls below instead seek gaps in the current audit.
+    compare_gap_case("fixed_audit_gap_control", {0x1.498f19d036034p+5, 0x1.95a095905ee48p+0});
+    compare_gap_case("fixed_mean_gap_control", {0x1.3987a8683d134p+4, 0x1.262d92b55f15cp+0});
+
+    auto const audit_points = audit_control_points();
+    compare_gap_case("retargeted_audit_gap_control", largest_gap(audit_points, by_radius));
+    compare_gap_case("retargeted_mean_gap_control", largest_gap(audit_points, by_mean));
+    return EXIT_SUCCESS;
+}
+
 auto run() -> int
 {
     std::cout << std::setprecision(std::numeric_limits<scalar_t>::max_digits10);
@@ -405,11 +609,14 @@ auto run() -> int
 } // namespace
 } // namespace crv::accuracy
 
-auto main() -> int
+auto main(int argc, char** argv) -> int
 {
     try
     {
-        return crv::accuracy::run();
+        if (argc == 1) return crv::accuracy::run();
+        if (argc == 2 && std::string_view{argv[1]} == "--gap-sweep") return crv::accuracy::run_gap_sweep();
+        std::cerr << "usage: accuracy_quadrature [--gap-sweep]\n";
+        return EXIT_FAILURE;
     }
     catch (std::exception const& e)
     {
