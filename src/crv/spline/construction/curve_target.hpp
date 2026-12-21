@@ -175,6 +175,23 @@ template <typename t_target_t> struct sensitivity_curve_target_result_t
     bool refinement_limited = false;
 };
 
+namespace detail {
+
+// constructs the conditioned target and forwards the quadrature receipt
+template <typename antiderivative_t, typename integration_result_t>
+auto make_sensitivity_target(integration_result_t&& result)
+    -> sensitivity_curve_target_result_t<sensitivity_curve_target_t<antiderivative_t>>
+{
+    return {
+        .target = sensitivity_curve_target_t<antiderivative_t>{std::move(result.antiderivative)},
+        .achieved_error = result.receipt.achieved_error,
+        .max_error = result.receipt.max_error,
+        .refinement_limited = result.receipt.refinement_limited,
+    };
+}
+
+} // namespace detail
+
 /// constructs a sensitivity target by adaptively integrating the authored sensitivity curve
 ///
 /// The domain end and gain tolerance are checked before the factory is called, as described by
@@ -198,14 +215,7 @@ template <typename t_antiderivative_factory_t> struct sensitivity_curve_target_b
     {
         auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
         auto result = build_antiderivative(std::move(curve), domain_end, integral_tolerance, depth_limit);
-        auto target = target_t<curve_t>{std::move(result.antiderivative)};
-
-        return {
-            .target = std::move(target),
-            .achieved_error = result.receipt.achieved_error,
-            .max_error = result.receipt.max_error,
-            .refinement_limited = result.receipt.refinement_limited,
-        };
+        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
     }
 
     template <typename curve_t>
@@ -215,14 +225,47 @@ template <typename t_antiderivative_factory_t> struct sensitivity_curve_target_b
         auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
         auto result
             = build_antiderivative(std::move(curve), domain_end, integral_tolerance, critical_points, depth_limit);
-        auto target = target_t<curve_t>{std::move(result.antiderivative)};
+        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
+    }
+};
 
-        return {
-            .target = std::move(target),
-            .achieved_error = result.receipt.achieved_error,
-            .max_error = result.receipt.max_error,
-            .refinement_limited = result.receipt.refinement_limited,
-        };
+/// constructs a sensitivity target from a monotone authored curve
+///
+/// The area tolerance is scaled by the domain end. The residual audit uses the gain tolerance directly, because
+/// gain is the mean of the authored sensitivity. Both paths produce the same conditioned target type.
+///
+/// \pre the curve is monotone between the one-sided endpoints of each partition interval
+template <typename t_antiderivative_factory_t> struct monotone_sensitivity_curve_target_builder_t
+{
+    using antiderivative_factory_t = t_antiderivative_factory_t;
+    using scalar_t = antiderivative_factory_t::scalar_t;
+
+    [[no_unique_address]] antiderivative_factory_t build_antiderivative;
+    scalar_t gain_tolerance;
+    int_t depth_limit;
+
+    template <typename curve_t>
+    using antiderivative_t = antiderivative_factory_t::template antiderivative_t<std::remove_cvref_t<curve_t>>;
+
+    template <typename curve_t> using target_t = sensitivity_curve_target_t<antiderivative_t<curve_t>>;
+    template <typename curve_t> using result_t = sensitivity_curve_target_result_t<target_t<curve_t>>;
+
+    template <typename curve_t> auto operator()(curve_t curve, scalar_t domain_end) const -> result_t<curve_t>
+    {
+        auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
+        auto result
+            = build_antiderivative(std::move(curve), domain_end, integral_tolerance, gain_tolerance, depth_limit);
+        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
+    }
+
+    template <typename curve_t>
+    auto operator()(curve_t curve, scalar_t domain_end, compatible_range<scalar_t> auto const& critical_points) const
+        -> result_t<curve_t>
+    {
+        auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
+        auto result = build_antiderivative(
+            std::move(curve), domain_end, integral_tolerance, gain_tolerance, critical_points, depth_limit);
+        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
     }
 };
 

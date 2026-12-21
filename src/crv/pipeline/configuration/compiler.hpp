@@ -15,7 +15,7 @@
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
-#include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/default_spline_policy.hpp>
@@ -34,9 +34,9 @@ class compiler_t
     using authored_validator_t = construction::authored_validator_t<construction::half_life_builder_t>;
     using critical_point_builder_t
         = construction::critical_point_builder_t<typename spline_policy_t::scalar_t, typename spline_policy_t::x_t>;
-    using antiderivative_factory_t = quadrature::antiderivative_factory_t<spline_policy_t::scalar_t>;
+    using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<spline_policy_t::scalar_t>;
     using gain_target_builder_t = spline::gain_curve_target_builder_t;
-    using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
     using common_output_builder_t = shaping::construction::common_output_builder_t<spline_policy_t::scalar_t>;

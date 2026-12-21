@@ -650,6 +650,111 @@ TEST_F(sensitivity_curve_target_builder_test_t, forwards_receipt_diagnostics)
     EXPECT_EQ(result.achieved_error, achieved_error);
 }
 
+struct monotone_sensitivity_curve_target_builder_test_t : Test
+{
+    using antiderivative_t = sensitivity_curve_target_builder_test_t::antiderivative_t;
+    using result_t = sensitivity_curve_target_builder_test_t::result_t;
+
+    static constexpr auto curve = fractional_power_t{.alpha = scalar_t{0.5}};
+    static constexpr auto domain_end = scalar_t{64};
+    static constexpr auto gain_tolerance = scalar_t{0x1p-30};
+    static constexpr auto integral_tolerance = scalar_t{0x1p-24};
+    static constexpr auto depth_limit = int_t{37};
+    using critical_points_t = std::array<scalar_t, 2>;
+    static constexpr auto critical_points = critical_points_t{3.0, 7.0};
+
+    struct mock_antiderivative_factory_t
+    {
+        virtual ~mock_antiderivative_factory_t() = default;
+        MOCK_METHOD(result_t, call, (fractional_power_t, scalar_t, scalar_t, scalar_t, int_t), (const));
+        MOCK_METHOD(result_t, call_with_critical_points,
+            (fractional_power_t, scalar_t, scalar_t, scalar_t, critical_points_t const&, int_t), (const));
+    };
+    StrictMock<mock_antiderivative_factory_t> mock_antiderivative_factory;
+
+    struct antiderivative_factory_t
+    {
+        using scalar_t = crv::float_t;
+
+        template <typename integrand_t>
+        using antiderivative_t = monotone_sensitivity_curve_target_builder_test_t::antiderivative_t;
+
+        mock_antiderivative_factory_t* mock;
+
+        auto operator()(fractional_power_t curve, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
+            int_t depth_limit) const -> result_t
+        {
+            return mock->call(curve, domain_end, tolerance, mean_tolerance, depth_limit);
+        }
+
+        auto operator()(fractional_power_t curve, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
+            critical_points_t const& points, int_t depth_limit) const -> result_t
+        {
+            return mock->call_with_critical_points(curve, domain_end, tolerance, mean_tolerance, points, depth_limit);
+        }
+    };
+
+    using sut_t = monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    static_assert(std::same_as<sut_t::target_t<fractional_power_t>,
+        sensitivity_curve_target_builder_test_t::sut_t::target_t<fractional_power_t>>);
+
+    sut_t sut{
+        .build_antiderivative = antiderivative_factory_t{&mock_antiderivative_factory},
+        .gain_tolerance = gain_tolerance,
+        .depth_limit = depth_limit,
+    };
+};
+
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_integral_and_mean_tolerances)
+{
+    EXPECT_CALL(mock_antiderivative_factory,
+        call(Field(&fractional_power_t::alpha, curve.alpha), domain_end, integral_tolerance, gain_tolerance,
+            depth_limit))
+        .WillOnce(Return(result_t{}));
+
+    static_cast<void>(sut(curve, domain_end));
+}
+
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_critical_points_and_both_tolerances)
+{
+    EXPECT_CALL(mock_antiderivative_factory,
+        call_with_critical_points(Field(&fractional_power_t::alpha, curve.alpha), domain_end, integral_tolerance,
+            gain_tolerance, critical_points, depth_limit))
+        .WillOnce(Return(result_t{}));
+
+    static_cast<void>(sut(curve, domain_end, critical_points));
+}
+
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_limited_receipt)
+{
+    auto const receipt = sensitivity_curve_target_builder_test_t::receipt_t{
+        .requested_tolerance = integral_tolerance,
+        .achieved_error = gain_tolerance * 2.0,
+        .max_error = gain_tolerance,
+        .segment_count = 9,
+        .refinement_limited = true,
+    };
+    EXPECT_CALL(mock_antiderivative_factory, call(_, domain_end, integral_tolerance, gain_tolerance, depth_limit))
+        .WillOnce(Return(result_t{.antiderivative = {}, .receipt = receipt}));
+
+    auto const result = sut(curve, domain_end);
+
+    EXPECT_EQ(result.achieved_error, receipt.achieved_error);
+    EXPECT_EQ(result.max_error, receipt.max_error);
+    EXPECT_EQ(result.refinement_limited, receipt.refinement_limited);
+    EXPECT_EQ(result.target.gain(1.0), 2.0);
+}
+
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, rejects_invalid_gain_tolerance_before_construction)
+{
+    sut.gain_tolerance = 0.0;
+    using error_t = gain_tolerance_error_t<scalar_t>;
+
+    EXPECT_THAT([&] { static_cast<void>(sut(curve, domain_end, critical_points)); },
+        throws_diagnostic<error_t>(
+            Field(&error_t::reason, gain_tolerance_error_reason_t::gain_tolerance_not_positive)));
+}
+
 // --------------------------------------------------------------------------------------------------------------------
 // admission
 // --------------------------------------------------------------------------------------------------------------------

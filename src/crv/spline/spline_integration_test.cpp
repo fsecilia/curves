@@ -5,6 +5,7 @@
 
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/spline_tolerance_error.hpp>
@@ -246,6 +247,24 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
     for (auto const x :
         std::array{std::ldexp(scalar_t{1}, -40), std::ldexp(scalar_t{1}, -24), scalar_t{1}, scalar_t{16}})
         EXPECT_NEAR(built_target.target.gain(x), std::pow(x, alpha) / (alpha + 1.0), 1e-10);
+}
+
+struct monotone_sensitivity_curve_target_integration_test_t : Test
+{
+    using factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    monotone_sensitivity_curve_target_builder_t<factory_t> const build_target{
+        .build_antiderivative = factory_t{},
+        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+        .depth_limit = policy_t::sensitivity_depth_limit,
+    };
+};
+
+// The cusp at the origin currently reaches the structural interval limit before the residual audit converges.
+TEST_F(monotone_sensitivity_curve_target_integration_test_t, reports_fractional_power_limit)
+{
+    auto const result = build_target(fractional_power_t{.alpha = 0.5}, scalar_t{policy_t::domain_end});
+
+    EXPECT_TRUE(result.refinement_limited);
 }
 
 TEST(sensitivity_curve_target_integration_test,

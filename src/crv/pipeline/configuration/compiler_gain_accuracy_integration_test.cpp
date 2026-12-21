@@ -11,7 +11,7 @@
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
-#include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>
@@ -55,8 +55,8 @@ struct pipeline_compiler_gain_accuracy_test_t : TestWithParam<gain_accuracy_case
     using target_gain_t = std::function<scalar_t(scalar_t)>;
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
     using critical_point_builder_t = construction::critical_point_builder_t<scalar_t, x_t>;
-    using antiderivative_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
-    using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
     static constexpr auto off_estimator_fractions = std::array{scalar_t{1} / 8, scalar_t{2} / 8, scalar_t{3} / 8,
@@ -344,8 +344,7 @@ INSTANTIATE_TEST_SUITE_P(profiles, pipeline_compiler_near_origin_test_t, ValuesI
     test_name_generator_t<near_origin_case_t>{});
 
 // The extreme Synchronous profile compiles under sensitivity with every published segment admitted by the runtime
-// validator. Its accuracy is not asserted here: the sensitivity quadrature reports convergence while its target is
-// wrong by up to about 1.6 (D1), and the spline exhausts its segment budget. Neither depends on the gain format.
+// validator. This checks runtime admission only, not the accuracy of either the quadrature or the spline.
 struct pipeline_compiler_extreme_sensitivity_test_t : Test
 {
     model::device_t device;
