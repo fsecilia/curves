@@ -27,6 +27,15 @@ enum class approximation_quality_t
     exceeds_effective_tolerance,
 };
 
+/// quality of an approximation, and the effective tolerance it was judged against
+template <std::floating_point scalar_t> struct approximation_assessment_t
+{
+    approximation_quality_t quality;
+    scalar_t effective_tolerance;
+
+    constexpr auto operator==(approximation_assessment_t const&) const noexcept -> bool = default;
+};
+
 /// assesses an approximation's residual against the requested and effective tolerances
 ///
 /// This judges the measured error alone. It does not consider whether the interval could be subdivided to reduce it.
@@ -39,6 +48,8 @@ enum class approximation_quality_t
 template <std::floating_point scalar_t> class approximation_assessor_t
 {
 public:
+    using assessment_t = approximation_assessment_t<scalar_t>;
+
     // rounding-noise allowance in ulps
     //
     // Covers floating construction, fixed-segment evaluation, and residual measurement together.
@@ -63,21 +74,27 @@ public:
 
     /// compares the unweighted error, accepting equality
     ///
+    /// The effective tolerance is reported for every quality, including an error that meets the requested tolerance.
+    ///
     /// \pre residual was published by interval_factory_t
-    constexpr auto operator()(auto const& residual) const noexcept -> approximation_quality_t
+    constexpr auto operator()(auto const& residual) const noexcept -> assessment_t
     {
-        using enum approximation_quality_t;
-
-        if (residual.metric_error <= requested_tolerance_) return meets_requested_tolerance;
-
         auto const noise_floor = residual.scale * relative_noise_margin;
         auto const effective_tolerance = std::max(requested_tolerance_, noise_floor);
-        if (residual.metric_error <= effective_tolerance) return meets_effective_tolerance;
-
-        return exceeds_effective_tolerance;
+        return {
+            .quality = judge(residual.metric_error, effective_tolerance), .effective_tolerance = effective_tolerance};
     }
 
 private:
+    constexpr auto judge(scalar_t metric_error, scalar_t effective_tolerance) const noexcept -> approximation_quality_t
+    {
+        using enum approximation_quality_t;
+
+        if (metric_error <= requested_tolerance_) return meets_requested_tolerance;
+        if (metric_error <= effective_tolerance) return meets_effective_tolerance;
+        return exceeds_effective_tolerance;
+    }
+
     scalar_t requested_tolerance_;
 };
 

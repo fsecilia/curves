@@ -61,6 +61,7 @@ TEST_F(approximation_assessor_test_t, accepts_negative_zero)
 // usable where the policy's tolerance is a compile-time constant
 static_assert(approximation_assessor_t<float_t>{1.0}(
                   approximation_assessor_test_t::residual_t{.metric_error = 1.0, .weighted_error = 2.0, .scale = 1.0})
+                  .quality
     == approximation_quality_t::meets_requested_tolerance);
 
 //
@@ -96,7 +97,7 @@ TEST_P(approximation_assessor_quality_test_t, assesses_metric_error)
         .scale = param.scale,
     };
 
-    EXPECT_EQ(sut_t{param.requested_tolerance}(residual), param.expected);
+    EXPECT_EQ(sut_t{param.requested_tolerance}(residual).quality, param.expected);
 }
 
 using fixture_t = approximation_assessor_test_t;
@@ -162,6 +163,56 @@ quality_case_t const zero_tolerance_cases[] = {
 };
 INSTANTIATE_TEST_SUITE_P(zero_tolerance, approximation_assessor_quality_test_t, ValuesIn(zero_tolerance_cases),
     test_name_generator_t<quality_case_t>{});
+
+//
+// effective tolerance
+//
+
+struct effective_tolerance_case_t
+{
+    using scalar_t = approximation_assessor_test_t::scalar_t;
+
+    char const* name;
+    scalar_t requested_tolerance;
+    scalar_t scale;
+    scalar_t metric_error;
+    scalar_t expected;
+};
+
+struct approximation_assessor_effective_tolerance_test_t : approximation_assessor_test_t,
+                                                           WithParamInterface<effective_tolerance_case_t>
+{};
+
+TEST_P(approximation_assessor_effective_tolerance_test_t, reports_larger_of_request_and_allowance)
+{
+    auto const& param = GetParam();
+    auto const residual
+        = residual_t{.metric_error = param.metric_error, .weighted_error = limits_t::max(), .scale = param.scale};
+
+    EXPECT_EQ(sut_t{param.requested_tolerance}(residual).effective_tolerance, param.expected);
+}
+
+// one step above the coincident scale is the least allowance that replaces the request
+effective_tolerance_case_t const effective_tolerance_cases[] = {
+    {"request_without_scale", fixture_t::tolerance, 0.0, 0.0, fixture_t::tolerance},
+    {"request_dominates", fixture_t::tolerance, 1.0, limits_t::max(), fixture_t::tolerance},
+    {"coincident", fixture_t::tolerance, fixture_t::coincident_scale, 0.0, fixture_t::tolerance},
+    {"least_dominant_allowance", fixture_t::tolerance, fixture_t::next_above(fixture_t::coincident_scale), 0.0,
+        fixture_t::next_above(fixture_t::tolerance)},
+
+    // the allowance is reported whichever quality the error has
+    {"allowance_when_request_met", fixture_t::tolerance, fixture_t::large_scale, 0.0, fixture_t::large_noise_floor},
+    {"allowance_when_allowance_met", fixture_t::tolerance, fixture_t::large_scale, fixture_t::large_noise_floor,
+        fixture_t::large_noise_floor},
+    {"allowance_when_exceeded", fixture_t::tolerance, fixture_t::large_scale, limits_t::max(),
+        fixture_t::large_noise_floor},
+
+    {"zero_request", 0.0, 1.0, 0.0, fixture_t::noise_margin},
+    {"zero_request_without_scale", 0.0, 0.0, limits_t::denorm_min(), 0.0},
+    {"largest_scale", fixture_t::tolerance, limits_t::max(), 0.0, limits_t::max() * fixture_t::noise_margin},
+};
+INSTANTIATE_TEST_SUITE_P(cases, approximation_assessor_effective_tolerance_test_t, ValuesIn(effective_tolerance_cases),
+    test_name_generator_t<effective_tolerance_case_t>{});
 
 //
 // tolerance admission

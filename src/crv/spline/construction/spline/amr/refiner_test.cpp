@@ -120,20 +120,19 @@ struct spline_refiner_test_t : Test
     {};
     sample_target_function_t sample_target_function{};
 
+    using assessment_t = approximation_assessment_t<float_t>;
+
     struct mock_approximation_assessor_t
     {
         virtual ~mock_approximation_assessor_t() = default;
-        MOCK_METHOD(approximation_quality_t, call, (residual_t const&), (const, noexcept));
+        MOCK_METHOD(assessment_t, call, (residual_t const&), (const, noexcept));
     };
     StrictMock<mock_approximation_assessor_t> mock_assess_approximation;
 
     struct approximation_assessor_t
     {
         mock_approximation_assessor_t* mock = nullptr;
-        auto operator()(residual_t const& residual) const noexcept -> approximation_quality_t
-        {
-            return mock->call(residual);
-        }
+        auto operator()(residual_t const& residual) const noexcept -> assessment_t { return mock->call(residual); }
     };
 
     struct mock_subdivision_geometry_classifier_t
@@ -154,7 +153,8 @@ struct spline_refiner_test_t : Test
 
     auto expect_quality(interval_t const& interval, approximation_quality_t quality) -> void
     {
-        EXPECT_CALL(mock_assess_approximation, call(interval.approximation->residual)).WillOnce(Return(quality));
+        EXPECT_CALL(mock_assess_approximation, call(interval.approximation->residual))
+            .WillOnce(Return(assessment_t{.quality = quality, .effective_tolerance = 0.0}));
     }
 
     auto expect_geometry(interval_t const& interval, subdivision_geometry_t geometry) -> void

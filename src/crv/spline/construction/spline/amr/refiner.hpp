@@ -114,8 +114,8 @@ private:
     {
         if (!interval.approximation) return refinement_requirement_t::required;
 
-        auto const quality = assess_approximation(interval.approximation->residual);
-        if (is_acceptable(quality)) return refinement_requirement_t::none;
+        auto const assessment = assess_approximation(interval.approximation->residual);
+        if (is_acceptable(assessment.quality)) return refinement_requirement_t::none;
 
         if (permits_optional_split(classify_geometry(interval.subdomain))) return refinement_requirement_t::optional;
         return refinement_requirement_t::none;
