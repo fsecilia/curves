@@ -10,6 +10,7 @@
 #include <crv/diagnostic_exception.hpp>
 #include <concepts>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,17 +22,20 @@ enum class adaptive_argument_error_reason_t : uint8_t
     tolerance_not_finite,
     tolerance_not_positive,
     depth_limit_negative,
+    mean_tolerance_not_finite,
+    mean_tolerance_not_positive,
 };
 
 /// describes refinement limits rejected before integration
 ///
-/// Both arguments are recorded as received, whichever one was rejected. The partition has its own diagnostic,
+/// Records the arguments as received, whichever was rejected. The partition has its own diagnostic,
 /// partition_error_t.
 template <std::floating_point scalar_t> struct adaptive_argument_error_t
 {
     adaptive_argument_error_reason_t reason;
     scalar_t tolerance;
     int_t depth_limit;
+    std::optional<scalar_t> mean_tolerance{};
 
     constexpr auto operator==(adaptive_argument_error_t const&) const noexcept -> bool = default;
 };
@@ -51,6 +55,8 @@ constexpr auto error_name(adaptive_argument_error_reason_t reason) -> std::strin
         case tolerance_not_finite: return "tolerance_not_finite";
         case tolerance_not_positive: return "tolerance_not_positive";
         case depth_limit_negative: return "depth_limit_negative";
+        case mean_tolerance_not_finite: return "mean_tolerance_not_finite";
+        case mean_tolerance_not_positive: return "mean_tolerance_not_positive";
     }
     std::unreachable();
 }
@@ -59,8 +65,10 @@ constexpr auto error_name(adaptive_argument_error_reason_t reason) -> std::strin
 template <std::floating_point scalar_t>
 auto diagnostic_message(adaptive_argument_error_t<scalar_t> const& diagnostic) -> std::string
 {
-    return std::format("adaptive quadrature rejected: {}; tolerance {}, depth limit {}", error_name(diagnostic.reason),
-        diagnostic.tolerance, diagnostic.depth_limit);
+    auto message = std::format("adaptive quadrature rejected: {}; tolerance {}, depth limit {}",
+        error_name(diagnostic.reason), diagnostic.tolerance, diagnostic.depth_limit);
+    if (diagnostic.mean_tolerance) message += std::format(", mean integrand tolerance {}", *diagnostic.mean_tolerance);
+    return message;
 }
 
 } // namespace crv::quadrature

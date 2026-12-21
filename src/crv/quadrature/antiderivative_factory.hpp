@@ -12,7 +12,9 @@
 #include <crv/quadrature/antiderivative.hpp>
 #include <crv/quadrature/construction/adaptive_integrator.hpp>
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
+#include <crv/quadrature/construction/barycentric_interpolant.hpp>
 #include <crv/quadrature/construction/bisector.hpp>
+#include <crv/quadrature/construction/residual_audit.hpp>
 #include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/stack_seeder.hpp>
 #include <crv/quadrature/construction/subdivider.hpp>
@@ -46,7 +48,11 @@ template <std::floating_point t_scalar_t> class antiderivative_factory_t
     using cache_builder_factory_t = construction::antiderivative_cache_builder_factory_t<t_scalar_t, accumulator_t>;
     using refinement_predicate_t = construction::refinement_predicate_t<t_scalar_t>;
     using bisector_t = construction::bisector_t;
-    using subdivider_t = construction::subdivider_t<t_scalar_t, refinement_predicate_t, bisector_t>;
+    using interpolant_factory_t = construction::barycentric_interpolant_factory_t<t_scalar_t>;
+    using parent_audit_t = construction::parent_audit_t<t_scalar_t, interpolant_factory_t>;
+    using gap_audit_t = construction::gap_audit_t<t_scalar_t>;
+    using residual_audit_t = construction::residual_audit_t<t_scalar_t, parent_audit_t, gap_audit_t>;
+    using subdivider_t = construction::subdivider_t<t_scalar_t, refinement_predicate_t, bisector_t, residual_audit_t>;
     using stack_seeder_t = construction::stack_seeder_t<t_scalar_t>;
     using integrator_t
         = construction::adaptive_integrator_t<t_scalar_t, cache_builder_factory_t, subdivider_t, stack_seeder_t>;
@@ -71,7 +77,13 @@ public:
         receipt_t receipt;
     };
 
-    antiderivative_factory_t() : integrator_{cache_builder_factory_t{}, subdivider_t{}, stack_seeder_t{}} {}
+    antiderivative_factory_t()
+        : integrator_{cache_builder_factory_t{},
+              subdivider_t{.should_refine = refinement_predicate_t{},
+                  .bisect = bisector_t{},
+                  .audit_residual = residual_audit_t{parent_audit_t{interpolant_factory_t{}}, gap_audit_t{}}},
+              stack_seeder_t{}}
+    {}
 
     template <typename integrand_t, typename rule_t = default_rule_t>
         requires detail::quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>

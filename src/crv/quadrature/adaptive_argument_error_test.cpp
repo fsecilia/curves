@@ -17,6 +17,9 @@ static_assert(std::derived_from<adaptive_argument_exception_t<scalar_t>, std::ru
 static_assert(error_name(adaptive_argument_error_reason_t::tolerance_not_finite) == "tolerance_not_finite");
 static_assert(error_name(adaptive_argument_error_reason_t::tolerance_not_positive) == "tolerance_not_positive");
 static_assert(error_name(adaptive_argument_error_reason_t::depth_limit_negative) == "depth_limit_negative");
+static_assert(error_name(adaptive_argument_error_reason_t::mean_tolerance_not_finite) == "mean_tolerance_not_finite");
+static_assert(
+    error_name(adaptive_argument_error_reason_t::mean_tolerance_not_positive) == "mean_tolerance_not_positive");
 
 struct adaptive_argument_error_test_t : Test
 {
@@ -39,6 +42,16 @@ TEST_F(adaptive_argument_error_test_t, exception_carries_diagnostic_and_message)
     EXPECT_EQ(exception.diagnostic(), error);
     EXPECT_STREQ(
         exception.what(), "adaptive quadrature rejected: tolerance_not_positive; tolerance -0.5, depth limit 64");
+}
+
+TEST_F(adaptive_argument_error_test_t, message_includes_both_tolerances_when_auditing)
+{
+    auto audit_error = error;
+    audit_error.reason = adaptive_argument_error_reason_t::mean_tolerance_not_positive;
+    audit_error.tolerance = 0.25;
+    audit_error.mean_tolerance = -0.5;
+    EXPECT_EQ(diagnostic_message(audit_error),
+        "adaptive quadrature rejected: mean_tolerance_not_positive; tolerance 0.25, depth limit 64, mean integrand tolerance -0.5");
 }
 
 } // namespace

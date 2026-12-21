@@ -23,6 +23,8 @@ static_assert(error_name(adaptive_error_reason_t::error_sum_not_finite) == "erro
 static_assert(error_name(adaptive_error_reason_t::area_difference_not_finite) == "area_difference_not_finite");
 static_assert(error_name(adaptive_error_reason_t::no_interior_midpoint) == "no_interior_midpoint");
 static_assert(error_name(adaptive_error_reason_t::unresolved_parent_geometry) == "unresolved_parent_geometry");
+static_assert(error_name(adaptive_error_reason_t::audit_samples_missing) == "audit_samples_missing");
+static_assert(error_name(adaptive_error_reason_t::audit_sample_invalid) == "audit_sample_invalid");
 
 struct adaptive_error_test_t : Test
 {

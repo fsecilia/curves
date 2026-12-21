@@ -147,12 +147,20 @@ struct recording_builder_factory_t
 template <typename integrand_t>
 auto build(integrand_t integrand, std::vector<cell_t>& cells, std::vector<scalar_t> const& seeds, int_t depth)
 {
+    using interpolant_factory_t = construction::barycentric_interpolant_factory_t<scalar_t>;
+    using parent_audit_t = construction::parent_audit_t<scalar_t, interpolant_factory_t>;
+    using gap_audit_t = construction::gap_audit_t<scalar_t>;
+    using residual_audit_t = construction::residual_audit_t<scalar_t, parent_audit_t, gap_audit_t>;
     using subdivider_t = construction::subdivider_t<scalar_t, construction::refinement_predicate_t<scalar_t>,
-        construction::bisector_t>;
+        construction::bisector_t, residual_audit_t>;
     using seeder_t = construction::stack_seeder_t<scalar_t>;
     using integrator_t
         = construction::adaptive_integrator_t<scalar_t, recording_builder_factory_t, subdivider_t, seeder_t>;
-    auto integrator = integrator_t{recording_builder_factory_t{&cells}, subdivider_t{}, seeder_t{}};
+    auto integrator = integrator_t{recording_builder_factory_t{&cells},
+        subdivider_t{.should_refine = construction::refinement_predicate_t<scalar_t>{},
+            .bisect = construction::bisector_t{},
+            .audit_residual = residual_audit_t{parent_audit_t{interpolant_factory_t{}}, gap_audit_t{}}},
+        seeder_t{}};
     using integral_t = quadrature::integral_t<integrand_t, rule_t>;
     using result_t = quadrature::antiderivative_factory_t<scalar_t>::result_t<integrand_t, rule_t>;
     auto integral = integral_t{std::move(integrand), rule_t{}};

@@ -238,6 +238,14 @@ static auto adaptive_error_message(adaptive_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("Could not integrate the sensitivity curve: interval [{}, {}] is too narrow to sample reliably.",
                     error.left, error.right));
+        case audit_samples_missing:
+            return QString::fromStdString(
+                CRV_TR("Could not audit the sensitivity curve: rule samples are missing over [{}, {}].", error.left,
+                    error.right));
+        case audit_sample_invalid:
+            return QString::fromStdString(
+                CRV_TR("Could not audit the sensitivity curve: an observation over [{}, {}] is invalid.", error.left,
+                    error.right));
     }
     std::unreachable();
 }
