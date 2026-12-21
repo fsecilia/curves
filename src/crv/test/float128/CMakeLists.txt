@@ -152,6 +152,7 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
                 expm1_test.cpp
                 float128_test.cpp
                 barycentric_interpolant_test.cpp
+                parent_audit_test.cpp
                 quadrature_adaptive_test.cpp
                 quadrature_rules_test.cpp
                 residual_test.cpp
