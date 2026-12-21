@@ -137,6 +137,7 @@ set(lib_files
     spline/construction/segment/amr/interval.hpp
     spline/construction/segment/amr/node_generator.hpp
     spline/construction/segment/amr/residual_estimator.hpp
+    spline/construction/segment/amr/subdivision_geometry.hpp
     spline/construction/segment/amr/subdivision_predicate.hpp
     spline/construction/segment/amr/subdivision.hpp
     spline/construction/segment/amr/transfer_sample.hpp
@@ -407,6 +408,7 @@ set(regression_test_files
     spline/construction/segment/amr/node_generator_test.cpp
     spline/construction/segment/amr/residual_estimator_integration_test.cpp
     spline/construction/segment/amr/residual_estimator_test.cpp
+    spline/construction/segment/amr/subdivision_geometry_test.cpp
     spline/construction/segment/amr/subdivision_predicate_test.cpp
     spline/construction/segment/amr/subdivision_test.cpp
     spline/construction/segment/amr/transfer_sample_test.cpp
