@@ -92,6 +92,7 @@ set(lib_files
     quadrature/construction/assessable_interval.hpp
     quadrature/construction/barycentric_interpolant.hpp
     quadrature/construction/bisector.hpp
+    quadrature/construction/gap_audit.hpp
     quadrature/construction/parent_audit.hpp
     quadrature/construction/sampled_integral.hpp
     quadrature/construction/segment.hpp
@@ -358,6 +359,7 @@ set(regression_test_files
     quadrature/construction/assessable_interval_test.cpp
     quadrature/construction/barycentric_interpolant_test.cpp
     quadrature/construction/bisector_test.cpp
+    quadrature/construction/gap_audit_test.cpp
     quadrature/construction/parent_audit_test.cpp
     quadrature/antiderivative_factory_test.cpp
     quadrature/construction/sampled_integral_test.cpp
