@@ -7,6 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <concepts>
 
 namespace crv::quadrature::construction {
@@ -14,7 +15,7 @@ namespace crv::quadrature::construction {
 /// interval plus its current rule estimate
 ///
 /// coarse_integral is one rule evaluation over [left, right] and becomes the parent baseline on the next refinement. It
-/// is finite and may have either sign.
+/// is finite and may have either sign. samples contains the evaluations that produced that baseline.
 ///
 /// tolerance is this interval's share of the global tolerance. It is finite and nonnegative. Unlike the global
 /// tolerance, it may round to zero; the refinement predicate can still accept error within rounding noise.
@@ -27,6 +28,7 @@ template <std::floating_point t_scalar_t> struct segment_t
     scalar_t coarse_integral;
     scalar_t tolerance;
     int_t depth;
+    samples_t<scalar_t> samples{};
 
     auto operator<=>(segment_t const&) const noexcept -> auto = default;
     auto operator==(segment_t const&) const noexcept -> bool = default;

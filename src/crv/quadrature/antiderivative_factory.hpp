@@ -13,6 +13,7 @@
 #include <crv/quadrature/construction/adaptive_integrator.hpp>
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
 #include <crv/quadrature/construction/bisector.hpp>
+#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/stack_seeder.hpp>
 #include <crv/quadrature/construction/subdivider.hpp>
 #include <crv/quadrature/integral.hpp>
@@ -34,7 +35,7 @@ concept quadrature_rule_for = std::same_as<typename rule_t::scalar_t, scalar_t> 
            { rule.estimate(value, value, integrand) } -> std::same_as<typename rule_t::estimate_t>;
            { rule.integrate(value, value, integrand) } -> std::same_as<scalar_t>;
            { rule.average(value, value, integrand) } -> std::same_as<scalar_t>;
-       };
+       } && construction::observes_samples<quadrature::integral_t<integrand_t, rule_t>, scalar_t>;
 
 } // namespace detail
 
@@ -99,10 +100,11 @@ public:
         -> result_t<integrand_t, rule_t>
     {
         using integral_t = quadrature::integral_t<std::remove_cvref_t<integrand_t>, rule_t>;
+        auto integral = integral_t{std::move(integrand), std::move(rule)};
         auto integration = integrator_(
-            integral_t{std::move(integrand), std::move(rule)}, domain_end, tolerance, depth_limit, critical_points);
+            construction::sampled_integral_t{integral}, domain_end, tolerance, depth_limit, critical_points);
         return {
-            .antiderivative = std::move(integration.antiderivative),
+            .antiderivative = antiderivative_t<integrand_t, rule_t>{std::move(integral), std::move(integration.cache)},
             .receipt = integration.receipt,
         };
     }

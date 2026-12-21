@@ -31,7 +31,8 @@ namespace crv::quadrature::construction {
 ///
 /// \throws adaptive_exception_t<scalar_t> over [left, right], with no_interior_midpoint or unresolved_parent_geometry
 template <std::floating_point scalar_t>
-constexpr auto require_assessable(is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right) -> void
+constexpr auto require_assessable(classifies_geometry<scalar_t> auto const& integral, scalar_t left, scalar_t right)
+    -> void
 {
     using enum adaptive_error_reason_t;
 

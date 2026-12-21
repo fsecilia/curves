@@ -77,19 +77,19 @@ template <std::floating_point scalar_t> struct negative_quadratic_integrand_t
 template <typename integrand_t, typename rule_t> struct integral_t
 {
     using scalar_t = rule_t::scalar_t;
-    using estimate_t = rule_t::estimate_t;
+    using estimate_t = sampled_estimate_t<typename rule_t::estimate_t, scalar_t>;
 
     integrand_t integrand;
     rule_t rule;
 
     constexpr auto estimate(scalar_t left, scalar_t right) const noexcept -> estimate_t
     {
-        return rule.estimate(left, right, integrand);
+        return {rule.estimate(left, right, integrand), {}};
     }
 
-    constexpr auto integrate(scalar_t left, scalar_t right) const noexcept -> scalar_t
+    constexpr auto integrate(scalar_t left, scalar_t right) const noexcept -> sampled_area_t<scalar_t>
     {
-        return rule.integrate(left, right, integrand);
+        return {rule.integrate(left, right, integrand), {}};
     }
 
     constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return rule.resolves(left, right); }
@@ -103,7 +103,7 @@ constexpr auto make_parent(integral_t const& integral, typename integral_t::scal
     return segment_t<typename integral_t::scalar_t>{
         .left = left,
         .right = right,
-        .coarse_integral = integral.integrate(left, right),
+        .coarse_integral = integral.integrate(left, right).sum,
         .tolerance = tolerance,
         .depth = 0,
     };
@@ -362,22 +362,27 @@ struct quadrature_bisector_exception_test_t : Test
         scalar_t error;
     };
 
+    using sampled_estimate_t = construction::sampled_estimate_t<estimate_t, scalar_t>;
+
     struct mock_integral_t
     {
         virtual ~mock_integral_t() = default;
-        MOCK_METHOD(estimate_t, estimate, (scalar_t, scalar_t), (const));
-        MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(sampled_estimate_t, estimate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(sampled_area_t<scalar_t>, integrate, (scalar_t, scalar_t), (const));
         MOCK_METHOD(bool, resolves, (scalar_t, scalar_t), (const, noexcept));
     };
     StrictMock<mock_integral_t> mock_integral;
 
     struct integral_t
     {
-        using estimate_t = quadrature_bisector_exception_test_t::estimate_t;
+        using estimate_t = quadrature_bisector_exception_test_t::sampled_estimate_t;
         mock_integral_t* mock;
 
         auto estimate(scalar_t left, scalar_t right) const -> estimate_t { return mock->estimate(left, right); }
-        auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+        auto integrate(scalar_t left, scalar_t right) const -> sampled_area_t<scalar_t>
+        {
+            return mock->integrate(left, right);
+        }
         auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
 
@@ -402,6 +407,21 @@ struct quadrature_bisector_exception_test_t : Test
     auto expect_resolved() -> void { expect_geometry(parent, 3.0, true, true); }
 };
 
+TEST_F(quadrature_bisector_exception_test_t, retains_each_childs_primary_samples)
+{
+    using sample_t = construction::sample_t<scalar_t>;
+    expect_resolved();
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0))
+        .WillOnce(Return(sampled_estimate_t{{6.0, 0.25}, {sample_t{1.5, 2.0}}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0))
+        .WillOnce(Return(sampled_estimate_t{{12.0, 0.5}, {sample_t{4.5, 4.0}}}));
+
+    auto const refinement = sut(integral, parent);
+
+    EXPECT_THAT(refinement.left.samples, ElementsAre(sample_t{1.5, 2.0}));
+    EXPECT_THAT(refinement.right.samples, ElementsAre(sample_t{4.5, 4.0}));
+}
+
 TEST_F(quadrature_bisector_exception_test_t, left_estimate_exception_stops_before_right)
 {
     expect_resolved();
@@ -413,7 +433,7 @@ TEST_F(quadrature_bisector_exception_test_t, right_estimate_exception_after_left
 {
     expect_resolved();
     InSequence sequence;
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{estimate_t{4.5, 0.0}, {}}));
     EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
 }
@@ -466,8 +486,10 @@ TEST_F(quadrature_bisector_exception_test_t, splits_parent_with_one_interior_sca
     segment.left = 0x1.7ffffffffffffp1;
     segment.right = 0x1.8000000000001p1;
     expect_geometry(segment, 3.0, true, true);
-    EXPECT_CALL(mock_integral, estimate(segment.left, 3.0)).WillOnce(Return(estimate_t{1.0, 0.0}));
-    EXPECT_CALL(mock_integral, estimate(3.0, segment.right)).WillOnce(Return(estimate_t{1.0, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(segment.left, 3.0))
+        .WillOnce(Return(sampled_estimate_t{estimate_t{1.0, 0.0}, {}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, segment.right))
+        .WillOnce(Return(sampled_estimate_t{estimate_t{1.0, 0.0}, {}}));
 
     EXPECT_EQ(sut(integral, segment).left.right, 3.0);
 }
@@ -494,8 +516,12 @@ TEST_F(quadrature_bisector_exception_test_t, parent_geometry_precedes_child_esti
     EXPECT_CALL(mock_integral, resolves(0.0, 6.0)).InSequence(left_sequence, right_sequence).WillOnce(Return(true));
     EXPECT_CALL(mock_integral, resolves(0.0, 3.0)).WillOnce(Return(true));
     EXPECT_CALL(mock_integral, resolves(3.0, 6.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).InSequence(left_sequence).WillOnce(Return(estimate_t{1.0, 0.0}));
-    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).InSequence(right_sequence).WillOnce(Return(estimate_t{1.0, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0))
+        .InSequence(left_sequence)
+        .WillOnce(Return(sampled_estimate_t{estimate_t{1.0, 0.0}, {}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0))
+        .InSequence(right_sequence)
+        .WillOnce(Return(sampled_estimate_t{estimate_t{1.0, 0.0}, {}}));
 
     static_cast<void>(sut(integral, parent));
 }
@@ -527,8 +553,8 @@ TEST_P(quadrature_bisector_child_geometry_test_t, estimates_both_children_and_re
 {
     auto const& param = GetParam();
     expect_geometry(parent, 3.0, param.left_resolved, param.right_resolved);
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.0, 0.25}));
-    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(estimate_t{5.0, 0.5}));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{estimate_t{4.0, 0.25}, {}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(sampled_estimate_t{estimate_t{5.0, 0.5}, {}}));
 
     EXPECT_EQ(sut(integral, parent),
         (refinement_t<scalar_t>{
@@ -553,8 +579,8 @@ INSTANTIATE_TEST_SUITE_P(children, quadrature_bisector_child_geometry_test_t, Va
 TEST_F(quadrature_bisector_exception_test_t, unresolved_children_keep_embedded_error)
 {
     expect_geometry(parent, 3.0, false, false);
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{8.0, 0.25}));
-    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(estimate_t{10.0, 0.5}));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{estimate_t{8.0, 0.25}, {}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(sampled_estimate_t{estimate_t{10.0, 0.5}, {}}));
 
     EXPECT_EQ(sut(integral, parent).refined_error, 0.75);
 }
@@ -564,7 +590,7 @@ TEST_F(quadrature_bisector_exception_test_t, unresolved_child_still_rejects_inva
     using error_t = adaptive_error_t<scalar_t>;
     expect_geometry(parent, 3.0, false, false);
     EXPECT_CALL(mock_integral, estimate(0.0, 3.0))
-        .WillOnce(Return(estimate_t{std::numeric_limits<scalar_t>::quiet_NaN(), 0.0}));
+        .WillOnce(Return(sampled_estimate_t{estimate_t{std::numeric_limits<scalar_t>::quiet_NaN(), 0.0}, {}}));
 
     EXPECT_THAT([&] { sut(integral, parent); },
         throws_diagnostic<error_t>(
@@ -574,7 +600,7 @@ TEST_F(quadrature_bisector_exception_test_t, unresolved_child_still_rejects_inva
 TEST_F(quadrature_bisector_exception_test_t, unresolved_child_still_propagates_exception)
 {
     expect_geometry(parent, 3.0, true, false);
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{estimate_t{4.5, 0.0}, {}}));
     EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Throw(failure));
 
     EXPECT_THAT([&] { sut(integral, parent); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -613,15 +639,15 @@ struct quadrature_bisector_invalid_child_test_t : quadrature_bisector_exception_
 TEST_P(quadrature_bisector_invalid_child_test_t, invalid_left_child_stops_before_right)
 {
     expect_resolved();
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(invalid));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{invalid, {}}));
     EXPECT_THAT([&] { sut(integral, parent); }, throws_diagnostic<error_t>(failure(0.0, 3.0)));
 }
 
 TEST_P(quadrature_bisector_invalid_child_test_t, invalid_right_child_is_reported_over_its_own_bounds)
 {
     expect_resolved();
-    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(estimate_t{4.5, 0.0}));
-    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(invalid));
+    EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{estimate_t{4.5, 0.0}, {}}));
+    EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(sampled_estimate_t{invalid, {}}));
     EXPECT_THAT([&] { sut(integral, parent); }, throws_diagnostic<error_t>(failure(3.0, 6.0)));
 }
 
@@ -646,8 +672,8 @@ struct quadrature_bisector_combination_test_t : quadrature_bisector_exception_te
     auto refine(scalar_t coarse_area, estimate_t left, estimate_t right) -> refinement_t<scalar_t>
     {
         expect_resolved();
-        EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(left));
-        EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(right));
+        EXPECT_CALL(mock_integral, estimate(0.0, 3.0)).WillOnce(Return(sampled_estimate_t{left, {}}));
+        EXPECT_CALL(mock_integral, estimate(3.0, 6.0)).WillOnce(Return(sampled_estimate_t{right, {}}));
         auto segment = parent;
         segment.coarse_integral = coarse_area;
         return sut(integral, segment);
@@ -712,7 +738,7 @@ TEST_F(quadrature_bisector_combination_test_t, child_tolerance_may_round_to_zero
     auto segment = parent;
     segment.tolerance = limits_t::denorm_min();
     expect_resolved();
-    EXPECT_CALL(mock_integral, estimate).Times(2).WillRepeatedly(Return(estimate_t{1.0, 0.0}));
+    EXPECT_CALL(mock_integral, estimate).Times(2).WillRepeatedly(Return(sampled_estimate_t{estimate_t{1.0, 0.0}, {}}));
 
     EXPECT_EQ(sut(integral, segment).left.tolerance, 0.0);
 }

@@ -18,7 +18,7 @@ concept classifies_geometry = requires(rule_t const& rule, scalar_t value) {
     { rule.resolves(value, value) } noexcept -> std::same_as<bool>;
 };
 
-/// integral that adaptive construction can refine
+/// integral with the geometric classification required by adaptive construction
 ///
 /// Construction needs the integral's own sampling-geometry classification to decide whether an estimate can serve as a
 /// baseline. There is no default: a substitute that cannot classify its geometry is not an adaptive integral.
@@ -38,6 +38,22 @@ public:
     using scalar_t = rule_t::scalar_t;
     using estimate_t = rule_t::estimate_t;
 
+private:
+    // forwards the value unchanged after observing the original integrand evaluation
+    template <typename observer_t> struct observed_integrand_t
+    {
+        integrand_t const& integrand;
+        observer_t& observer;
+
+        constexpr auto operator()(scalar_t position) const
+        {
+            auto const value = integrand(position);
+            observer(position, value);
+            return value;
+        }
+    };
+
+public:
     constexpr integral_t(integrand_t integrand, rule_t rule) noexcept
         : integrand_{std::move(integrand)}, rule_{std::move(rule)}
     {}
@@ -48,10 +64,32 @@ public:
         return rule_.estimate(left, right, integrand_);
     }
 
+    // estimates with an observer called after each successful integrand evaluation
+    template <typename observer_t>
+        requires std::invocable<observer_t&, scalar_t, scalar_t>
+        && requires(rule_t const& rule, scalar_t value, observed_integrand_t<observer_t> const& observed) {
+               { rule.estimate(value, value, observed) } -> std::same_as<estimate_t>;
+           }
+    constexpr auto estimate(scalar_t left, scalar_t right, observer_t&& observer) const -> estimate_t
+    {
+        return rule_.estimate(left, right, observed_integrand_t<observer_t>{integrand_, observer});
+    }
+
     /// integrates over [left, right], returns sum
     constexpr auto integrate(scalar_t left, scalar_t right) const -> scalar_t
     {
         return rule_.integrate(left, right, integrand_);
+    }
+
+    // integrates with an observer called after each successful integrand evaluation
+    template <typename observer_t>
+        requires std::invocable<observer_t&, scalar_t, scalar_t>
+        && requires(rule_t const& rule, scalar_t value, observed_integrand_t<observer_t> const& observed) {
+               { rule.integrate(value, value, observed) } -> std::same_as<scalar_t>;
+           }
+    constexpr auto integrate(scalar_t left, scalar_t right, observer_t&& observer) const -> scalar_t
+    {
+        return rule_.integrate(left, right, observed_integrand_t<observer_t>{integrand_, observer});
     }
 
     /// evaluates the interval mean of the integrand over [left, right]

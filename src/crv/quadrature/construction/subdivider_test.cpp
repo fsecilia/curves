@@ -21,9 +21,9 @@ using stack_t = std::vector<segment_t>;
 
 struct stub_integral_t
 {
-    using estimate_t = scalar_t;
+    using estimate_t = sampled_estimate_t<scalar_t, scalar_t>;
     auto estimate(scalar_t, scalar_t) const noexcept -> estimate_t;
-    auto integrate(scalar_t, scalar_t) const noexcept -> scalar_t;
+    auto integrate(scalar_t, scalar_t) const noexcept -> sampled_area_t<scalar_t>;
     auto resolves(scalar_t, scalar_t) const noexcept -> bool;
 };
 
@@ -517,7 +517,9 @@ struct quadrature_subdivider_interaction_test_t : Test
 TEST_F(quadrature_subdivider_interaction_test_t, refines_and_appends_from_left_to_right)
 {
     auto const sequence = InSequence{};
-    auto const split = refinement(first, 4.0, 3.0);
+    auto split = refinement(first, 4.0, 3.0);
+    split.left.samples = {{1.0, 2.0}};
+    split.right.samples = {{3.0, 5.0}};
     EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
     EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true))
         .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));

@@ -9,6 +9,7 @@
 #include <crv/quadrature/rules.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <cstddef>
 #include <gmock/gmock.h>
 #include <limits>
 
@@ -136,11 +137,14 @@ struct quadrature_adaptive_integrator_test_t : Test
     sut_t sut{cache_builder_factory_t{.factory = &mock_cache_builder_factory, .builder = &mock_cache_builder},
         subdivider_t{&mock_subdivider}, stack_seeder_t{&mock_stack_seeder}};
 
-    auto expect_integration(critical_points_t const& critical_points) -> void
+    auto expect_integration(critical_points_t const& critical_points, std::size_t min_stack_capacity = 0) -> void
     {
         auto const seq = InSequence{};
         EXPECT_CALL(mock_cache_builder_factory, call());
-        EXPECT_CALL(mock_stack_seeder, seed(_, integral, domain_end, tolerance, critical_points));
+        EXPECT_CALL(mock_stack_seeder,
+            seed(AllOf(IsEmpty(),
+                     ResultOf([](stack_t const& stack) { return stack.capacity(); }, Ge(min_stack_capacity))),
+                integral, domain_end, tolerance, critical_points));
         EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), depth_limit));
         EXPECT_CALL(mock_cache_builder, finalize())
             .WillOnce(Return(cache_builder_result_t{
@@ -159,7 +163,7 @@ TEST_F(quadrature_adaptive_integrator_test_t, orchestrates_dependencies_through_
 
     auto const result = sut(integral, domain_end, tolerance, depth_limit, critical_points);
 
-    EXPECT_EQ(result.antiderivative.domain_end(), domain_end);
+    EXPECT_EQ(result.cache.domain_end(), domain_end);
 }
 
 TEST_F(quadrature_adaptive_integrator_test_t, receipt_retains_requested_tolerance)
@@ -202,13 +206,23 @@ TEST_F(quadrature_adaptive_integrator_test_t, rejected_segment_publishes_nothing
     auto const critical_points = critical_points_t{1.0};
     auto const error = error_t{
         .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = scalar_t{1}, .right = domain_end};
+    constexpr auto grown_capacity = std::size_t{128};
     EXPECT_CALL(mock_cache_builder_factory, call());
-    EXPECT_CALL(mock_stack_seeder, seed);
+    EXPECT_CALL(mock_stack_seeder, seed(IsEmpty(), integral, domain_end, tolerance, critical_points))
+        .WillOnce([](stack_t& stack, auto const&, scalar_t, scalar_t, auto const&) {
+            stack.reserve(grown_capacity);
+            stack.push_back(segment_t{.left = 1.0,
+                .right = 3.0,
+                .coarse_integral = 6.0,
+                .tolerance = 0.5,
+                .depth = 0,
+                .samples = {{2.0, 3.0}}});
+        });
     EXPECT_CALL(mock_subdivider, run).WillOnce(throw_diagnostic_t{error});
     EXPECT_THAT([&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points)); },
         throws_diagnostic<error_t>(error));
 
-    expect_integration(critical_points);
+    expect_integration(critical_points, grown_capacity);
     EXPECT_EQ(
         sut(integral, domain_end, tolerance, depth_limit, critical_points).receipt.achieved_error, achieved_error);
 }

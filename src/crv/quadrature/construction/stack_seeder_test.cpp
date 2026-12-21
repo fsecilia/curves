@@ -49,7 +49,7 @@ struct quadrature_stack_seeder_test_t : Test
     {
         using estimate_t = scalar_t;
         auto estimate(scalar_t, scalar_t) const noexcept -> estimate_t;
-        auto integrate(scalar_t left, scalar_t right) const noexcept -> scalar_t { return left + right; }
+        auto integrate(scalar_t left, scalar_t right) const -> sampled_area_t<scalar_t> { return {left + right, {}}; }
 
         // classifies every segment as assessable; the mock below covers rejection
         auto resolves(scalar_t, scalar_t) const noexcept -> bool { return true; }
@@ -142,7 +142,7 @@ struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
     struct mock_integral_t
     {
         virtual ~mock_integral_t() = default;
-        MOCK_METHOD(scalar_t, integrate, (scalar_t, scalar_t), (const));
+        MOCK_METHOD(sampled_area_t<scalar_t>, integrate, (scalar_t, scalar_t), (const));
         MOCK_METHOD(bool, resolves, (scalar_t, scalar_t), (const, noexcept));
     };
     StrictMock<mock_integral_t> mock_integral;
@@ -152,7 +152,10 @@ struct quadrature_stack_seeder_admission_test_t : quadrature_stack_seeder_test_t
         using estimate_t = scalar_t;
         mock_integral_t* mock;
         auto estimate(scalar_t, scalar_t) const -> estimate_t;
-        auto integrate(scalar_t left, scalar_t right) const -> scalar_t { return mock->integrate(left, right); }
+        auto integrate(scalar_t left, scalar_t right) const -> sampled_area_t<scalar_t>
+        {
+            return mock->integrate(left, right);
+        }
         auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
     integral_t integral{&mock_integral};
@@ -267,15 +270,31 @@ TEST_F(quadrature_stack_seeder_admission_test_t, rejects_points_that_coalesce_du
 }
 
 // each segment is classified immediately before its own coarse integral
+TEST_F(quadrature_stack_seeder_admission_test_t, retains_samples_with_each_seed)
+{
+    using sample_t = construction::sample_t<scalar_t>;
+    EXPECT_CALL(mock_integral, resolves(3.0, 5.0)).WillOnce(Return(true));
+    EXPECT_CALL(mock_integral, integrate(3.0, 5.0))
+        .WillOnce(Return(sampled_area_t<scalar_t>{7.0, {sample_t{4.0, 3.5}}}));
+    EXPECT_CALL(mock_integral, resolves(0.0, 3.0)).WillOnce(Return(true));
+    EXPECT_CALL(mock_integral, integrate(0.0, 3.0))
+        .WillOnce(Return(sampled_area_t<scalar_t>{6.0, {sample_t{1.5, 2.0}}}));
+
+    ASSERT_FALSE(seed(5.0, std::array{3.0}));
+    ASSERT_EQ(stack.size(), 2);
+    EXPECT_THAT(stack.back().samples, ElementsAre(sample_t{1.5, 2.0}));
+    EXPECT_THAT(stack.front().samples, ElementsAre(sample_t{4.0, 3.5}));
+}
+
 TEST_F(quadrature_stack_seeder_admission_test_t, assesses_and_integrates_admitted_partition_from_right_to_left)
 {
     auto const sequence = InSequence{};
     EXPECT_CALL(mock_integral, resolves(4.0, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
     EXPECT_CALL(mock_integral, resolves(2.0, 4.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
     EXPECT_CALL(mock_integral, resolves(0.0, 2.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
 
     EXPECT_FALSE(seed(8.0, std::array{2.0, 4.0}));
 }
@@ -283,7 +302,7 @@ TEST_F(quadrature_stack_seeder_admission_test_t, assesses_and_integrates_admitte
 TEST_F(quadrature_stack_seeder_admission_test_t, tolerance_share_may_round_to_zero)
 {
     EXPECT_CALL(mock_integral, resolves(_, _)).WillRepeatedly(Return(true));
-    EXPECT_CALL(mock_integral, integrate(_, _)).WillRepeatedly(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(_, _)).WillRepeatedly(Return(sampled_area_t<scalar_t>{1.0, {}}));
     sut.seed(stack, integral, 8.0, min_value, std::array{2.0});
 
     EXPECT_EQ(stack.back().tolerance, 0.0);
@@ -319,7 +338,7 @@ TEST_F(quadrature_stack_seeder_assessment_test_t, admits_adjacent_points_but_rej
     auto const right = std::nextafter(left, 4.0);
     auto const sequence = InSequence{};
     EXPECT_CALL(mock_integral, resolves(right, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(right, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(right, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
 
     EXPECT_THAT([&] { sut.seed(stack, integral, 8.0, global_tolerance, std::array{left, right}); },
         fails_with(adaptive_error_reason_t::no_interior_midpoint, left, right));
@@ -329,7 +348,7 @@ TEST_F(quadrature_stack_seeder_assessment_test_t, rejects_unresolved_segment_bef
 {
     auto const sequence = InSequence{};
     EXPECT_CALL(mock_integral, resolves(4.0, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
     EXPECT_CALL(mock_integral, resolves(2.0, 4.0)).WillOnce(Return(false));
 
     EXPECT_THAT([&] { sut.seed(stack, integral, 8.0, global_tolerance, std::array{2.0, 4.0}); },
@@ -339,7 +358,7 @@ TEST_F(quadrature_stack_seeder_assessment_test_t, rejects_unresolved_segment_bef
 TEST_F(quadrature_stack_seeder_assessment_test_t, keeps_segments_seeded_before_rejection)
 {
     EXPECT_CALL(mock_integral, resolves(4.0, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
     EXPECT_CALL(mock_integral, resolves(2.0, 4.0)).WillOnce(Return(false));
     EXPECT_ANY_THROW(sut.seed(stack, integral, 8.0, global_tolerance, std::array{2.0, 4.0}));
 
@@ -375,7 +394,7 @@ struct quadrature_stack_seeder_invalid_area_test_t : quadrature_stack_seeder_adm
 TEST_P(quadrature_stack_seeder_invalid_area_test_t, rejects_first_seed_without_integrating_more)
 {
     EXPECT_CALL(mock_integral, resolves(4.0, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(GetParam()));
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{GetParam(), {}}));
 
     EXPECT_THAT([&] { seed_partition(); }, throws_diagnostic<error_t>(failure(4.0, 8.0)));
     EXPECT_TRUE(stack.empty());
@@ -385,9 +404,9 @@ TEST_P(quadrature_stack_seeder_invalid_area_test_t, rejects_last_seed)
 {
     EXPECT_CALL(mock_integral, resolves(_, _)).WillRepeatedly(Return(true));
     auto const sequence = InSequence{};
-    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(1.0));
-    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(1.0));
-    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(GetParam()));
+    EXPECT_CALL(mock_integral, integrate(4.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
+    EXPECT_CALL(mock_integral, integrate(2.0, 4.0)).WillOnce(Return(sampled_area_t<scalar_t>{1.0, {}}));
+    EXPECT_CALL(mock_integral, integrate(0.0, 2.0)).WillOnce(Return(sampled_area_t<scalar_t>{GetParam(), {}}));
 
     EXPECT_THAT([&] { seed_partition(); }, throws_diagnostic<error_t>(failure(0.0, 2.0)));
 }
@@ -401,7 +420,7 @@ struct quadrature_stack_seeder_valid_area_test_t : quadrature_stack_seeder_admis
 TEST_P(quadrature_stack_seeder_valid_area_test_t, keeps_area_unchanged)
 {
     EXPECT_CALL(mock_integral, resolves(0.0, 8.0)).WillOnce(Return(true));
-    EXPECT_CALL(mock_integral, integrate(0.0, 8.0)).WillOnce(Return(GetParam()));
+    EXPECT_CALL(mock_integral, integrate(0.0, 8.0)).WillOnce(Return(sampled_area_t<scalar_t>{GetParam(), {}}));
     sut.seed(stack, integral, 8.0, global_tolerance, std::array<scalar_t, 0>{});
 
     EXPECT_EQ(stack.back().coarse_integral, GetParam());

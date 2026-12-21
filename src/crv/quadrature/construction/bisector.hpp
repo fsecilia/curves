@@ -11,11 +11,12 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/construction/assessable_interval.hpp>
+#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/segment.hpp>
-#include <crv/quadrature/integral.hpp>
 #include <cmath>
 #include <concepts>
 #include <numeric>
+#include <utility>
 
 namespace crv::quadrature::construction {
 
@@ -48,7 +49,7 @@ struct bisector_t
     /// \throws adaptive_exception_t<scalar_t> if the parent has no interior midpoint or unresolved geometry, or if a
     /// child estimate or a combination of them is invalid
     template <std::floating_point scalar_t>
-    constexpr auto operator()(quadrature::is_integral<scalar_t> auto const& integral,
+    constexpr auto operator()(is_sampled_integral<scalar_t> auto const& integral,
         segment_t<scalar_t> const& parent) const -> refinement_t<scalar_t>
     {
         using enum adaptive_error_reason_t;
@@ -61,13 +62,13 @@ struct bisector_t
         auto const child_tolerance = parent.tolerance / 2;
         auto const child_depth = parent.depth + 1;
 
-        auto const left_rule_result = estimate_child(integral, parent.left, parent_midpoint);
-        auto const right_rule_result = estimate_child(integral, parent_midpoint, parent.right);
+        auto left_rule_result = estimate_child(integral, parent.left, parent_midpoint);
+        auto right_rule_result = estimate_child(integral, parent_midpoint, parent.right);
 
-        auto const refined_integral = left_rule_result.sum + right_rule_result.sum;
+        auto const refined_integral = left_rule_result.estimate.sum + right_rule_result.estimate.sum;
         require(std::isfinite(refined_integral), area_sum_not_finite, parent.left, parent.right);
 
-        auto const quadrature_error = left_rule_result.error + right_rule_result.error;
+        auto const quadrature_error = left_rule_result.estimate.error + right_rule_result.estimate.error;
         require(std::isfinite(quadrature_error), error_sum_not_finite, parent.left, parent.right);
 
         auto const subdivision_error = abs(refined_integral - parent.coarse_integral);
@@ -82,17 +83,19 @@ struct bisector_t
             {
                 .left = parent.left,
                 .right = parent_midpoint,
-                .coarse_integral = left_rule_result.sum,
+                .coarse_integral = left_rule_result.estimate.sum,
                 .tolerance = child_tolerance,
                 .depth = child_depth,
+                .samples = std::move(left_rule_result.samples),
             },
             .right = segment_t<scalar_t>
             {
                 .left = parent_midpoint,
                 .right = parent.right,
-                .coarse_integral = right_rule_result.sum,
+                .coarse_integral = right_rule_result.estimate.sum,
                 .tolerance = child_tolerance,
                 .depth = child_depth,
+                .samples = std::move(right_rule_result.samples),
             },
             .refined_integral = refined_integral,
             .refined_error = refined_error,
@@ -102,15 +105,15 @@ struct bisector_t
     }
 
 private:
-    template <std::floating_point scalar_t, quadrature::is_integral<scalar_t> integral_t>
+    template <std::floating_point scalar_t, is_sampled_integral<scalar_t> integral_t>
     static constexpr auto estimate_child(integral_t const& integral, scalar_t left, scalar_t right)
         -> integral_t::estimate_t
     {
         using enum adaptive_error_reason_t;
-        auto const result = integral.estimate(left, right);
-        require(std::isfinite(result.sum), child_area_not_finite, left, right);
-        require(std::isfinite(result.error), child_error_not_finite, left, right);
-        require(result.error >= scalar_t{0}, child_error_negative, left, right);
+        auto result = integral.estimate(left, right);
+        require(std::isfinite(result.estimate.sum), child_area_not_finite, left, right);
+        require(std::isfinite(result.estimate.error), child_error_not_finite, left, right);
+        require(result.estimate.error >= scalar_t{0}, child_error_negative, left, right);
         return result;
     }
 

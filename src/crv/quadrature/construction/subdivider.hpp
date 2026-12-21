@@ -9,10 +9,11 @@
 #include <crv/lib.hpp>
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
+#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/segment.hpp>
-#include <crv/quadrature/integral.hpp>
 #include <concepts>
 #include <limits>
+#include <utility>
 
 namespace crv::quadrature::construction {
 
@@ -76,23 +77,23 @@ template <std::floating_point t_scalar_t, typename t_refinement_predicate_t, typ
     [[no_unique_address]] refinement_predicate_t should_refine{};
     [[no_unique_address]] bisector_t bisect{};
 
-    template <quadrature::is_integral<scalar_t> integral_t>
+    template <is_sampled_integral<scalar_t> integral_t>
     constexpr auto run(auto& stack, integral_t const& integral, auto& builder, int_t depth_limit) const -> void
     {
         while (!stack.empty())
         {
-            auto const segment = stack.back();
+            auto segment = std::move(stack.back());
             stack.pop_back();
 
-            auto const refinement = bisect(integral, segment);
+            auto refinement = bisect(integral, segment);
             auto const decision = should_refine(segment, refinement.refined_integral, refinement.refined_error,
                 depth_limit, refinement.children_resolved);
 
             if (decision)
             {
                 // push right then left so left pops first
-                stack.push_back(refinement.right);
-                stack.push_back(refinement.left);
+                stack.push_back(std::move(refinement.right));
+                stack.push_back(std::move(refinement.left));
             }
             else
             {

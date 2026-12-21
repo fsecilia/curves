@@ -9,14 +9,15 @@
 #include <crv/lib.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/construction/assessable_interval.hpp>
+#include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/segment.hpp>
-#include <crv/quadrature/integral.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <ranges>
+#include <utility>
 
 namespace crv::quadrature::construction {
 
@@ -50,7 +51,7 @@ public:
     /// \throws partition_exception_t<scalar_t> if the partition is invalid
     /// \throws adaptive_exception_t<scalar_t> if a segment cannot be assessed, or the integral returns an area that is
     /// not finite
-    auto seed(auto& stack, quadrature::is_integral<scalar_t> auto const& integral, scalar_t domain_end,
+    auto seed(auto& stack, is_sampled_integral<scalar_t> auto const& integral, scalar_t domain_end,
         scalar_t global_tolerance, critical_point_range<scalar_t> auto const& critical_points) const -> void
     {
         assert(stack.empty() && "stack_seeder_t: stack must be empty before seeding");
@@ -61,35 +62,39 @@ public:
         for (auto const critical_point : critical_points | std::views::reverse)
         {
             auto const left = static_cast<scalar_t>(critical_point);
+            auto coarse = coarse_integral(integral, left, right);
             stack.push_back(segment_t<scalar_t>{
                 .left = left,
                 .right = right,
-                .coarse_integral = coarse_integral(integral, left, right),
+                .coarse_integral = coarse.sum,
                 .tolerance = global_tolerance * ((right - left) / domain_end),
                 .depth = 0,
+                .samples = std::move(coarse.samples),
             });
 
             right = left;
         }
 
+        auto coarse = coarse_integral(integral, scalar_t{0}, right);
         stack.push_back(segment_t<scalar_t>{
             .left = scalar_t{0},
             .right = right,
-            .coarse_integral = coarse_integral(integral, scalar_t{0}, right),
+            .coarse_integral = coarse.sum,
             .tolerance = global_tolerance * (right / domain_end),
             .depth = 0,
+            .samples = std::move(coarse.samples),
         });
     }
 
 private:
     // integrates an assessable segment
-    static auto coarse_integral(quadrature::is_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
-        -> scalar_t
+    static auto coarse_integral(is_sampled_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
+        -> sampled_area_t<scalar_t>
     {
         require_assessable(integral, left, right);
 
-        auto const area = integral.integrate(left, right);
-        if (!std::isfinite(area))
+        auto area = integral.integrate(left, right);
+        if (!std::isfinite(area.sum))
         {
             throw adaptive_exception_t<scalar_t>{adaptive_error_t<scalar_t>{
                 .reason = adaptive_error_reason_t::coarse_area_not_finite, .left = left, .right = right}};

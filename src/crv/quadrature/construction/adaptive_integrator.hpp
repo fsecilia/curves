@@ -8,12 +8,11 @@
 #include <crv/lib.hpp>
 #include <crv/quadrature/adaptive_argument_error.hpp>
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
-#include <crv/quadrature/antiderivative.hpp>
+#include <crv/quadrature/antiderivative_cache.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <cmath>
 #include <concepts>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -32,13 +31,12 @@ public:
 
     using receipt_t = quadrature::adaptive_integration_receipt_t<scalar_t>;
 
-    template <typename t_integral_t> struct result_t
+    struct result_t
     {
-        using integral_t = std::remove_cvref_t<t_integral_t>;
-        using antiderivative_t = quadrature::antiderivative_t<integral_t>;
+        using cache_t = quadrature::antiderivative_cache_t<scalar_t>;
         using receipt_t = quadrature::adaptive_integration_receipt_t<scalar_t>;
 
-        antiderivative_t antiderivative;
+        cache_t cache;
         receipt_t receipt;
     };
 
@@ -50,7 +48,7 @@ public:
         stack_.reserve(32);
     }
 
-    /// constructs an antiderivative and adaptive integration receipt
+    /// constructs an antiderivative cache and adaptive integration receipt
     ///
     /// The tolerance must be finite and positive, and the depth limit nonnegative. At a depth limit of zero, each seed
     /// is still assessed once but never split. Both are checked before any dependency is used. The stack seeder then
@@ -61,33 +59,28 @@ public:
     ///
     /// \throws adaptive_argument_exception_t<scalar_t> if the tolerance or depth limit is invalid
     template <typename integral_t>
-    constexpr auto operator()(integral_t integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
-        critical_point_range<scalar_t> auto const& critical_points) const -> result_t<integral_t>
+    constexpr auto operator()(integral_t const& integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
+        critical_point_range<scalar_t> auto const& critical_points) const -> result_t
     {
+        // retain stack capacity and discard any segments left by an interrupted construction
+        stack_.clear();
         admit_arguments(tolerance, depth_limit);
 
         auto cache_builder = cache_builder_factory_();
-
-        // clear reusable stack before seeding
-        //
-        // This also makes a previous interrupted integration harmless to the next call.
-        stack_.clear();
 
         stack_seeder_.seed(stack_, integral, domain_end, tolerance, critical_points);
         subdivider_.run(stack_, integral, cache_builder, depth_limit);
 
         auto cache_result = std::move(cache_builder).finalize();
-        using antiderivative_t = quadrature::antiderivative_t<std::remove_cvref_t<integral_t>>;
-        auto antiderivative = antiderivative_t{std::move(integral), std::move(cache_result.cache)};
         auto const receipt = receipt_t{
             .requested_tolerance = tolerance,
             .achieved_error = cache_result.achieved_error,
             .max_error = cache_result.max_error,
-            .segment_count = antiderivative.segment_count(),
+            .segment_count = cache_result.cache.segment_count(),
             .refinement_limited = cache_result.refinement_limited,
         };
 
-        return {.antiderivative = std::move(antiderivative), .receipt = receipt};
+        return {.cache = std::move(cache_result.cache), .receipt = receipt};
     }
 
 private:
