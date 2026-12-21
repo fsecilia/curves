@@ -67,22 +67,24 @@ auto construct_antiderivative(integrand_t&& integrand, rule_t&& rule, auto const
 } // namespace detail
 
 /// constructs antiderivatives using the production adaptive quadrature graph
-template <std::floating_point t_scalar_t> class antiderivative_factory_t
+template <std::floating_point t_scalar_t,
+    typename t_cache_builder_factory_t
+    = construction::antiderivative_cache_builder_factory_t<t_scalar_t, compensated_accumulator_t<t_scalar_t>>>
+class antiderivative_factory_t
 {
-    using accumulator_t = compensated_accumulator_t<t_scalar_t>;
-    using cache_builder_factory_t = construction::antiderivative_cache_builder_factory_t<t_scalar_t, accumulator_t>;
     using refinement_predicate_t = construction::refinement_predicate_t<t_scalar_t>;
     using bisector_t = construction::bisector_t;
     using subdivider_t
         = construction::subdivider_t<construction::segment_t<t_scalar_t>, refinement_predicate_t, bisector_t>;
     using stack_seeder_t = construction::stack_seeder_t<t_scalar_t>;
     using integrator_t
-        = construction::adaptive_integrator_t<t_scalar_t, cache_builder_factory_t, subdivider_t, stack_seeder_t>;
+        = construction::adaptive_integrator_t<t_scalar_t, t_cache_builder_factory_t, subdivider_t, stack_seeder_t>;
 
     static constexpr auto default_depth_limit = int_t{64};
 
 public:
     using scalar_t = t_scalar_t;
+    using cache_builder_factory_t = t_cache_builder_factory_t;
     using default_rule_t = rules::gauss_kronrod_t<scalar_t>;
     using receipt_t = adaptive_integration_receipt_t<scalar_t>;
 
@@ -93,7 +95,13 @@ public:
     using result_t = detail::factory_result_t<integrand_t, rule_t>;
 
     antiderivative_factory_t()
-        : integrator_{cache_builder_factory_t{},
+        requires std::default_initializable<cache_builder_factory_t>
+        : antiderivative_factory_t{cache_builder_factory_t{}}
+    {}
+
+    /// substitutes the cache builder factory for construction instrumentation
+    explicit antiderivative_factory_t(cache_builder_factory_t cache_builder_factory)
+        : integrator_{std::move(cache_builder_factory),
               subdivider_t{.should_refine = refinement_predicate_t{}, .bisect = bisector_t{}}, stack_seeder_t{}}
     {}
 

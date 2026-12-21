@@ -4,15 +4,16 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
-#include <crv/math/compensated_accumulator.hpp>
 #include <crv/math/stats.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/test/float128/float128.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdlib>
 #include <iomanip>
@@ -33,8 +34,12 @@ namespace {
 using scalar_t = float_t;
 using wide_t = float128_t;
 using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
-using rule_t = quadrature::rules::gauss_kronrod_t<scalar_t>;
-namespace construction = quadrature::construction;
+using production_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
+using production_monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+using rule_t = production_factory_t::default_rule_t;
+using cache_builder_factory_t = production_factory_t::cache_builder_factory_t;
+static_assert(std::same_as<rule_t, production_monotone_factory_t::default_rule_t>);
+static_assert(std::same_as<cache_builder_factory_t, production_monotone_factory_t::cache_builder_factory_t>);
 using clock_t = std::chrono::steady_clock;
 constexpr auto domain_end = scalar_t{policy_t::domain_end};
 
@@ -120,18 +125,18 @@ struct cell_t
     bool limited;
 };
 
-using builder_t = construction::antiderivative_cache_builder_t<scalar_t, compensated_accumulator_t<scalar_t>>;
+using builder_t = cache_builder_factory_t::builder_t;
 
 // records accepted cells while forwarding all cache behavior to the real builder
 struct recording_builder_t
 {
     builder_t inner;
-    std::vector<cell_t>* cells;
+    std::vector<cell_t>& cells;
 
     auto append(scalar_t right, scalar_t area, scalar_t estimate, bool limited) -> void
     {
         inner.append(right, area, estimate, limited);
-        cells->push_back({right, area, estimate, limited});
+        cells.push_back({right, area, estimate, limited});
     }
 
     auto finalize() && { return std::move(inner).finalize(); }
@@ -139,32 +144,14 @@ struct recording_builder_t
 
 struct recording_builder_factory_t
 {
-    std::vector<cell_t>* cells;
-    auto operator()() const -> recording_builder_t { return {builder_t{}, cells}; }
+    cache_builder_factory_t inner;
+    std::vector<cell_t>& cells;
+
+    auto operator()() const -> recording_builder_t { return {inner(), cells}; }
 };
 
-// assembles the production quadrature graph with recording at its cache boundary
-template <typename integrand_t>
-auto build(integrand_t integrand, std::vector<cell_t>& cells, std::vector<scalar_t> const& seeds, int_t depth)
-{
-    using subdivider_t = construction::subdivider_t<construction::segment_t<scalar_t>,
-        construction::refinement_predicate_t<scalar_t>, construction::bisector_t>;
-    using seeder_t = construction::stack_seeder_t<scalar_t>;
-    using integrator_t
-        = construction::adaptive_integrator_t<scalar_t, recording_builder_factory_t, subdivider_t, seeder_t>;
-    auto integrator = integrator_t{recording_builder_factory_t{&cells},
-        subdivider_t{
-            .should_refine = construction::refinement_predicate_t<scalar_t>{}, .bisect = construction::bisector_t{}},
-        seeder_t{}};
-    using integral_t = quadrature::integral_t<integrand_t, rule_t>;
-    using result_t = quadrature::antiderivative_factory_t<scalar_t>::result_t<integrand_t, rule_t>;
-    auto integral = integral_t{std::move(integrand), rule_t{}};
-    auto result = integrator(integral, domain_end, domain_end * policy_t::sensitivity_gain_tolerance, depth, seeds);
-    return result_t{
-        .antiderivative = quadrature::antiderivative_t<integral_t>{std::move(integral), std::move(result.cache)},
-        .receipt = result.receipt,
-    };
-}
+using factory_t = quadrature::antiderivative_factory_t<scalar_t, recording_builder_factory_t>;
+using monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t, recording_builder_factory_t>;
 
 // adds absolute-error percentiles and exact-coordinate witnesses to shared stats
 struct metrics_t
@@ -238,8 +225,8 @@ struct failure_t
 };
 
 // measures production queries before doing reference arithmetic
-auto query_batch(std::string_view name, auto query, std::vector<scalar_t> const& points, int_t& evaluations)
-    -> std::vector<std::optional<scalar_t>>
+auto query_batch(std::string_view context, std::string_view population, std::string_view name, auto query,
+    std::vector<scalar_t> const& points, int_t& evaluations) -> std::vector<std::optional<scalar_t>>
 {
     auto results = std::vector<std::optional<scalar_t>>(points.size());
     auto failures = std::vector<failure_t>{};
@@ -265,18 +252,20 @@ auto query_batch(std::string_view name, auto query, std::vector<scalar_t> const&
               << " evaluations=" << evaluations << " us=" << elapsed << '\n';
     for (auto const& failure : failures)
     {
-        std::cerr << "query failure " << name << ' ' << std::hexfloat << failure.coordinate << std::defaultfloat << ' '
-                  << failure.message << '\n';
+        std::cerr << "query failure " << context << ' ' << population << ' ' << name << ' ' << std::hexfloat
+                  << failure.coordinate << std::defaultfloat << ' ' << failure.message << '\n';
     }
     return results;
 }
 
-auto assess(std::string_view population, profile_t const& profile, auto const& integral,
+auto assess(std::string_view context, std::string_view population, profile_t const& profile, auto const& integral,
     std::vector<cell_t> const& cells, std::vector<scalar_t> const& points, int_t& evaluations) -> void
 {
     std::cout << "  population=" << population << '\n';
-    auto const areas = query_batch("prefix", [&](scalar_t x) { return integral(x); }, points, evaluations);
-    auto const means = query_batch("mean", [&](scalar_t x) { return integral.mean_integrand(x); }, points, evaluations);
+    auto const areas
+        = query_batch(context, population, "prefix", [&](scalar_t x) { return integral(x); }, points, evaluations);
+    auto const means = query_batch(
+        context, population, "mean", [&](scalar_t x) { return integral.mean_integrand(x); }, points, evaluations);
     auto area_error = metrics_t{};
     auto normalized_area_error = metrics_t{};
     auto mean_error = metrics_t{};
@@ -308,8 +297,8 @@ auto assess(std::string_view population, profile_t const& profile, auto const& i
         catch (quadrature::rule_exception_t<scalar_t> const& e)
         {
             ++residual_failures;
-            std::cerr << "residual failure [" << std::hexfloat << left << ',' << x << std::defaultfloat << "] "
-                      << e.what() << '\n';
+            std::cerr << "residual failure " << context << ' ' << population << " [" << std::hexfloat << left << ','
+                      << x << std::defaultfloat << "] " << e.what() << '\n';
         }
     }
     area_error.print("prefix_error");
@@ -320,9 +309,12 @@ auto assess(std::string_view population, profile_t const& profile, auto const& i
     std::cout << "  unresolved=" << unresolved << " residual_failures=" << residual_failures << '\n';
 }
 
-auto run_case(profile_t const& profile) -> void
+// Uses the same reference and common query coordinates for either production factory.
+template <typename factory_t, typename... refinement_args_t>
+auto run_case(profile_t const& profile, std::string_view path, refinement_args_t const&... refinement_args) -> void
 {
-    std::cout << profile.name << '\n';
+    auto const context = std::string{profile.name} + " path=" + std::string{path};
+    std::cout << context << '\n';
     auto cells = std::vector<cell_t>{};
     auto seeds = std::vector<scalar_t>{};
     if (profile.declared_step) seeds.push_back(profile.center);
@@ -332,7 +324,9 @@ auto run_case(profile_t const& profile) -> void
         return profile(x);
     };
     auto const start = clock_t::now();
-    auto const result = build(integrand, cells, seeds, profile.depth_limit);
+    auto const factory = factory_t{recording_builder_factory_t{cache_builder_factory_t{}, cells}};
+    auto const result = factory(integrand, domain_end, domain_end * policy_t::sensitivity_gain_tolerance,
+        refinement_args..., seeds, profile.depth_limit);
     auto const elapsed = std::chrono::duration<scalar_t, std::micro>(clock_t::now() - start).count();
     auto const& receipt = result.receipt;
     if (static_cast<int_t>(cells.size()) != receipt.segment_count)
@@ -368,16 +362,16 @@ auto run_case(profile_t const& profile) -> void
     std::cout << "  actual_cell_error_sum=" << static_cast<scalar_t>(actual_sum)
               << " actual_cell_error_max=" << static_cast<scalar_t>(actual_max)
               << " underestimated_cells=" << underestimated << '\n';
-    assess("common", profile, result.antiderivative, cells, common_queries(profile), evaluations);
-    assess("boundaries", profile, result.antiderivative, cells, boundaries, evaluations);
+    assess(context, "common", profile, result.antiderivative, cells, common_queries(profile), evaluations);
+    assess(context, "boundaries", profile, result.antiderivative, cells, boundaries, evaluations);
     deduplicate(interiors);
-    assess("interiors", profile, result.antiderivative, cells, interiors, evaluations);
+    assess(context, "interiors", profile, result.antiderivative, cells, interiors, evaluations);
 }
 
 auto run() -> int
 {
     std::cout << std::setprecision(std::numeric_limits<scalar_t>::max_digits10);
-    profile_t const profiles[] = {
+    profile_t const monotone_profiles[] = {
         {.name = "constant"},
         {.name = "linear", .linear = 1},
         {.name = "cubic", .cubic = 10},
@@ -396,7 +390,15 @@ auto run() -> int
         {.name = "symmetric_quadratic_low", .linear = 0.5, .piecewise_quadratic = 1e-4},
         {.name = "limited_interior", .amplitude = 1, .center = 117.1234565, .width = 1e-6, .depth_limit = 0},
     };
-    for (auto const& profile : profiles) run_case(profile);
+    for (auto const& profile : monotone_profiles)
+    {
+        run_case<factory_t>(profile, "quadrature");
+        run_case<monotone_factory_t>(profile, "monotone_quadrature", policy_t::sensitivity_gain_tolerance);
+    }
+
+    // The integrand increases and then decreases, so use only the general quadrature path.
+    profile_t const nonmonotone_profile{.name = "nonmonotone_polynomial", .linear = 1, .cubic = -1};
+    run_case<factory_t>(nonmonotone_profile, "quadrature");
     return EXIT_SUCCESS;
 }
 

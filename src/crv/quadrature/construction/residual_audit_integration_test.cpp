@@ -4,9 +4,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
+#include <crv/math/compensated_accumulator.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/test/test.hpp>
+#include <concepts>
+#include <gmock/gmock.h>
 #include <type_traits>
 
 namespace crv::quadrature::construction {
@@ -127,6 +131,50 @@ TEST_F(residual_audit_integration_test_t, reports_depth_limited_audit_without_in
     EXPECT_EQ(audited_receipt.max_error, receipt.max_error);
     EXPECT_EQ(audited(domain_end), antiderivative(domain_end));
     EXPECT_TRUE(audited_receipt.refinement_limited);
+}
+
+struct antiderivative_factory_cache_builder_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using builder_t = antiderivative_cache_builder_t<scalar_t, compensated_accumulator_t<scalar_t>>;
+
+    struct mock_cache_builder_factory_t
+    {
+        virtual ~mock_cache_builder_factory_t() = default;
+        MOCK_METHOD(builder_t, create, (), (const));
+    };
+    StrictMock<mock_cache_builder_factory_t> mock_cache_builder_factory;
+
+    struct cache_builder_factory_t
+    {
+        mock_cache_builder_factory_t& mock;
+        auto operator()() const -> builder_t { return mock.create(); }
+    };
+
+    using factory_t = quadrature::antiderivative_factory_t<scalar_t, cache_builder_factory_t>;
+    using monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t, cache_builder_factory_t>;
+    static_assert(!std::default_initializable<factory_t>);
+    static_assert(!std::default_initializable<monotone_factory_t>);
+};
+
+TEST_F(antiderivative_factory_cache_builder_integration_test_t, uses_supplied_cache_builder_factory)
+{
+    auto const factory = factory_t{cache_builder_factory_t{mock_cache_builder_factory}};
+    EXPECT_CALL(mock_cache_builder_factory, create()).WillOnce([] { return builder_t{}; });
+
+    auto const result = factory([](scalar_t) { return scalar_t{3}; }, 4.0, 1e-10);
+
+    EXPECT_NEAR(result.antiderivative(4.0), 12.0, 1e-10);
+}
+
+TEST_F(antiderivative_factory_cache_builder_integration_test_t, monotone_factory_uses_supplied_cache_builder_factory)
+{
+    auto const factory = monotone_factory_t{cache_builder_factory_t{mock_cache_builder_factory}};
+    EXPECT_CALL(mock_cache_builder_factory, create()).WillOnce([] { return builder_t{}; });
+
+    auto const result = factory([](scalar_t) { return scalar_t{3}; }, 4.0, 1e-10, 1e-10);
+
+    EXPECT_NEAR(result.antiderivative(4.0), 12.0, 1e-10);
 }
 
 } // namespace
