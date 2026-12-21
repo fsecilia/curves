@@ -18,6 +18,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/spline/construction/spline/amr/refinement_report.hpp>
 #include <concepts>
 #include <cstdlib>
 #include <iomanip>
@@ -53,6 +54,47 @@ auto report_construction_failure(std::ostream& diagnostics, spline::spline_const
     diagnostics << "Spline construction failed: " << error_name(error.reason) << "; interval [" << error.left.value
                 << " (" << error.left << "), " << error.right.value << " (" << error.right << ")]\n";
     return EXIT_FAILURE;
+}
+
+// writes one interval's sampled error and the tolerance it was held to
+template <std::floating_point scalar_t, is_fixed x_t>
+auto write_interval_error(std::ostream& diagnostics, spline::interval_error_t<scalar_t, x_t> const& error) -> void
+{
+    diagnostics << error.metric_error << "; effective tolerance " << error.effective_tolerance << "; interval ["
+                << error.left.value << " (" << from_fixed<scalar_t>(error.left) << "), " << error.right.value << " ("
+                << from_fixed<scalar_t>(error.right) << ")]\n";
+}
+
+// describes how refinement finished for a constructed spline
+//
+// A spline above its tolerance is still valid to measure, so this does not affect the exit status.
+template <std::floating_point scalar_t, is_fixed x_t>
+auto report_refinement(std::ostream& diagnostics, spline::refinement_report_t<scalar_t, x_t> const& report) -> void
+{
+    auto const& counts = report.counts;
+    auto const precision = diagnostics.precision(std::numeric_limits<scalar_t>::max_digits10);
+
+    diagnostics << "Spline refinement: requested tolerance " << report.requested_tolerance << "; segments "
+                << counts.total() << "; meets_requested_tolerance " << counts.meets_requested_tolerance
+                << "; meets_effective_tolerance " << counts.meets_effective_tolerance << "; no_interior_midpoint "
+                << counts.no_interior_midpoint << "; children_below_min_width " << counts.children_below_min_width
+                << "; segment_budget_exhausted " << counts.segment_budget_exhausted << '\n';
+    if (report.max_error)
+    {
+        diagnostics << "Largest sampled gain error: ";
+        write_interval_error(diagnostics, *report.max_error);
+    }
+    if (report.excess)
+    {
+        auto const& excess = *report.excess;
+        diagnostics << "Warning: " << counts.above_effective_tolerance()
+                    << " segments exceed their effective tolerance; enclosing range [" << excess.left.value << " ("
+                    << from_fixed<scalar_t>(excess.left) << "), " << excess.right.value << " ("
+                    << from_fixed<scalar_t>(excess.right) << ")]; largest sampled gain error among them: ";
+        write_interval_error(diagnostics, excess.worst);
+    }
+
+    diagnostics.precision(precision);
 }
 
 // aborts the entire run on an authored evaluation, quadrature, target, polynomial, or residual failure

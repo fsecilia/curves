@@ -376,6 +376,61 @@ TEST_F(curve_accuracy_boundary_test_t, reports_rejected_seed_partition_coordinat
         diagnostics.str(), "Spline construction failed: invalid_seed_partition; interval [131072 (2), 65536 (1)]\n");
 }
 
+struct refinement_accuracy_report_test_t : curve_accuracy_boundary_test_t
+{
+    using x_t = crv::fixed_t<int64_t, 16>;
+    using report_t = spline::refinement_report_t<scalar_t, x_t>;
+    using outcome_t = spline::interval_outcome_t;
+
+    report_t report{.requested_tolerance = 0.25};
+
+    auto record(outcome_t outcome, int_t left, scalar_t metric_error, scalar_t effective_tolerance) -> void
+    {
+        report.record(outcome,
+            {.left = x_t{left},
+                .right = x_t{left + 1},
+                .metric_error = metric_error,
+                .effective_tolerance = effective_tolerance});
+    }
+};
+
+TEST_F(refinement_accuracy_report_test_t, describes_converged_refinement_without_warning)
+{
+    record(outcome_t::meets_requested_tolerance, 0, scalar_t{1} / scalar_t{8}, 0.25);
+
+    report_refinement(diagnostics, report);
+
+    EXPECT_EQ(diagnostics.str(),
+        "Spline refinement: requested tolerance 0.25; segments 1; meets_requested_tolerance 1; "
+        "meets_effective_tolerance 0; no_interior_midpoint 0; children_below_min_width 0; segment_budget_exhausted 0\n"
+        "Largest sampled gain error: 0.125; effective tolerance 0.25; interval [0 (0), 65536 (1)]\n");
+}
+
+// the largest error is within its own allowance, so the warning names a different interval
+TEST_F(refinement_accuracy_report_test_t, warns_about_intervals_above_effective_tolerance)
+{
+    record(outcome_t::meets_effective_tolerance, 0, 0.75, 1.0);
+    record(outcome_t::no_interior_midpoint, 1, 0.5, 0.25);
+    record(outcome_t::children_below_min_width, 2, 0.375, 0.25);
+    record(outcome_t::segment_budget_exhausted, 3, 0.375, 0.25);
+
+    report_refinement(diagnostics, report);
+
+    EXPECT_EQ(diagnostics.str(),
+        "Spline refinement: requested tolerance 0.25; segments 4; meets_requested_tolerance 0; "
+        "meets_effective_tolerance 1; no_interior_midpoint 1; children_below_min_width 1; segment_budget_exhausted 1\n"
+        "Largest sampled gain error: 0.75; effective tolerance 1; interval [0 (0), 65536 (1)]\n"
+        "Warning: 3 segments exceed their effective tolerance; enclosing range [65536 (1), 262144 (4)]; "
+        "largest sampled gain error among them: 0.5; effective tolerance 0.25; interval [65536 (1), 131072 (2)]\n");
+}
+
+TEST_F(refinement_accuracy_report_test_t, restores_stream_precision)
+{
+    auto const precision = diagnostics.precision();
+    report_refinement(diagnostics, report);
+    EXPECT_EQ(diagnostics.precision(), precision);
+}
+
 struct spline_error_name_case_t
 {
     spline::spline_construction_error_reason_t reason;
