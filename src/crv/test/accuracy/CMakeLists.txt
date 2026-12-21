@@ -32,4 +32,9 @@ if (TARGET float128)
     )
     target_link_libraries(accuracy_rsqrt PRIVATE lib float128)
     set_target_properties(accuracy_rsqrt PROPERTIES CXX_EXTENSIONS TRUE)
+    add_executable(accuracy_quadrature
+        quadrature.cpp
+    )
+    target_link_libraries(accuracy_quadrature PRIVATE lib float128)
+    set_target_properties(accuracy_quadrature PROPERTIES CXX_EXTENSIONS TRUE)
 endif()
