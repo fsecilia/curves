@@ -104,8 +104,10 @@ template <std::floating_point scalar_t, is_fixed x_t> struct tolerance_excess_t
 /// - max_error has a value once any interval is recorded.
 /// - excess has a value once any interval above its effective tolerance is recorded. Its worst interval differs from
 ///   max_error when an interval with a larger error is within a larger rounding-noise allowance.
-template <std::floating_point scalar_t, is_fixed x_t> struct refinement_report_t
+template <std::floating_point t_scalar_t, is_fixed t_x_t> struct refinement_report_t
 {
+    using scalar_t = t_scalar_t;
+    using x_t = t_x_t;
     using interval_error_t = interval_error_t<scalar_t, x_t>;
     using tolerance_excess_t = tolerance_excess_t<scalar_t, x_t>;
 

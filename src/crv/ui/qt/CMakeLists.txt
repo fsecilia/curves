@@ -25,9 +25,12 @@ set(qt_ui_files
     packed_curve.hpp
     property_model.cpp
     property_model.hpp
+    quality_report_message.cpp
+    quality_report_message.hpp
     session_model.hpp
     session_view.cpp
     session_view.hpp
+    status_message.hpp
 )
 
 # qml files
@@ -177,6 +180,7 @@ if (BUILD_TESTING)
         graph_sample_message_test.cpp
         i18n_test.cpp
         property_model_test.cpp
+        quality_report_message_test.cpp
         session_model_integration_test.cpp
         session_model_test.cpp
         session_view_test.cpp
