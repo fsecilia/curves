@@ -215,6 +215,33 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_jet_failure_pres
     EXPECT_TRUE(output.str().empty());
 }
 
+// Follows the executable's construction step with a gain that no cubic segment reproduces, at a tolerance that needs
+// more segments than the budget allows. Construction succeeds, so the run continues, but the shortfall is reported.
+TEST_F(curve_accuracy_boundary_integration_test_t, limited_construction_is_reported_without_failing_the_run)
+{
+    struct curved_target_t
+    {
+        auto gain(scalar_t x) const noexcept -> scalar_t { return 2 + std::pow(x / 256, 3); }
+        auto transfer(jet_t x) const noexcept -> jet_t
+        {
+            return {x.f * gain(x.f), (2 + 4 * std::pow(x.f / 256, 3)) * x.df};
+        }
+    };
+    using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+    using factory_t = spline::spline_factory_t<policy_t, spline::spline_generator_factory_t<policy_t>>;
+
+    auto const status = boundary([this] {
+        auto approximation = policy_t::spline_t{};
+        auto const construction = factory_t{}(approximation, curved_target_t{}, scalar_t{1e-12});
+        if (!construction) return report_construction_failure(diagnostics, construction.error());
+        report_refinement(diagnostics, *construction);
+        return EXIT_SUCCESS;
+    });
+
+    EXPECT_EQ(status, EXIT_SUCCESS);
+    EXPECT_THAT(diagnostics.str(), HasSubstr("\nWarning: "));
+}
+
 // the evaluator itself detects this failure, unlike the thrown failures above
 TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invalid_sample_and_next_run_completes)
 {

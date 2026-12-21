@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "session_model.hpp"
+#include "session_status.hpp"
 #include "session_view.hpp"
 #include <crv/test/test.hpp>
 #include <QString>
@@ -138,6 +139,52 @@ TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_co
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_evaluation_integration_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+
+struct session_model_quality_integration_test_t : session_model_integration_test_t,
+                                                  WithParamInterface<model::curve_interpretation_t>
+{
+    session_model_quality_integration_test_t()
+    {
+        device.dpi.value(800);
+        std::get<0>(profile.curves.configs).interpretation.value(GetParam());
+        std::get<2>(profile.curves.configs).interpretation.value(GetParam());
+    }
+
+    // applies the profile and takes its status through a successful save
+    auto apply_and_save() -> session_status_t
+    {
+        EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
+            .WillOnce(Return(io_result_t{}));
+        auto status = session_status_t{};
+        status.show_applied(sut.apply(device, profile).value());
+        status.show_saved();
+        return status;
+    }
+};
+
+TEST_P(session_model_quality_integration_test_t, converged_curve_reports_ordinary_success)
+{
+    auto const status = apply_and_save();
+    EXPECT_EQ(status.text(), "Configuration applied and saved.");
+    EXPECT_EQ(status.severity(), status_severity_t::info);
+}
+
+// the whole transition of this curve fits inside a few segments of the minimum width
+TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a_warning)
+{
+    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    std::get<2>(profile.curves.configs).specific.v_50.value(0.001);
+
+    auto const status = apply_and_save();
+
+    EXPECT_EQ(status.severity(), status_severity_t::warning);
+    EXPECT_THAT(status.text().toStdString(),
+        AllOf(StartsWith("Configuration applied and saved.\n\nWarning: "), HasSubstr("minimum segment width reached: "),
+            HasSubstr("Affected velocities: within 0 to 0.00")));
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, session_model_quality_integration_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 // The last scalar below the domain end leaves a final interval that adaptive quadrature cannot split. StrictMock again

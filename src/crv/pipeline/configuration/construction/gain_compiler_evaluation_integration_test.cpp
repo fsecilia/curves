@@ -719,6 +719,70 @@ TEST_F(gain_compiler_session_test_t, retained_evaluation_failure_sends_nothing_a
         });
 }
 
+// Follows the report of a real spline through the real compilers and session.
+//
+// The production tolerance is larger than any rounding-noise allowance, so no production curve can need the allowance.
+// A zero tolerance leaves nothing else, and changes only how closely the spline is refined.
+struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, WithParamInterface<interpretation_t>
+{
+    using quality_report_t = sut_t::quality_report_t;
+
+    struct zero_tolerance_policy_t : spline_policy_t
+    {
+        static constexpr auto spline_gain_tolerance = scalar_t{0};
+    };
+    using zero_tolerance_factory_t = spline::spline_factory_t<zero_tolerance_policy_t,
+        spline::spline_generator_factory_t<zero_tolerance_policy_t>>;
+    using zero_tolerance_sut_t
+        = gain_compiler_t<zero_tolerance_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
+            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, zero_tolerance_factory_t>;
+
+    zero_tolerance_sut_t const zero_tolerance_sut{
+        .shape_curve = {.evaluator = &evaluator},
+        .build_critical_points = {},
+        .build_gain_target = {},
+        .build_sensitivity_target = sut.build_sensitivity_target,
+        .build_spline = {.create_generator = {}},
+    };
+
+    auto SetUp() -> void override
+    {
+        gain_compiler_session_test_t::SetUp();
+        std::get<0>(profile.curves.configs).interpretation.value(GetParam());
+    }
+
+    auto expect_client_apply(apply_result_t result = {}) -> void
+    {
+        EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(result));
+    }
+};
+
+TEST_P(gain_compiler_quality_session_test_t, converged_curve_applies_without_excess)
+{
+    expect_client_apply();
+
+    auto const result = make_session(sut).apply(device, profile, attachment);
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->counts.total(), result->counts.meets_requested_tolerance);
+}
+
+TEST_P(gain_compiler_quality_session_test_t, curve_within_rounding_noise_applies_without_excess)
+{
+    // falls between fixed values, so its error is not zero
+    evaluator.intercept = 0.1;
+    expect_client_apply();
+
+    auto const result = make_session(zero_tolerance_sut).apply(device, profile, attachment);
+
+    ASSERT_TRUE(result);
+    EXPECT_GT(result->counts.meets_effective_tolerance, 0);
+    EXPECT_EQ(result->counts.above_effective_tolerance(), 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_quality_session_test_t,
+    Values(interpretation_t::gain, interpretation_t::sensitivity));
+
 // replaces partition building, because the production builder cannot emit an invalid scalar partition
 struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_test_t
 {

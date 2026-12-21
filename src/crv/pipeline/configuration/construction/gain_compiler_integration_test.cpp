@@ -12,6 +12,7 @@
 #include <crv/pipeline/control/session.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/ui/qt/session_model.hpp>
+#include <cerrno>
 #include <limits>
 
 namespace crv::pipeline::configuration::construction {
@@ -254,6 +255,44 @@ TEST_P(gain_compiler_evaluation_integration_test_t, later_apply_succeeds_after_f
 
     ASSERT_FALSE(sut.apply(device, profile));
     EXPECT_TRUE(sut.apply(device, profile));
+}
+
+// a limited spline is applied, and its report survives only if everything after it succeeds
+TEST_P(gain_compiler_evaluation_integration_test_t, session_model_returns_report_of_applied_curve)
+{
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    expect_target();
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
+    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
+
+    EXPECT_EQ(sut.apply(device, profile), session_t::apply_result_t{limited_report()});
+}
+
+TEST_P(gain_compiler_evaluation_integration_test_t, runtime_rejection_replaces_report_without_client_apply)
+{
+    auto const rejection
+        = pipeline_t::validation_result_t{.error = pipeline::runtime_config_validation_error_t::spline_tangent};
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    expect_target();
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
+    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(rejection));
+
+    EXPECT_EQ(sut.apply(device, profile),
+        (session_t::apply_result_t{std::unexpected{session_t::apply_error_t{configuration_error_t{rejection}}}}));
+}
+
+TEST_P(gain_compiler_evaluation_integration_test_t, client_failure_replaces_report)
+{
+    auto const failure = control::error_t{.code = control::error_code_t::apply_rejected, .native_error = EINVAL};
+    ASSERT_NO_FATAL_FAILURE(select_attachment());
+    expect_target();
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
+    EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
+    EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(std::unexpected{failure}));
+
+    EXPECT_EQ(
+        sut.apply(device, profile), (session_t::apply_result_t{std::unexpected{session_t::apply_error_t{failure}}}));
 }
 
 struct gain_compiler_partition_integration_test_t : gain_compiler_integration_fixture_t
