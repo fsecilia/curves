@@ -139,13 +139,7 @@ auto make_profile(std::string name, typename curve_t::config_t const& config, sh
     };
 }
 
-struct synchronous_params_t
-{
-    scalar_t motivity;
-    scalar_t gamma;
-    scalar_t smooth;
-    scalar_t sync_speed;
-};
+using synchronous_params_t = model::curves::synchronous_t::params_t<scalar_t>;
 
 auto make_synchronous(synchronous_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
@@ -177,13 +171,7 @@ auto make_synchronous(synchronous_params_t const& params, shaping_t const& shapi
         config, shaping, curve, log_center, rate);
 }
 
-struct smooth_gain_params_t
-{
-    scalar_t g_t;
-    scalar_t g_f;
-    scalar_t v_50;
-    scalar_t elasticity;
-};
+using smooth_gain_params_t = model::curves::smooth_gain_t::params_t<scalar_t>;
 
 auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
@@ -210,6 +198,9 @@ auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shapi
         config, shaping, curve, log_center, rate);
 }
 
+// authored parameters
+//
+// Unlike the other curves, log_normal_t::params_t replaces the last two with values derived from them.
 struct log_normal_params_t
 {
     scalar_t baseline;
