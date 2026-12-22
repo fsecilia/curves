@@ -243,64 +243,62 @@ TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_exce
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_quality_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
-struct sensitivity_curve_case_t
-{
-    char const* name;
-    model::curves::curve_id_t curve;
-    auto (*configure)(model::profile_t& profile) -> void;
-};
-
 // Valid sensitivity curves whose integration once failed or never finished. Their spline accuracy is not asserted.
-struct pipeline_compiler_sensitivity_test_t : pipeline_compiler_test_t, WithParamInterface<sensitivity_curve_case_t>
+struct pipeline_compiler_synchronous_sensitivity_test_t : pipeline_compiler_test_t
 {
-    pipeline_compiler_sensitivity_test_t()
+    model::curve_config_t<model::curves::synchronous_t::config_t>& curve = std::get<0>(profile.curves.configs);
+
+    pipeline_compiler_synchronous_sensitivity_test_t()
     {
-        std::get<0>(profile.curves.configs).interpretation.value(model::curve_interpretation_t::sensitivity);
-        std::get<2>(profile.curves.configs).interpretation.value(model::curve_interpretation_t::sensitivity);
-        profile.curves.active.value(GetParam().curve);
-        GetParam().configure(profile);
+        profile.curves.active.value(model::curves::curve_id_t::synchronous);
+        curve.interpretation.value(model::curve_interpretation_t::sensitivity);
     }
 };
 
-TEST_P(pipeline_compiler_sensitivity_test_t, compiles)
+// Rounding on the steep transition exceeds the integration tolerance, which refinement cannot fix.
+TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, steep_transition_compiles)
 {
+    curve.common.scale.output.value(3.0);
+    curve.specific.motivity.value(1000.0);
+    curve.specific.gamma.value(1000.0);
+    curve.specific.smooth.value(0.0625);
+    curve.specific.sync_speed.value(200.0);
+
     EXPECT_TRUE(sut(device, profile));
 }
 
-auto synchronous(model::profile_t& profile) -> model::curves::synchronous_t::config_t&
+// The remaining curves approach the origin too slowly for refinement there to meet a tolerance proportional to width.
+
+TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, large_motivity_compiles)
 {
-    return std::get<0>(profile.curves.configs).specific;
+    curve.specific.motivity.value(1000.0);
+    EXPECT_TRUE(sut(device, profile));
 }
 
-sensitivity_curve_case_t const sensitivity_curve_cases[] = {
-    // rounding on the steep transition exceeds the integration tolerance, which refinement cannot fix
-    {"synchronous_steep", model::curves::curve_id_t::synchronous,
-        [](model::profile_t& profile) {
-            std::get<0>(profile.curves.configs).common.scale.output.value(3.0);
-            synchronous(profile).motivity.value(1000.0);
-            synchronous(profile).gamma.value(1000.0);
-            synchronous(profile).smooth.value(0.0625);
-            synchronous(profile).sync_speed.value(200.0);
-        }},
+TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, small_gamma_compiles)
+{
+    curve.specific.gamma.value(0.001);
+    EXPECT_TRUE(sut(device, profile));
+}
 
-    // the curve approaches the origin too slowly for refinement there to meet a tolerance proportional to width
-    {"synchronous_motivity_1000", model::curves::curve_id_t::synchronous,
-        [](model::profile_t& profile) { synchronous(profile).motivity.value(1000.0); }},
-    {"synchronous_gamma_0_001", model::curves::curve_id_t::synchronous,
-        [](model::profile_t& profile) { synchronous(profile).gamma.value(0.001); }},
-    {"synchronous_smooth_1", model::curves::curve_id_t::synchronous,
-        [](model::profile_t& profile) { synchronous(profile).smooth.value(1.0); }},
-    {"smooth_gain_half_elasticity", model::curves::curve_id_t::smooth_gain,
-        [](model::profile_t& profile) {
-            auto& specific = std::get<2>(profile.curves.configs).specific;
-            specific.g_t.value(0.2);
-            specific.g_f.value(5.0);
-            specific.v_50.value(0.5);
-            specific.elasticity.value(0.5);
-        }},
-};
-INSTANTIATE_TEST_SUITE_P(curves, pipeline_compiler_sensitivity_test_t, ValuesIn(sensitivity_curve_cases),
-    test_name_generator_t<sensitivity_curve_case_t>{});
+TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, large_smooth_compiles)
+{
+    curve.specific.smooth.value(1.0);
+    EXPECT_TRUE(sut(device, profile));
+}
+
+TEST_F(pipeline_compiler_test_t, smooth_gain_sensitivity_with_low_elasticity_compiles)
+{
+    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    auto& curve = std::get<2>(profile.curves.configs);
+    curve.interpretation.value(model::curve_interpretation_t::sensitivity);
+    curve.specific.g_t.value(0.2);
+    curve.specific.g_f.value(5.0);
+    curve.specific.v_50.value(0.5);
+    curve.specific.elasticity.value(0.5);
+
+    EXPECT_TRUE(sut(device, profile));
+}
 
 // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
 // case puts that midpoint on a different kind of production sample.
