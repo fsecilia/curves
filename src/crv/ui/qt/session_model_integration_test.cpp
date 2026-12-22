@@ -170,18 +170,20 @@ TEST_P(session_model_quality_integration_test_t, converged_curve_reports_ordinar
     EXPECT_EQ(status.severity(), status_severity_t::info);
 }
 
-// the whole transition of this curve fits inside a few segments of the minimum width
+// The transition of this curve is much narrower than the minimum width, so only the segment around it is limited.
 TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a_warning)
 {
     profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-    std::get<2>(profile.curves.configs).specific.v_50.value(0.001);
+    auto& smooth_gain = std::get<2>(profile.curves.configs).specific;
+    smooth_gain.v_50.value(0.001);
+    smooth_gain.elasticity.value(1000.0);
 
     auto const status = apply_and_save();
 
     EXPECT_EQ(status.severity(), status_severity_t::warning);
     EXPECT_THAT(status.text().toStdString(),
         AllOf(StartsWith("Configuration applied and saved.\n\nWarning: "), HasSubstr("minimum segment width reached: "),
-            HasSubstr("Affected velocities: within 0 to 0.00")));
+            HasSubstr("Affected velocities: within 0.00099"), HasSubstr(" to 0.00100")));
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_quality_integration_test_t,

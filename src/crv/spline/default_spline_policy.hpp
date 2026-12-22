@@ -67,7 +67,7 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     // bounds and constraints
     static constexpr auto depth_max = 4;
     static constexpr auto log2_domain_end = 8;
-    static constexpr auto log2_min_width = -10;
+    static constexpr auto log2_min_width = -16;
     static constexpr auto y_limit_value = int_t{1000};
     static constexpr auto y_limit = scalar_t{y_limit_value};
     static constexpr auto max_segment_count = 1 << (depth_max * 2);

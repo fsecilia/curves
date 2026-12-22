@@ -212,6 +212,19 @@ TEST_P(pipeline_compiler_quality_test_t, converged_curve_has_only_segments_withi
             .meets_requested_tolerance = result->runtime.gain.segment_locator.segment_count()}));
 }
 
+// This transition is resolved only by segments narrower than 2^-10, the earlier minimum width.
+TEST_P(pipeline_compiler_quality_test_t, near_origin_curve_has_only_segments_within_requested_tolerance)
+{
+    author_near_origin_curve();
+
+    auto const result = sut(device, profile);
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->quality.counts,
+        (spline::interval_outcome_counts_t{
+            .meets_requested_tolerance = result->runtime.gain.segment_locator.segment_count()}));
+}
+
 TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_excess)
 {
     author_limited_curve();
