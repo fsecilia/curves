@@ -93,6 +93,7 @@ set(lib_files
     quadrature/construction/assessable_interval.hpp
     quadrature/construction/barycentric_interpolant.hpp
     quadrature/construction/bisector.hpp
+    quadrature/construction/evaluation_noise_allowance.hpp
     quadrature/construction/gap_audit.hpp
     quadrature/construction/monotone_refinement_policy.hpp
     quadrature/construction/parent_audit.hpp
@@ -366,6 +367,7 @@ set(regression_test_files
     quadrature/construction/barycentric_interpolant_test.cpp
     quadrature/construction/bisector_test.cpp
     quadrature/construction/construction_test.cpp
+    quadrature/construction/evaluation_noise_allowance_test.cpp
     quadrature/construction/gap_audit_test.cpp
     quadrature/construction/parent_audit_test.cpp
     quadrature/construction/residual_audit_test.cpp

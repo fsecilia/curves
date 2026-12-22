@@ -243,6 +243,49 @@ TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_exce
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_quality_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
+struct sensitivity_curve_case_t
+{
+    char const* name;
+    model::curves::curve_id_t curve;
+    auto (*configure)(model::profile_t& profile) -> void;
+};
+
+// Valid sensitivity curves whose integration once failed or never finished. Their spline accuracy is not asserted.
+struct pipeline_compiler_sensitivity_test_t : pipeline_compiler_test_t, WithParamInterface<sensitivity_curve_case_t>
+{
+    pipeline_compiler_sensitivity_test_t()
+    {
+        std::get<0>(profile.curves.configs).interpretation.value(model::curve_interpretation_t::sensitivity);
+        std::get<2>(profile.curves.configs).interpretation.value(model::curve_interpretation_t::sensitivity);
+        profile.curves.active.value(GetParam().curve);
+        GetParam().configure(profile);
+    }
+};
+
+TEST_P(pipeline_compiler_sensitivity_test_t, compiles)
+{
+    EXPECT_TRUE(sut(device, profile));
+}
+
+auto synchronous(model::profile_t& profile) -> model::curves::synchronous_t::config_t&
+{
+    return std::get<0>(profile.curves.configs).specific;
+}
+
+sensitivity_curve_case_t const sensitivity_curve_cases[] = {
+    // rounding on the steep transition exceeds the integration tolerance, which refinement cannot fix
+    {"synchronous_steep", model::curves::curve_id_t::synchronous,
+        [](model::profile_t& profile) {
+            std::get<0>(profile.curves.configs).common.scale.output.value(3.0);
+            synchronous(profile).motivity.value(1000.0);
+            synchronous(profile).gamma.value(1000.0);
+            synchronous(profile).smooth.value(0.0625);
+            synchronous(profile).sync_speed.value(200.0);
+        }},
+};
+INSTANTIATE_TEST_SUITE_P(curves, pipeline_compiler_sensitivity_test_t, ValuesIn(sensitivity_curve_cases),
+    test_name_generator_t<sensitivity_curve_case_t>{});
+
 // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
 // case puts that midpoint on a different kind of production sample.
 struct smooth_gain_nan_case_t

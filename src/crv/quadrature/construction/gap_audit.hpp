@@ -14,6 +14,7 @@
 #include <expected>
 #include <iterator>
 #include <numeric>
+#include <utility>
 
 namespace crv::quadrature::construction {
 
@@ -30,14 +31,17 @@ enum class gap_audit_error_t
 //
 // Invalid observations are contract failures that the caller must report. Other failures request subdivision,
 // without changing the rule's integral error estimate. Passing this finite audit is not an accuracy certificate.
-template <std::floating_point t_scalar_t> class gap_audit_t
+template <std::floating_point t_scalar_t, typename t_noise_allowance_t> class gap_audit_t
 {
 public:
     using scalar_t = t_scalar_t;
+    using noise_allowance_t = t_noise_allowance_t;
     using sample_t = construction::sample_t<scalar_t>;
     using segment_t = construction::sampled_segment_t<scalar_t>;
     using refinement_t = construction::sampled_refinement_t<scalar_t>;
     using result_t = std::expected<void, gap_audit_error_t>;
+
+    constexpr explicit gap_audit_t(noise_allowance_t allow_noise) noexcept : allow_noise_{std::move(allow_noise)} {}
 
     /// checks each initially significant gap, then its more uncertain half if warranted
     ///
@@ -138,8 +142,11 @@ private:
         auto const predicted = model(position);
         if (!predicted || !std::isfinite(*predicted)) return std::unexpected{model_evaluation_failed};
 
+        // Integrand noise on the original gap could explain a defect this small, whatever the tolerances.
         auto const defect = abs(value - *predicted);
-        if (!std::isfinite(defect) || exceeds_allowance(original, defect, allowance))
+        if (!std::isfinite(defect)
+            || (exceeds_allowance(original, defect, allowance)
+                && defect > allow_noise_.defect(original.left, original.right)))
         {
             return std::unexpected{residual_exceeds_tolerance};
         }
@@ -184,6 +191,8 @@ private:
         if (!second) return std::unexpected{second.error()};
         return {};
     }
+
+    [[no_unique_address]] noise_allowance_t allow_noise_;
 };
 
 } // namespace crv::quadrature::construction

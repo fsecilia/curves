@@ -46,11 +46,13 @@ template <typename t_scalar_t> struct refinement_predicate_t
     static constexpr auto min_width = epsilon * scalar_t{1024};
     static constexpr auto relative_noise_margin = epsilon * scalar_t{64};
 
-    constexpr auto operator()(auto const& segment, scalar_t area, scalar_t error, int_t depth_limit,
-        bool children_resolved, bool audit_requests_refinement = false) const noexcept -> refinement_decision_t
+    /// applies the limits using a noise floor supplied by the caller
+    ///
+    /// \pre noise_floor is finite and nonnegative
+    constexpr auto decide(auto const& segment, scalar_t noise_floor, scalar_t error, int_t depth_limit,
+        bool children_resolved, bool audit_requests_refinement) const noexcept -> refinement_decision_t
     {
         auto const current_width = segment.right - segment.left;
-        auto const noise_floor = abs(area) * relative_noise_margin;
         auto const local_tolerance = max(segment.tolerance, noise_floor);
         auto const converged = !audit_requests_refinement && error <= local_tolerance;
         auto const structurally_limited
@@ -60,6 +62,13 @@ template <typename t_scalar_t> struct refinement_predicate_t
             .refine = !converged && !structurally_limited,
             .refinement_limited = structurally_limited,
         };
+    }
+
+    /// applies the limits using a noise floor relative to the area
+    constexpr auto operator()(auto const& segment, scalar_t area, scalar_t error, int_t depth_limit,
+        bool children_resolved) const noexcept -> refinement_decision_t
+    {
+        return decide(segment, abs(area) * relative_noise_margin, error, depth_limit, children_resolved, false);
     }
 
     // supplies the refinement predicate to the subdivision loop

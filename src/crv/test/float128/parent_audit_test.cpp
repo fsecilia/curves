@@ -5,6 +5,7 @@
 
 #include "float128.hpp"
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
+#include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/construction/parent_audit.hpp>
 #include <crv/test/test.hpp>
 
@@ -18,7 +19,8 @@ struct float128_parent_audit_test_t : Test
     using refinement_t = construction::sampled_refinement_t<scalar_t>;
     using factory_t = barycentric_interpolant_factory_t<scalar_t>;
 
-    parent_audit_t<scalar_t, factory_t> sut{factory_t{}};
+    using noise_allowance_t = evaluation_noise_allowance_t<scalar_t>;
+    parent_audit_t<scalar_t, factory_t, noise_allowance_t> sut{factory_t{}, noise_allowance_t{}};
 
     static constexpr auto delta = scalar_t{0x1p-80};
 

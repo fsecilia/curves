@@ -32,11 +32,13 @@ enum class parent_audit_error_t
 // Success provides the unchanged model and its ordered observations for further gap auditing. Missing or invalid
 // observations are contract failures that the caller must report. Other failures request subdivision, not a fabricated
 // integral error. Neither outcome certifies the integral or its residuals.
-template <std::floating_point t_scalar_t, typename t_interpolant_factory_t> class parent_audit_t
+template <std::floating_point t_scalar_t, typename t_interpolant_factory_t, typename t_noise_allowance_t>
+class parent_audit_t
 {
 public:
     using scalar_t = t_scalar_t;
     using interpolant_factory_t = t_interpolant_factory_t;
+    using noise_allowance_t = t_noise_allowance_t;
     using interpolant_t = interpolant_factory_t::interpolant_t;
     using segment_t = construction::sampled_segment_t<scalar_t>;
     using refinement_t = construction::sampled_refinement_t<scalar_t>;
@@ -51,8 +53,8 @@ public:
 
     using result_t = std::expected<audited_model_t, parent_audit_error_t>;
 
-    constexpr explicit parent_audit_t(interpolant_factory_t create_interpolant) noexcept
-        : create_interpolant_{std::move(create_interpolant)}
+    constexpr parent_audit_t(interpolant_factory_t create_interpolant, noise_allowance_t allow_noise) noexcept
+        : create_interpolant_{std::move(create_interpolant)}, allow_noise_{std::move(allow_noise)}
     {}
 
     /// builds and challenges a parent model without evaluating new quadrature rules
@@ -122,14 +124,17 @@ public:
                     if (upper->value != sample.value) return std::unexpected{invalid_sample};
                     continue;
                 }
-                auto const width = upper->position - std::prev(upper)->position;
+                auto const lower = std::prev(upper);
+                auto const width = upper->position - lower->position;
                 auto const predicted = (*model)(sample.position);
                 if (!predicted || !std::isfinite(*predicted)) return std::unexpected{model_evaluation_failed};
 
                 // Compare the defect at the scale of its parent-node gap and of a possible mean-integrand query.
-                // These are diagnostic scales, not bounds on the unknown area or on the interpolation error.
+                // These are diagnostic scales, not bounds on the unknown area or on the interpolation error. A defect
+                // that integrand noise could explain is no evidence of either.
                 auto const defect = abs(sample.value - *predicted);
-                if (!std::isfinite(defect) || width * defect > parent.tolerance || fraction * defect > mean_tolerance)
+                auto const exceeds_tolerance = width * defect > parent.tolerance || fraction * defect > mean_tolerance;
+                if (!std::isfinite(defect) || (exceeds_tolerance && defect > allow_noise_.defect(*lower, *upper)))
                 {
                     return std::unexpected{residual_exceeds_tolerance};
                 }
@@ -146,6 +151,7 @@ private:
     }
 
     [[no_unique_address]] interpolant_factory_t create_interpolant_;
+    [[no_unique_address]] noise_allowance_t allow_noise_;
 };
 
 } // namespace crv::quadrature::construction

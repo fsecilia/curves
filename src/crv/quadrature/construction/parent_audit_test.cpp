@@ -60,8 +60,21 @@ struct parent_audit_test_t : Test
     };
     StrictMock<mock_integral_t> integral;
 
-    using sut_t = parent_audit_t<scalar_t, factory_t>;
-    sut_t sut{factory_t{&mock_factory}};
+    struct mock_noise_allowance_t
+    {
+        MOCK_METHOD(scalar_t, defect, (sample_t const&, sample_t const&), (const));
+    };
+    StrictMock<mock_noise_allowance_t> mock_noise_allowance;
+
+    struct noise_allowance_t
+    {
+        mock_noise_allowance_t* mock;
+
+        auto defect(sample_t const& left, sample_t const& right) const -> scalar_t { return mock->defect(left, right); }
+    };
+
+    using sut_t = parent_audit_t<scalar_t, factory_t, noise_allowance_t>;
+    sut_t sut{factory_t{&mock_factory}, noise_allowance_t{&mock_noise_allowance}};
 
     using enum parent_audit_error_t;
 
@@ -106,6 +119,12 @@ struct parent_audit_test_t : Test
             create(ElementsAre(
                 sample_t{first(), first()}, sample_t{5.0, 5.0}, sample_t{7.0, 7.0}, sample_t{last(), last()})))
             .WillOnce(Return(interpolant_t{&mock_interpolant}));
+    }
+
+    // expects the allowance for the parent gap that contains both child samples
+    auto expect_noise_allowance(scalar_t allowance) -> void
+    {
+        EXPECT_CALL(mock_noise_allowance, defect(sample_t{5.0, 5.0}, sample_t{7.0, 7.0})).WillOnce(Return(allowance));
     }
 };
 
@@ -175,6 +194,7 @@ TEST_F(parent_audit_test_t, detects_disagreement_by_integral_tolerance)
     expect_endpoints();
     expect_factory();
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.75));
+    expect_noise_allowance(0.0);
 
     expect_error(sut(integral, parent, refinement, 1.0), residual_exceeds_tolerance);
 }
@@ -186,6 +206,7 @@ TEST_F(parent_audit_test_t, detects_disagreement_by_mean_tolerance)
     expect_factory();
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.5));
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(5.75));
+    expect_noise_allowance(0.0);
 
     expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
 }
@@ -197,6 +218,28 @@ TEST_F(parent_audit_test_t, first_parent_does_not_attenuate_mean_defect)
     expect_endpoints();
     expect_factory();
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.125));
+    expect_noise_allowance(0.0);
+
+    expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
+}
+
+TEST_F(parent_audit_test_t, accepts_defect_equal_to_noise_allowance)
+{
+    expect_endpoints();
+    expect_factory();
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.5));
+    expect_noise_allowance(1.0);
+    EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
+
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+}
+
+TEST_F(parent_audit_test_t, detects_defect_just_above_noise_allowance)
+{
+    expect_endpoints();
+    expect_factory();
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.5));
+    expect_noise_allowance(std::nextafter(1.0, 0.0));
 
     expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
 }

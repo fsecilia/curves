@@ -188,11 +188,20 @@ static_assert(sut(base_segment, base_area, base_error, 5, unresolved).refinement
 static_assert(sut(narrow_segment, base_area, base_error, base_limit, unresolved).refinement_limited);
 
 // Audits can request subdivision even when the quadrature error is within tolerance, but cannot waive any limit.
-static_assert(sut(base_segment, base_area, 0.0, base_limit, resolved, true).refine);
-static_assert(sut(base_segment, base_area, 0.0, 5, resolved, true).refinement_limited);
-static_assert(sut(narrow_segment, base_area, 0.0, base_limit, resolved, true).refinement_limited);
-static_assert(sut(base_segment, base_area, 0.0, base_limit, unresolved, true).refinement_limited);
-static_assert(!sut(base_segment, base_area, 0.0, 5, resolved, true).refine);
+static_assert(sut.decide(base_segment, base_noise, 0.0, base_limit, resolved, true).refine);
+static_assert(sut.decide(base_segment, base_noise, 0.0, 5, resolved, true).refinement_limited);
+static_assert(sut.decide(narrow_segment, base_noise, 0.0, base_limit, resolved, true).refinement_limited);
+static_assert(sut.decide(base_segment, base_noise, 0.0, base_limit, unresolved, true).refinement_limited);
+static_assert(!sut.decide(base_segment, base_noise, 0.0, 5, resolved, true).refine);
+
+// A supplied noise floor replaces the one relative to the area. It accepts equality and nothing above it.
+constexpr auto supplied_noise = base_error;
+static_assert(!sut.decide(base_segment, supplied_noise, base_error, base_limit, resolved, false));
+static_assert(!sut.decide(base_segment, supplied_noise, base_error, base_limit, resolved, false).refinement_limited);
+static_assert(sut.decide(base_segment, supplied_noise, base_error * 2.0, base_limit, resolved, false));
+
+// the requested tolerance still applies when it exceeds the supplied noise floor
+static_assert(!sut.decide(base_segment, 0.0, low_error, base_limit, resolved, false));
 
 } // namespace refinement_predicate_test
 
@@ -464,7 +473,8 @@ struct quadrature_subdivider_interaction_test_t : Test
     struct mock_predicate_t
     {
         virtual ~mock_predicate_t() = default;
-        MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t, bool, bool), (const));
+        MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t, bool), (const));
+        MOCK_METHOD(refinement_decision_t, decide, (segment_t const&, scalar_t, scalar_t, int_t, bool, bool), (const));
     };
     StrictMock<mock_predicate_t> mock_predicate;
 
@@ -472,16 +482,32 @@ struct quadrature_subdivider_interaction_test_t : Test
     {
         using scalar_t = float_t;
         mock_predicate_t* mock;
-        auto operator()(segment_t const& segment, scalar_t area, scalar_t error, int_t depth_limit,
-            bool children_resolved, bool audit_requests_refinement) const -> refinement_decision_t
-        {
-            return mock->call(segment, area, error, depth_limit, children_resolved, audit_requests_refinement);
-        }
         auto operator()(stub_integral_t const&, segment_t const& parent, refinement_t const& refinement,
             int_t depth) const -> refinement_decision_t
         {
-            return (*this)(parent, refinement.refined_integral, refinement.refined_error, depth,
-                refinement.children_resolved, false);
+            return mock->call(
+                parent, refinement.refined_integral, refinement.refined_error, depth, refinement.children_resolved);
+        }
+        auto decide(segment_t const& segment, scalar_t noise_floor, scalar_t error, int_t depth, bool children_resolved,
+            bool audit_requests_refinement) const -> refinement_decision_t
+        {
+            return mock->decide(segment, noise_floor, error, depth, children_resolved, audit_requests_refinement);
+        }
+    };
+
+    struct mock_noise_allowance_t
+    {
+        virtual ~mock_noise_allowance_t() = default;
+        MOCK_METHOD(scalar_t, area, (segment_t const&, refinement_t const&), (const));
+    };
+    StrictMock<mock_noise_allowance_t> mock_noise_allowance;
+
+    struct noise_allowance_t
+    {
+        mock_noise_allowance_t* mock;
+        auto area(segment_t const& parent, refinement_t const& refinement) const -> scalar_t
+        {
+            return mock->area(parent, refinement);
         }
     };
 
@@ -533,18 +559,42 @@ struct quadrature_subdivider_interaction_test_t : Test
     stack_t stack{second, first};
     subdivider_t<segment_t, predicate_t, bisector_t> const sut{
         .should_refine = predicate_t{&mock_predicate}, .bisect = bisector_t{&mock_bisector}};
-    using monotone_policy_t = monotone_refinement_policy_t<predicate_t, audit_t>;
+    using monotone_policy_t = monotone_refinement_policy_t<predicate_t, noise_allowance_t, audit_t>;
     subdivider_t<segment_t, monotone_policy_t, bisector_t> const monotone_sut{
-        .should_refine = monotone_policy_t{predicate_t{&mock_predicate}, audit_t{&mock_audit}},
+        .should_refine = monotone_policy_t{.should_refine = predicate_t{&mock_predicate},
+            .allow_noise = noise_allowance_t{&mock_noise_allowance},
+            .audit_residual = audit_t{&mock_audit}},
         .bisect = bisector_t{&mock_bisector}};
 
     auto expect_accepted(
         segment_t const& parent, scalar_t area, scalar_t error, bool limited, bool children_resolved = true) -> void
     {
         EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement(parent, area, error, children_resolved)));
-        EXPECT_CALL(mock_predicate, call(parent, area, error, depth_limit, children_resolved, false))
+        EXPECT_CALL(mock_predicate, call(parent, area, error, depth_limit, children_resolved))
             .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = limited}));
         EXPECT_CALL(mock_builder, append(parent.right, area, error, limited));
+    }
+
+    // distinguishes the noise floor from every area and error in these tests
+    static constexpr auto noise_floor = scalar_t{0.0625};
+
+    // expects one bisection and the rule comparison that precedes any audit
+    auto expect_monotone_decision(
+        segment_t const& parent, refinement_t const& refinement, refinement_decision_t decision) -> void
+    {
+        EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement));
+        EXPECT_CALL(mock_noise_allowance, area(parent, refinement)).WillOnce(Return(noise_floor));
+        EXPECT_CALL(mock_predicate,
+            decide(parent, noise_floor, refinement.refined_error, depth_limit, refinement.children_resolved, false))
+            .WillOnce(Return(decision));
+    }
+
+    // expects a segment that is limited before any audit
+    auto expect_monotone_limited(segment_t const& parent, scalar_t area, scalar_t error) -> void
+    {
+        expect_monotone_decision(
+            parent, refinement(parent, area, error), {.refine = false, .refinement_limited = true});
+        EXPECT_CALL(mock_builder, append(parent.right, area, error, true));
     }
 };
 
@@ -555,7 +605,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, refines_and_appends_from_left_t
     split.left.samples = {{1.0, 2.0}};
     split.right.samples = {{3.0, 5.0}};
     EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true, false))
+    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true))
         .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
     expect_accepted(split.left, -2.0, 0.0, false);
     expect_accepted(split.right, 0.0, 0.25, true);
@@ -592,16 +642,12 @@ TEST_F(quadrature_subdivider_interaction_test_t, only_audits_otherwise_accepted_
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 3.0);
     auto const first_child = refinement(split.left, 2.0, 0.0);
-    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true, false))
-        .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
-    EXPECT_CALL(mock_bisector, call(split.left)).WillOnce(Return(first_child));
-    EXPECT_CALL(mock_predicate, call(split.left, 2.0, 0.0, depth_limit, true, false))
-        .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = false}));
+    expect_monotone_decision(first, split, {.refine = true, .refinement_limited = false});
+    expect_monotone_decision(split.left, first_child, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(split.left, first_child, 0.25)).WillOnce(Return(false));
     EXPECT_CALL(mock_builder, append(split.left.right, 2.0, 0.0, false));
-    expect_accepted(split.right, 2.0, 0.25, true);
-    expect_accepted(second, 5.0, 0.125, true);
+    expect_monotone_limited(split.right, 2.0, 0.25);
+    expect_monotone_limited(second, 5.0, 0.125);
 
     monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
@@ -610,15 +656,13 @@ TEST_F(quadrature_subdivider_interaction_test_t, audit_requests_subdivision_with
 {
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 0.125);
-    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 0.125, depth_limit, true, false))
-        .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = false}));
+    expect_monotone_decision(first, split, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(first, split, 0.25)).WillOnce(Return(true));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 0.125, depth_limit, true, true))
+    EXPECT_CALL(mock_predicate, decide(first, noise_floor, 0.125, depth_limit, true, true))
         .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
-    expect_accepted(split.left, 2.0, 0.25, true);
-    expect_accepted(split.right, 2.0, 0.25, true);
-    expect_accepted(second, 5.0, 0.125, true);
+    expect_monotone_limited(split.left, 2.0, 0.25);
+    expect_monotone_limited(split.right, 2.0, 0.25);
+    expect_monotone_limited(second, 5.0, 0.125);
 
     monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
@@ -627,14 +671,12 @@ TEST_F(quadrature_subdivider_interaction_test_t, limited_audit_appends_measured_
 {
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 0.125, false);
-    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 0.125, depth_limit, false, false))
-        .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = false}));
+    expect_monotone_decision(first, split, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(first, split, 0.25)).WillOnce(Return(true));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 0.125, depth_limit, false, true))
+    EXPECT_CALL(mock_predicate, decide(first, noise_floor, 0.125, depth_limit, false, true))
         .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = true}));
     EXPECT_CALL(mock_builder, append(first.right, 4.0, 0.125, true));
-    expect_accepted(second, 5.0, 0.125, true);
+    expect_monotone_limited(second, 5.0, 0.125);
 
     monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25);
 }
@@ -643,9 +685,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, audit_failure_propagates_before
 {
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 0.125);
-    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
-    EXPECT_CALL(mock_predicate, call(first, 4.0, 0.125, depth_limit, true, false))
-        .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = false}));
+    expect_monotone_decision(first, split, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(first, split, 0.25)).WillOnce(Throw(exception_t{71}));
 
     EXPECT_THAT([&] { monotone_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit, 0.25); },

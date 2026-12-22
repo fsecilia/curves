@@ -9,6 +9,7 @@
 #include <crv/lib.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
+#include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/construction/monotone_refinement_policy.hpp>
 #include <crv/quadrature/construction/residual_audit.hpp>
 #include <concepts>
@@ -35,10 +36,12 @@ class monotone_antiderivative_factory_t
     using refinement_predicate_t = construction::refinement_predicate_t<t_scalar_t>;
     using bisector_t = construction::bisector_t;
     using interpolant_factory_t = construction::barycentric_interpolant_factory_t<t_scalar_t>;
-    using parent_audit_t = construction::parent_audit_t<t_scalar_t, interpolant_factory_t>;
-    using gap_audit_t = construction::gap_audit_t<t_scalar_t>;
+    using noise_allowance_t = construction::evaluation_noise_allowance_t<t_scalar_t>;
+    using parent_audit_t = construction::parent_audit_t<t_scalar_t, interpolant_factory_t, noise_allowance_t>;
+    using gap_audit_t = construction::gap_audit_t<t_scalar_t, noise_allowance_t>;
     using residual_audit_t = construction::residual_audit_t<t_scalar_t, parent_audit_t, gap_audit_t>;
-    using refinement_policy_t = construction::monotone_refinement_policy_t<refinement_predicate_t, residual_audit_t>;
+    using refinement_policy_t
+        = construction::monotone_refinement_policy_t<refinement_predicate_t, noise_allowance_t, residual_audit_t>;
     using subdivider_t
         = construction::subdivider_t<construction::sampled_segment_t<t_scalar_t>, refinement_policy_t, bisector_t>;
     using stack_seeder_t = construction::stack_seeder_t<t_scalar_t>;
@@ -67,9 +70,11 @@ public:
     /// substitutes the cache builder factory for construction instrumentation
     explicit monotone_antiderivative_factory_t(cache_builder_factory_t cache_builder_factory)
         : integrator_{std::move(cache_builder_factory),
-              subdivider_t{
-                  .should_refine = refinement_policy_t{.should_refine = refinement_predicate_t{},
-                      .audit_residual = residual_audit_t{parent_audit_t{interpolant_factory_t{}}, gap_audit_t{}}},
+              subdivider_t{.should_refine = refinement_policy_t{.should_refine = refinement_predicate_t{},
+                               .allow_noise = noise_allowance_t{},
+                               .audit_residual = residual_audit_t{.audit_parent
+                                   = parent_audit_t{interpolant_factory_t{}, noise_allowance_t{}},
+                                   .audit_gaps = gap_audit_t{noise_allowance_t{}}}},
                   .bisect = bisector_t{}},
               stack_seeder_t{}}
     {}

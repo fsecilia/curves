@@ -9,6 +9,7 @@
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/test/test.hpp>
+#include <cmath>
 #include <concepts>
 #include <gmock/gmock.h>
 #include <type_traits>
@@ -131,6 +132,41 @@ TEST_F(residual_audit_integration_test_t, reports_depth_limited_audit_without_in
     EXPECT_EQ(audited_receipt.max_error, receipt.max_error);
     EXPECT_EQ(audited(domain_end), antiderivative(domain_end));
     EXPECT_TRUE(audited_receipt.refinement_limited);
+}
+
+// covers a steep integrand whose own rounding exceeds the requested tolerance
+//
+// The logarithm's rounding is magnified by the exponent, so nearby values disagree by far more than 1e-10 no matter how
+// finely the interval is divided. Neither the rule comparison nor the audits may treat that as unresolved shape.
+struct evaluation_noise_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    quadrature::monotone_antiderivative_factory_t<scalar_t> factory;
+
+    static constexpr auto domain_end = scalar_t{256};
+    static constexpr auto mean_tolerance = scalar_t{1e-10};
+    static constexpr auto amplitude = scalar_t{1e4};
+    static constexpr auto exponent = scalar_t{1000};
+
+    // power of x relative to the domain end, by way of a rounded logarithm
+    static auto power(scalar_t x) noexcept -> scalar_t
+    {
+        return std::exp(exponent * (std::log(x) - std::log(domain_end)));
+    }
+
+    static auto integrand(scalar_t x) noexcept -> scalar_t { return x == 0 ? 1 : 1 + amplitude * power(x); }
+    static auto mean(scalar_t x) noexcept -> scalar_t { return 1 + amplitude * power(x) / (exponent + 1); }
+};
+
+TEST_F(evaluation_noise_integration_test_t, resolves_steep_shape_without_subdividing_noise)
+{
+    auto const [antiderivative, receipt] = factory(integrand, domain_end, domain_end * mean_tolerance, mean_tolerance);
+
+    EXPECT_FALSE(receipt.refinement_limited);
+    EXPECT_LT(receipt.segment_count, 20);
+    EXPECT_NEAR(antiderivative.mean_integrand(domain_end), mean(domain_end), mean_tolerance);
+    EXPECT_NEAR(antiderivative.mean_integrand(255.9), mean(255.9), mean_tolerance);
+    EXPECT_NEAR(antiderivative.mean_integrand(255.0), mean(255.0), mean_tolerance);
 }
 
 struct antiderivative_factory_cache_builder_integration_test_t : Test

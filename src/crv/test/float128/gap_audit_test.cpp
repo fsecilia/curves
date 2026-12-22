@@ -5,6 +5,7 @@
 
 #include "float128.hpp"
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
+#include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/construction/gap_audit.hpp>
 #include <crv/test/test.hpp>
 
@@ -48,7 +49,8 @@ struct float128_gap_audit_test_t : Test
         samples_t<scalar_t> samples;
     };
 
-    gap_audit_t<scalar_t> sut;
+    using noise_allowance_t = evaluation_noise_allowance_t<scalar_t>;
+    gap_audit_t<scalar_t, noise_allowance_t> sut{noise_allowance_t{}};
     scalar_t const last = std::nextafter(scalar_t{8}, scalar_t{0});
     segment_t parent{.left = 0,
         .right = 8,

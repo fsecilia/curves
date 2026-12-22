@@ -48,7 +48,21 @@ struct gap_audit_test_t : Test
     };
     StrictMock<mock_integral_t> integral;
 
-    gap_audit_t<scalar_t> sut;
+    struct mock_noise_allowance_t
+    {
+        MOCK_METHOD(scalar_t, defect, (sample_t const&, sample_t const&), (const));
+    };
+    StrictMock<mock_noise_allowance_t> mock_noise_allowance;
+
+    struct noise_allowance_t
+    {
+        mock_noise_allowance_t* mock;
+
+        auto defect(sample_t const& left, sample_t const& right) const -> scalar_t { return mock->defect(left, right); }
+    };
+
+    using sut_t = gap_audit_t<scalar_t, noise_allowance_t>;
+    sut_t sut{noise_allowance_t{&mock_noise_allowance}};
     using enum gap_audit_error_t;
 
     static constexpr auto mean_tolerance = 0.5;
@@ -85,7 +99,13 @@ struct gap_audit_test_t : Test
         EXPECT_CALL(mock_interpolant, evaluate(position)).WillOnce(Return(predicted));
     }
 
-    auto run(scalar_t tolerance = mean_tolerance) -> gap_audit_t<scalar_t>::result_t
+    // The strict mock proves that a second probe still uses the allowance of the original gap.
+    auto expect_noise_allowance(sample_t left, sample_t right, scalar_t allowance) -> void
+    {
+        EXPECT_CALL(mock_noise_allowance, defect(left, right)).WillOnce(Return(allowance));
+    }
+
+    auto run(scalar_t tolerance = mean_tolerance) -> sut_t::result_t
     {
         return sut(integral, parent, refinement, audited, tolerance);
     }
@@ -149,6 +169,7 @@ TEST_F(gap_audit_test_t, uses_absolute_variation_for_descending_data)
 TEST_F(gap_audit_test_t, detects_integral_defect_at_first_probe)
 {
     expect_probe(2.0, 1.0, 0.25);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 0.0);
     EXPECT_EQ(run(2.0), std::unexpected{residual_exceeds_tolerance});
 }
 
@@ -156,6 +177,7 @@ TEST_F(gap_audit_test_t, detects_mean_integrand_defect_at_first_probe)
 {
     refinement.left.tolerance = 10.0;
     expect_probe(2.0, 1.0, 0.25);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 0.0);
     EXPECT_EQ(run(), std::unexpected{residual_exceeds_tolerance});
 }
 
@@ -165,7 +187,25 @@ TEST_F(gap_audit_test_t, retains_original_gap_scale_for_second_probe)
     InSequence sequence;
     expect_probe(2.0, 1.5, 1.5);
     expect_probe(1.5, 1.0, 0.625);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 0.0);
     EXPECT_EQ(run(2.0), std::unexpected{residual_exceeds_tolerance});
+}
+
+TEST_F(gap_audit_test_t, accepts_probe_defects_equal_to_noise_allowance)
+{
+    InSequence sequence;
+    expect_probe(2.0, 1.5, 0.5);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 1.0);
+    expect_probe(1.5, 1.0, 0.0);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 1.0);
+    EXPECT_TRUE(run().has_value());
+}
+
+TEST_F(gap_audit_test_t, detects_probe_defect_just_above_noise_allowance)
+{
+    expect_probe(2.0, 1.5, 0.5);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, std::nextafter(1.0, 0.0));
+    EXPECT_EQ(run(), std::unexpected{residual_exceeds_tolerance});
 }
 
 TEST_F(gap_audit_test_t, uses_right_child_tolerance)
@@ -176,6 +216,7 @@ TEST_F(gap_audit_test_t, uses_right_child_tolerance)
     refinement.right.samples = {{7.0, 2.0}};
     refinement.right.tolerance = 0.25;
     expect_probe(6.0, 1.0, 0.5);
+    expect_noise_allowance({5.0, 0.0}, {7.0, 2.0}, 0.0);
     EXPECT_EQ(run(2.0), std::unexpected{residual_exceeds_tolerance});
 }
 
@@ -270,6 +311,7 @@ TEST_F(gap_audit_test_t, detects_mean_defect_when_area_uncertainty_underflows)
     audited.samples = {{0.0, 0.0}, {8 * unit, 0.25}, {15 * unit, 0.25}};
 
     expect_probe(unit, 0.125, 0.0);
+    expect_noise_allowance({0.0, 0.0}, {2 * unit, 0.25}, 0.0);
     EXPECT_EQ(run(0.0625), std::unexpected{residual_exceeds_tolerance});
 }
 
