@@ -7,6 +7,8 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/complex_traits.hpp>
+#include <cmath>
+#include <numbers>
 
 namespace crv {
 
@@ -42,6 +44,26 @@ template <typename value_t> auto complex_step_erf(value_t z) noexcept -> value_t
     {
         return erf(z);
     }
+}
+
+// partial implementation of complex expm1 supporting only enough for complex-step
+//
+// The standard library has no complex expm1. As with complex_step_erf, this is only correct for infinitesimal b in
+// z = a + i*b. It returns real expm1(a) in the real part and the exact first-order tangent, b*e^a, in the imaginary
+// part. Computing exp(z) - 1 instead would cancel near zero, which is what expm1 exists to avoid.
+//
+// Noncomplex value_t delegates to expm1.
+template <typename value_t> auto complex_step_expm1(value_t z) noexcept -> value_t
+{
+    using std::exp;
+    using std::expm1;
+
+    if constexpr (is_complex<value_t>)
+    {
+        auto const a = z.real();
+        return value_t{expm1(a), z.imag() * exp(a)};
+    }
+    else return expm1(z);
 }
 
 } // namespace crv
