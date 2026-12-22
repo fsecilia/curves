@@ -382,7 +382,9 @@ struct quadrature_exception_integration_test_t : Test
         {
             ++state->calls;
             if (state->failing_call == state->calls || state->failing_coordinate == x)
+            {
                 throw exception_t{state->calls, x};
+            }
             return offset + x;
         }
     };

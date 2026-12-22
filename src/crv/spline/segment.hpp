@@ -445,7 +445,9 @@ private:
             for (auto u = narrow_t{0}; u <= width; ++u)
             {
                 if (auto const verdict = bound_piece(bounds_t{.lower = u, .upper = u}); verdict != valid)
+                {
                     return verdict;
+                }
             }
             return valid;
         }

@@ -246,7 +246,9 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
     // conditioned target has analytic mean gain x^alpha/(alpha+1)
     for (auto const x :
         std::array{std::ldexp(scalar_t{1}, -40), std::ldexp(scalar_t{1}, -24), scalar_t{1}, scalar_t{16}})
+    {
         EXPECT_NEAR(built_target.target.gain(x), std::pow(x, alpha) / (alpha + 1.0), 1e-10);
+    }
 }
 
 struct monotone_sensitivity_curve_target_integration_test_t : Test
@@ -479,7 +481,9 @@ struct spline_generator_reuse_integration_test_t : Test
             EXPECT_EQ(locator.segment_end(i), original_locator.segment_end(i));
         }
         for (auto i = int_t{0}; i < spline_t::max_segment_count; ++i)
+        {
             EXPECT_EQ(spline.segments[i].unpacked_segment(), original.segments[i].unpacked_segment());
+        }
         EXPECT_EQ(spline.extend_final_tangent.slope, original.extend_final_tangent.slope);
         EXPECT_EQ(spline.extend_final_tangent.y0, original.extend_final_tangent.y0);
         EXPECT_EQ(spline.extend_final_tangent.x_max_delta, original.extend_final_tangent.x_max_delta);

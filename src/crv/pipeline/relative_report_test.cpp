@@ -40,7 +40,9 @@ struct relative_report_test_t : Test
     {
         if (frame.count() != size) return false;
         for (auto index = std::size_t{0}; index < size; ++index)
+        {
             if (frame.load(index) != expected[index]) return false;
+        }
         return true;
     }
 };

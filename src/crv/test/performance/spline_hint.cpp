@@ -362,7 +362,9 @@ struct segment_hint_policy_t
     static auto evaluate(spline_data_t const& data, hint_t& hint, x_t x) noexcept -> uint64_t
     {
         if (hint.origin <= x && x < hint.end)
+        {
             return evaluate_segment(data.segments[hint.segment_index], x, hint.origin);
+        }
 
         auto const location = data.locator.locate_with_segment_range(x);
         hint = {.segment_index = location.index, .origin = location.origin, .end = location.end};
@@ -532,7 +534,9 @@ auto make_sorted_keys() -> std::array<x_t, benchmark_locator_t::total_key_count>
 {
     auto keys = std::array<x_t, benchmark_locator_t::total_key_count>{};
     for (auto index = std::size_t{0}; index < keys.size(); ++index)
+    {
         keys[index] = x_t{int_cast<int_t>(index + 1) * segment_width};
+    }
     return keys;
 }
 
@@ -604,8 +608,7 @@ auto evaluate_entry(pipeline_data_t& pipeline, std::size_t instance_index, std::
     auto const invalid_count = framing.count > framing.max_vals;
     auto const framing_bits = uint64_t{forced_split} | (uint64_t{invalid_count} << 1);
 
-    if (!pipeline.control.framing.synchronized) [[unlikely]]
-        return framing_bits;
+    if (!pipeline.control.framing.synchronized) [[unlikely]] { return framing_bits; }
 
     leaf_hint_root_policy::prefetch(pipeline.spline, pipeline.state.gain_hint, prefetcher);
 
@@ -653,8 +656,12 @@ auto benchmark_entry(std::vector<pipeline_data_t>& data, std::vector<std::size_t
     _mm_lfence();
 
     for (auto rotation = std::size_t{1}; rotation <= rotations; ++rotation)
+    {
         for (auto const index : order)
+        {
             result ^= evaluate_entry<policy_t>(data[index], index, rotation, motion, prefetcher);
+        }
+    }
 
     _mm_lfence();
     auto const end_cycles = __rdtscp(&aux);
@@ -672,7 +679,9 @@ auto benchmark_entry_median(std::vector<pipeline_data_t>& data, std::vector<std:
     auto results = std::vector<float_t>{};
     results.reserve(trials);
     for (auto trial = std::size_t{0}; trial < trials; ++trial)
+    {
         results.push_back(benchmark_entry<policy_t>(data, order, motion, rotations));
+    }
     std::ranges::sort(results);
     return results[results.size() / 2];
 }
@@ -732,7 +741,9 @@ auto benchmark_median(std::vector<spline_data_t> const& data, std::vector<std::s
     auto results = std::vector<float_t>{};
     results.reserve(trials);
     for (auto trial = std::size_t{0}; trial < trials; ++trial)
+    {
         results.push_back(benchmark<policy_t>(data, order, motion, rotations));
+    }
     std::ranges::sort(results);
     return results[results.size() / 2];
 }

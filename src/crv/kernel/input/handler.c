@@ -229,7 +229,9 @@ static unsigned int crv_input_events(struct input_handle* handle, struct input_v
     decision = crv_input_decide_pipeline_result(result, count, device->max_vals);
 
     if (decision.diagnostic != CRV_INPUT_PIPELINE_DIAGNOSTIC_NONE)
+    {
         crv_input_report_pipeline_diagnostic(decision.diagnostic, result, count, device->max_vals);
+    }
 
     return decision.count;
 }

@@ -26,7 +26,9 @@ auto limiting_reasons(spline::interval_outcome_counts_t const& counts) -> std::s
     };
 
     if (counts.segment_budget_exhausted)
+    {
         append(CRV_TR("segment budget exhausted: {}", counts.segment_budget_exhausted));
+    }
     if (counts.children_below_min_width)
     {
         append(CRV_TR("minimum segment width reached: {}", counts.children_below_min_width));

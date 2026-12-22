@@ -205,14 +205,18 @@ auto common_queries(profile_t const& profile) -> std::vector<scalar_t>
     auto rng = std::mt19937_64{1729};
     for (auto i = int_t{1}; i < 512; ++i) points.push_back(domain_end * static_cast<scalar_t>(i) / 512);
     for (auto i = int_t{}; i < 1024; ++i)
+    {
         points.push_back(domain_end * std::ldexp(static_cast<scalar_t>(rng() >> 11), -53));
+    }
     for (auto i = std::numeric_limits<scalar_t>::min_exponent - std::numeric_limits<scalar_t>::digits;
         i <= policy_t::log2_domain_end; i += 5)
     {
         points.push_back(std::ldexp(scalar_t{1}, i));
     }
     for (auto offset : {-2.0, -0.5, -0.25, 0.0, 0.25, 0.5, 2.0})
+    {
         points.push_back(profile.center + profile.width * offset);
+    }
     points.push_back(std::nextafter(profile.center, scalar_t{0}));
     points.push_back(std::nextafter(profile.center, domain_end));
     std::erase_if(points, [](scalar_t x) { return x < 0 || x > domain_end; });
@@ -506,7 +510,9 @@ auto run_gap_case(std::string_view name, std::string_view path, monotone_gap_t c
     {
         cache_error = std::max(cache_error, mean_error_at(cell.right));
         for (auto k = int_t{1}; k < 16; ++k)
+        {
             queries.push_back(std::lerp(left, cell.right, static_cast<scalar_t>(k) / 16));
+        }
         left = cell.right;
     }
     for (auto x : queries)

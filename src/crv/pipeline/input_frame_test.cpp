@@ -62,7 +62,9 @@ struct input_frame_test_t : Test
         if (actual.count() != size) return false;
 
         for (auto index = std::size_t{0}; index < size; ++index)
+        {
             if (actual.load(index) != expected[index]) return false;
+        }
 
         return true;
     }
