@@ -187,11 +187,18 @@ struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInt
         std::get<2>(profile.curves.configs).interpretation.value(GetParam());
     }
 
-    // puts the whole transition of SmoothGain inside a few segments of the minimum width
-    auto author_limited_curve() -> void
+    // puts the whole transition of SmoothGain near the origin
+    auto author_near_origin_curve() -> void
     {
         profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
         std::get<2>(profile.curves.configs).specific.v_50.value(0.001);
+    }
+
+    // makes the near-origin transition much narrower than the minimum width
+    auto author_limited_curve() -> void
+    {
+        author_near_origin_curve();
+        std::get<2>(profile.curves.configs).specific.elasticity.value(1000.0);
     }
 };
 
