@@ -1253,9 +1253,9 @@ struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_t
         .right = spline_policy_t::domain_end_fixed,
     };
 
-    // The pole is this far past the end of the domain, and the knot is this far before it. The last interval is then
-    // narrower than any that optional refinement would create.
-    static constexpr auto pole_distance_fixed = x_t{1} >> 12;
+    // The gain pole is this far past the end of the domain, and the knot is this far before it in both interpretations.
+    // The last interval is then narrower than any that optional refinement would create.
+    static constexpr auto pole_distance_fixed = x_t{1} >> 18;
     static constexpr auto last_interval = polynomial_error_t{
         .reason = polynomial_reason_t::local_coefficient_not_finite,
         .degree = 3,
@@ -1264,12 +1264,16 @@ struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_t
     };
     static_assert(pole_distance_fixed < spline_policy_t::subdivision_geometry_classifier_t::min_width);
 
-    auto expect_narrow_hyperbola_failure(interpretation_t interpretation, scalar_t numerator) -> void
+    // Quadrature cannot resolve a sensitivity whose pole is as close as the gain's. It would reject the curve before
+    // any interval is built, so this pole is farther away. The last interval is the same.
+    static constexpr auto sensitivity_pole_distance_fixed = x_t{1} >> 8;
+
+    auto expect_narrow_hyperbola_failure(interpretation_t interpretation, x_t pole_distance, scalar_t numerator) -> void
     {
-        auto const pole_distance = from_fixed<scalar_t>(pole_distance_fixed);
         expect_failure(interpretation,
-            reversed_hyperbola_t{{.pole_speed = domain_end + pole_distance, .numerator = numerator}},
-            {domain_end - pole_distance}, last_interval);
+            reversed_hyperbola_t{
+                {.pole_speed = domain_end + from_fixed<scalar_t>(pole_distance), .numerator = numerator}},
+            {domain_end - from_fixed<scalar_t>(pole_distance_fixed)}, last_interval);
     }
 };
 
@@ -1296,12 +1300,13 @@ TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_o
 
 TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflows_local_coefficient)
 {
-    expect_narrow_hyperbola_failure(interpretation_t::gain, std::ldexp(max_value, -40));
+    expect_narrow_hyperbola_failure(interpretation_t::gain, pole_distance_fixed, std::ldexp(max_value, -64));
 }
 
 TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_overflows_local_coefficient)
 {
-    expect_narrow_hyperbola_failure(interpretation_t::sensitivity, std::ldexp(max_value, -20));
+    expect_narrow_hyperbola_failure(
+        interpretation_t::sensitivity, sensitivity_pole_distance_fixed, std::ldexp(max_value, -19));
 }
 
 // A large gain whose transfer is still finite fails later, as an encoding outcome rather than a target failure.
