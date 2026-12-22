@@ -199,6 +199,10 @@ floating-point modes such as `-ffast-math` or `-ffinite-math-only`.
 Use the `_t` suffix for type names. Use the `t_` prefix only when redeclaring a template parameter in a class body would
 otherwise cause a name collision. Do not redeclare template parameters unless necessary.
 
+Reserve the name `construct` for a static member function that constructs its own type, such as
+`input_affine_t::construct()`. It may return the instance inside an expected result or a smart pointer. An object that
+makes instances of other types, such as a factory, uses `create`.
+
 Define named class, struct, union, and enum types separately from their instance declarations. Do not define a type
 inline in a member or variable declaration. This applies to test fixtures and stubs as well as production code. Keep
 nested types in the scope that owns them, and reuse a named type when multiple members have the same intended type.

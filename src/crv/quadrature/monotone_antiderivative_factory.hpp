@@ -109,7 +109,7 @@ public:
         scalar_t mean_tolerance, critical_points_t const& critical_points, int_t depth_limit = default_depth_limit,
         rule_t rule = {}) const -> result_t<integrand_t, rule_t>
     {
-        return construct(std::move(integrand), domain_end, tolerance, mean_tolerance, origin_allowance_t{},
+        return create(std::move(integrand), domain_end, tolerance, mean_tolerance, origin_allowance_t{},
             critical_points, depth_limit, std::move(rule));
     }
 
@@ -129,13 +129,13 @@ public:
         scalar_t mean_tolerance, scalar_t first_query, critical_points_t const& critical_points,
         int_t depth_limit = default_depth_limit, rule_t rule = {}) const -> result_t<integrand_t, rule_t>
     {
-        return construct(std::move(integrand), domain_end, tolerance, mean_tolerance,
+        return create(std::move(integrand), domain_end, tolerance, mean_tolerance,
             origin_allowance_t{.first_query = first_query}, critical_points, depth_limit, std::move(rule));
     }
 
 private:
     template <typename integrand_t, typename rule_t>
-    auto construct(integrand_t integrand, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
+    auto create(integrand_t integrand, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
         origin_allowance_t const& origin_allowance, critical_point_range<scalar_t> auto const& critical_points,
         int_t depth_limit, rule_t rule) const -> result_t<integrand_t, rule_t>
     {
