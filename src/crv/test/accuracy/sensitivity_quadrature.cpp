@@ -258,18 +258,27 @@ auto named_profiles() -> std::vector<profile_t>
     };
 }
 
-// Spans the authored parameter ranges. The wide corpus samples each parameter more densely, for a longer run.
+// Spans the authored parameter ranges. The wide corpus samples most parameters more densely, for a longer run.
 auto corpus(bool wide) -> std::vector<profile_t>
 {
     using values_t = std::vector<scalar_t>;
     auto const pick = [wide](values_t dense, values_t sparse) { return wide ? std::move(dense) : std::move(sparse); };
     auto const scales = pick({1, 3, 10, 30, 100, 300, 1000}, {1, 10, 1000});
+
     auto const motivities = pick({1.01, 1.5, 3, 10, 30, 100, 1000}, {1.5, 30, 1000});
     auto const gammas = pick({0.001, 0.1, 0.5, 1, 2, 5, 10, 100, 1000}, {0.1, 1, 10, 1000});
+    auto const smooths = values_t{0.0625, 0.5, 1};
     auto const sync_speeds = pick({0.001, 0.1, 5, 50, 200, 1000}, {0.001, 5, 200});
-    auto const gains = pick({0.001, 0.2, 1, 10, 500}, {0.2, 500});
+
+    auto const g_ts = pick({0.001, 0.2, 1, 10, 500}, {0.2, 500});
+    auto const gain_ratios = values_t{1.5, 25, 1000};
+    auto const v_50s = values_t{0.001, 0.5, 5, 200};
     auto const elasticities = pick({0.01, 0.1, 0.5, 1, 3, 10, 100, 1000}, {0.1, 1, 1000});
-    auto const accelerations = pick({0.0001, 0.01, 0.2, 1, 10, 100, 1000}, {0.2, 10, 1000});
+
+    auto const baselines = values_t{0, 2.0 / 3, 500};
+    auto const limits = values_t{1.5, 30, 1000};
+    auto const accel_peaks = values_t{0.001, 5, 50, 250};
+    auto const max_accels = pick({0.0001, 0.01, 0.2, 1, 10, 100, 1000}, {0.2, 10, 1000});
 
     auto result = std::vector<profile_t>{};
 
@@ -288,23 +297,23 @@ auto corpus(bool wide) -> std::vector<profile_t>
     {
         for (auto const motivity : motivities)
             for (auto const gamma : gammas)
-                for (auto const smooth : {0.0625, 0.5, 1.0})
+                for (auto const smooth : smooths)
                     for (auto const sync_speed : sync_speeds)
                         append(make_synchronous, synchronous_params_t{motivity, gamma, smooth, sync_speed}, scale);
 
-        for (auto const g_t : gains)
-            for (auto const ratio : {1.5, 25.0, 1000.0})
-                for (auto const v_50 : {0.001, 0.5, 5.0, 200.0})
+        for (auto const g_t : g_ts)
+            for (auto const gain_ratio : gain_ratios)
+                for (auto const v_50 : v_50s)
                     for (auto const elasticity : elasticities)
                     {
-                        if (g_t * ratio > 1000) continue;
-                        append(make_smooth_gain, smooth_gain_params_t{g_t, g_t * ratio, v_50, elasticity}, scale);
+                        if (g_t * gain_ratio > 1000) continue;
+                        append(make_smooth_gain, smooth_gain_params_t{g_t, g_t * gain_ratio, v_50, elasticity}, scale);
                     }
 
-        for (auto const baseline : {0.0, 2.0 / 3, 500.0})
-            for (auto const limit : {1.5, 30.0, 1000.0})
-                for (auto const accel_peak : {0.001, 5.0, 50.0, 250.0})
-                    for (auto const max_accel : accelerations)
+        for (auto const baseline : baselines)
+            for (auto const limit : limits)
+                for (auto const accel_peak : accel_peaks)
+                    for (auto const max_accel : max_accels)
                     {
                         if (limit <= baseline) continue;
                         append(make_log_normal, log_normal_params_t{baseline, limit, accel_peak, max_accel}, scale);
