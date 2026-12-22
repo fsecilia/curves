@@ -123,5 +123,11 @@ TEST_F(composed_curve_test_t, smooth_gain_construction_retains_curve_evaluator)
     EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<smooth_gain_t>>(curve.variant));
 }
 
+TEST_F(composed_curve_test_t, saturating_ramp_construction_retains_curve_evaluator)
+{
+    auto const curve = create_composed_curve<scalar_t>(saturating_ramp_t::config_t{});
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<saturating_ramp_t>>(curve.variant));
+}
+
 } // namespace
 } // namespace crv::model::curves

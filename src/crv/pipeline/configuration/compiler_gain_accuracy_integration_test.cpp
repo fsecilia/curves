@@ -8,6 +8,7 @@
 #include <crv/model/config.hpp>
 #include <crv/model/curves/curves.hpp>
 #include <crv/model/curves/log_normal.hpp>
+#include <crv/model/curves/saturating_ramp.hpp>
 #include <crv/model/curves/smooth_gain.hpp>
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
@@ -23,6 +24,8 @@
 #include <cmath>
 #include <functional>
 #include <numbers>
+#include <ostream>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -36,6 +39,7 @@ struct pipeline_compiler_integration_test_t : Test
     using synchronous_t = model::curves::synchronous_t;
     using log_normal_t = model::curves::log_normal_t;
     using smooth_gain_t = model::curves::smooth_gain_t;
+    using saturating_ramp_t = model::curves::saturating_ramp_t;
 
     model::device_t device;
     model::profile_t profile;
@@ -288,6 +292,60 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_knot_near_domain_end)
     curve.specific.sync_speed.value(sync_speed);
     expect_accurate_runtime(curve, ordinary_bound);
 }
+
+// Saturating Ramp has no critical point at its knee. These cover both ends of the sharpness range, where the knee is
+// most spread out and most abrupt, and a zero baseline, where gain passes through the origin.
+
+struct saturating_ramp_case_t
+{
+    std::string_view name;
+    model::curves::saturating_ramp_t::profile_t profile;
+    float_t baseline;
+    float_t sharpness;
+
+    friend auto operator<<(std::ostream& out, saturating_ramp_case_t const& src) -> std::ostream&
+    {
+        return out << src.name;
+    }
+};
+
+struct pipeline_compiler_saturating_ramp_accuracy_test_t : pipeline_compiler_gain_accuracy_test_t,
+                                                           WithParamInterface<saturating_ramp_case_t>
+{
+    auto expect_accurate_runtime(interpretation_t interpretation) -> void
+    {
+        auto& curve = activate<saturating_ramp_t>(interpretation);
+        curve.specific.profile.value(GetParam().profile);
+        curve.specific.baseline.value(GetParam().baseline);
+        curve.specific.sharpness.value(GetParam().sharpness);
+        pipeline_compiler_gain_accuracy_test_t::expect_accurate_runtime(curve, ordinary_bound);
+    }
+};
+
+TEST_P(pipeline_compiler_saturating_ramp_accuracy_test_t, gain)
+{
+    expect_accurate_runtime(interpretation_t::gain);
+}
+
+TEST_P(pipeline_compiler_saturating_ramp_accuracy_test_t, sensitivity)
+{
+    expect_accurate_runtime(interpretation_t::sensitivity);
+}
+
+saturating_ramp_case_t const saturating_ramp_cases[] = {
+    {"arctan_least_sharp", model::curves::saturating_ramp_t::profile_t::arctan, 1.0, 0.125},
+    {"arctan_sharpest", model::curves::saturating_ramp_t::profile_t::arctan, 1.0, 16.0},
+    {"tanh_least_sharp", model::curves::saturating_ramp_t::profile_t::tanh, 1.0, 0.125},
+    {"tanh_sharpest", model::curves::saturating_ramp_t::profile_t::tanh, 1.0, 16.0},
+    {"exponential_least_sharp", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 0.125},
+    {"exponential_unit_sharpness", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 1.0},
+    {"exponential_sharpest", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 16.0},
+    {"arctan_through_origin", model::curves::saturating_ramp_t::profile_t::arctan, 0.0, 1.0},
+    {"tanh_through_origin", model::curves::saturating_ramp_t::profile_t::tanh, 0.0, 1.0},
+    {"exponential_through_origin", model::curves::saturating_ramp_t::profile_t::exponential, 0.0, 1.0},
+};
+INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accuracy_test_t,
+    ValuesIn(saturating_ramp_cases), test_name_generator_t<saturating_ramp_case_t>{});
 
 // checks the exact anchor at every nonzero segment origin of a near-origin profile
 //

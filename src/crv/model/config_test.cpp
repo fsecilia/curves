@@ -75,6 +75,23 @@ TEST(model_test, round_trip)
     smooth_gain.specific.g_f.value(3.0);
     smooth_gain.specific.elasticity.value(1.25);
 
+    auto& saturating_ramp
+        = std::get<curve_config_t<curves::saturating_ramp_t::config_t>>(expected_root.profile.curves.configs);
+    saturating_ramp.interpretation.value(curve_interpretation_t::gain);
+    saturating_ramp.common.scale.input.value(4.0);
+    saturating_ramp.common.scale.output.value(8.0);
+    saturating_ramp.common.offset.begin.value(5.0);
+    saturating_ramp.common.offset.width.value(4.5);
+    saturating_ramp.common.anchor.mode.value(anchor_mode_t::fixed);
+    saturating_ramp.common.anchor.height.value(5.2);
+    saturating_ramp.common.ceiling.height.value(384.0);
+    saturating_ramp.common.ceiling.width.value(17.0);
+    saturating_ramp.specific.baseline.value(0.0);
+    saturating_ramp.specific.limit.value(4.0);
+    saturating_ramp.specific.slope.value(0.3);
+    saturating_ramp.specific.sharpness.value(2.5);
+    saturating_ramp.specific.profile.value(curves::saturating_ramp_t::profile_t::arctan);
+
     // graphs no longer same
     EXPECT_NE(expected_root, actual_root);
 
@@ -109,6 +126,11 @@ TEST_F(curve_interpretation_config_test_t, log_normal_defaults_to_sensitivity)
 TEST_F(curve_interpretation_config_test_t, smooth_gain_defaults_to_gain)
 {
     EXPECT_EQ(std::get<2>(curves.configs).interpretation.value(), curve_interpretation_t::gain);
+}
+
+TEST_F(curve_interpretation_config_test_t, saturating_ramp_defaults_to_sensitivity)
+{
+    EXPECT_EQ(std::get<3>(curves.configs).interpretation.value(), curve_interpretation_t::sensitivity);
 }
 
 TEST_F(curve_interpretation_config_test_t, reflects_gain_name)

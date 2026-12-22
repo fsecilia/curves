@@ -9,9 +9,11 @@
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/log_normal.hpp>
+#include <crv/model/curves/saturating_ramp.hpp>
 #include <crv/model/curves/smooth_gain.hpp>
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/pipeline.hpp>
+#include <crv/reflection/enum.hpp>
 #include <crv/tuple.hpp>
 #include <cmath>
 
@@ -42,6 +44,11 @@ enum class authored_validation_error_t : uint8_t
     log_normal_accel_peak,
     log_normal_max_accel,
     log_normal_parameters,
+    saturating_ramp_baseline,
+    saturating_ramp_limit,
+    saturating_ramp_slope,
+    saturating_ramp_sharpness,
+    saturating_ramp_profile,
 };
 
 struct authored_validation_result_t
@@ -122,6 +129,10 @@ private:
         else if constexpr (std::same_as<specific_t, model::curves::log_normal_t::config_t>)
         {
             return validate_log_normal(curve_config.specific);
+        }
+        else if constexpr (std::same_as<specific_t, model::curves::saturating_ramp_t::config_t>)
+        {
+            return validate_saturating_ramp(curve_config.specific);
         }
         else
         {
@@ -206,6 +217,28 @@ private:
             || !std::isfinite(params.sigma) || params.sigma <= 0)
         {
             return {.error = authored_validation_error_t::log_normal_parameters};
+        }
+        return {};
+    }
+
+    static auto validate_saturating_ramp(model::curves::saturating_ramp_t::config_t const& config) -> result_t
+    {
+        if (!satisfies_constraint(config.baseline))
+        {
+            return {.error = authored_validation_error_t::saturating_ramp_baseline};
+        }
+        if (!satisfies_constraint(config.limit) || config.limit.value() <= config.baseline.value())
+        {
+            return {.error = authored_validation_error_t::saturating_ramp_limit};
+        }
+        if (!satisfies_constraint(config.slope)) return {.error = authored_validation_error_t::saturating_ramp_slope};
+        if (!satisfies_constraint(config.sharpness))
+        {
+            return {.error = authored_validation_error_t::saturating_ramp_sharpness};
+        }
+        if (!reflection::to_string(config.profile.value()))
+        {
+            return {.error = authored_validation_error_t::saturating_ramp_profile};
         }
         return {};
     }

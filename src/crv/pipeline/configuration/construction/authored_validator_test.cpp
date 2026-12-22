@@ -175,5 +175,66 @@ TEST_F(authored_validator_test_t, accepts_smooth_gain_while_curve_specific_valid
     EXPECT_TRUE(validate());
 }
 
+struct authored_validator_saturating_ramp_test_t : authored_validator_test_t
+{
+    using saturating_ramp_t = model::curves::saturating_ramp_t;
+
+    static constexpr auto nan = std::numeric_limits<float_t>::quiet_NaN();
+
+    saturating_ramp_t::config_t& config = std::get<3>(profile.curves.configs).specific;
+
+    authored_validator_saturating_ramp_test_t()
+    {
+        profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
+    }
+};
+
+TEST_F(authored_validator_saturating_ramp_test_t, accepts_defaults)
+{
+    EXPECT_TRUE(validate());
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, accepts_zero_baseline)
+{
+    config.baseline.value(0.0);
+    EXPECT_TRUE(validate());
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_baseline)
+{
+    config.baseline.value(nan);
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_baseline);
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_limit)
+{
+    config.limit.value(nan);
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_limit);
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_limit_equal_to_baseline)
+{
+    config.limit.value(config.baseline.value());
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_limit);
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_slope)
+{
+    config.slope.value(nan);
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_slope);
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_sharpness)
+{
+    config.sharpness.value(nan);
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_sharpness);
+}
+
+TEST_F(authored_validator_saturating_ramp_test_t, rejects_invalid_profile)
+{
+    config.profile.value(static_cast<saturating_ramp_t::profile_t>(99));
+    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_profile);
+}
+
 } // namespace
 } // namespace crv::pipeline::configuration::construction
