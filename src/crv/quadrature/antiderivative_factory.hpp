@@ -49,7 +49,7 @@ template <typename integrand_t, typename rule_t> struct factory_result_t
 
 // Combines the integrand and rule once. The composition root decides whether the construction view records samples.
 template <typename integrand_t, typename rule_t, typename... refinement_args_t>
-auto construct_antiderivative(integrand_t&& integrand, rule_t&& rule, auto const& integrate, auto const& prepare,
+auto create_antiderivative(integrand_t&& integrand, rule_t&& rule, auto const& integrate, auto const& prepare,
     typename rule_t::scalar_t domain_end, typename rule_t::scalar_t tolerance, int_t depth_limit,
     auto const& critical_points, refinement_args_t const&... refinement_args) -> factory_result_t<integrand_t, rule_t>
 {
@@ -131,7 +131,7 @@ public:
         critical_points_t const& critical_points, int_t depth_limit = default_depth_limit, rule_t rule = {}) const
         -> result_t<integrand_t, rule_t>
     {
-        return detail::construct_antiderivative(std::move(integrand), std::move(rule), integrator_, std::identity{},
+        return detail::create_antiderivative(std::move(integrand), std::move(rule), integrator_, std::identity{},
             domain_end, tolerance, depth_limit, critical_points);
     }
 

@@ -140,7 +140,7 @@ private:
         int_t depth_limit, rule_t rule) const -> result_t<integrand_t, rule_t>
     {
         auto const prepare = [](auto& integral) { return construction::sampled_integral_t{integral}; };
-        return detail::construct_antiderivative(std::move(integrand), std::move(rule), integrator_, prepare, domain_end,
+        return detail::create_antiderivative(std::move(integrand), std::move(rule), integrator_, prepare, domain_end,
             tolerance, depth_limit, critical_points, mean_tolerance, origin_allowance);
     }
 
