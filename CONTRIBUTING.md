@@ -211,9 +211,11 @@ disambiguation. Local aliases such as `using type_t = type_t<...>;` are acceptab
 Omit `typename` in outermost using-declaration definitions where C++26 permits it. Presume moves are nothrow; do not
 condition `noexcept` on nothrow move construction.
 
-Wrap code at 120 columns and format modified C++ files with the repository's clang-format configuration. Use braces
-around an `if` body unless the entire nested statement fits on the same line as the condition. A wrapped return in an
-`if` body requires braces.
+Wrap code at 120 columns and format modified C++ files with the repository's clang-format configuration.
+
+Use braces around the body of `if`, `else`, `for`, `while`, and `do` unless the entire statement, including its body,
+fits on one line. Any body that requires a line break requires braces. This includes a wrapped `return`, and a control
+statement nested in another, so each loop in a multi-line nest has its own braces.
 
 ## Includes
 

@@ -296,28 +296,48 @@ auto corpus(bool wide) -> std::vector<profile_t>
     for (auto const scale : scales)
     {
         for (auto const motivity : motivities)
+        {
             for (auto const gamma : gammas)
+            {
                 for (auto const smooth : smooths)
+                {
                     for (auto const sync_speed : sync_speeds)
+                    {
                         append(make_synchronous, synchronous_params_t{motivity, gamma, smooth, sync_speed}, scale);
+                    }
+                }
+            }
+        }
 
         for (auto const g_t : g_ts)
+        {
             for (auto const gain_ratio : gain_ratios)
+            {
                 for (auto const v_50 : v_50s)
+                {
                     for (auto const elasticity : elasticities)
                     {
                         if (g_t * gain_ratio > 1000) continue;
                         append(make_smooth_gain, smooth_gain_params_t{g_t, g_t * gain_ratio, v_50, elasticity}, scale);
                     }
+                }
+            }
+        }
 
         for (auto const baseline : baselines)
+        {
             for (auto const limit : limits)
+            {
                 for (auto const accel_peak : accel_peaks)
+                {
                     for (auto const max_accel : max_accels)
                     {
                         if (limit <= baseline) continue;
                         append(make_log_normal, log_normal_params_t{baseline, limit, accel_peak, max_accel}, scale);
                     }
+                }
+            }
+        }
     }
     return result;
 }
