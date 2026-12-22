@@ -47,6 +47,7 @@ set(lib_files
     model/curves/log_normal.hpp
     model/curves/power_law.hpp
     model/curves/reversed_hyperbola.hpp
+    model/curves/saturating_ramp.hpp
     model/curves/synchronous.hpp
     model/curves/traits.hpp
     model/domain.hpp
@@ -302,6 +303,7 @@ set(regression_test_files
     model/curves/smooth_gain_test.cpp
     model/curves/power_law_test.cpp
     model/curves/reversed_hyperbola_test.cpp
+    model/curves/saturating_ramp_test.cpp
     model/curves/synchronous_test.cpp
     model/curves/test.hpp
     model/curves/traits_test.cpp

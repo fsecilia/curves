@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT
+
+/// \file
+/// \copyright Copyright (C) 2026 Frank Secilia
+
+#pragma once
+
+#include <crv/lib.hpp>
+#include <crv/math/complex.hpp>
+#include <crv/math/complex_traits.hpp>
+#include <crv/math/jet/jet.hpp>
+#include <crv/math/scalar_traits.hpp>
+#include <crv/model/curve_interpretation.hpp>
+#include <crv/model/curves/traits.hpp>
+#include <crv/model/domain.hpp>
+#include <crv/reflection/constraints.hpp>
+#include <crv/reflection/enum.hpp>
+#include <crv/reflection/param.hpp>
+#include <crv/sequential_enum_name_map.hpp>
+#include <cassert>
+#include <cmath>
+#include <complex>
+#include <concepts>
+#include <limits>
+#include <numbers>
+#include <utility>
+#include <vector>
+
+namespace crv::model::curves {
+
+/// family of ramps that rise from a baseline and level off at a limit
+///
+///     delta = limit - baseline
+///     t = slope*x/delta
+///     z = t^k
+///     f(x) = baseline + delta*F(z)^(1/k)
+///     f'(x) = slope*F'(z)*(F(z)/z)^(1/k - 1)
+///
+/// f starts at baseline with exactly the authored slope, is strictly increasing and strictly concave, and approaches
+/// limit asymptotically. The initial tangent line meets the limit at the knee, x = delta/slope, where t = z = 1.
+///
+/// k is the sharpness of the bend. As k grows, f approaches min(baseline + slope*x, limit). The derivative is smooth
+/// for every finite k, so there is no critical point at the knee.
+///
+/// The profile chooses F, and with it how the curve approaches the limit:
+///
+///     arctan:      F(z) = (2/pi)*atan(pi*z/2),  algebraic tail
+///     tanh:        F(z) = tanh(z),              exponential tail
+///     exponential: F(z) = 1 - exp(-z),          exponential tail
+///
+/// The exponential profile with k = 1 is RawAccel's Natural curve without an input offset. RawAccel's decay_rate is
+/// slope, its limit is limit, and its baseline is always 1.
+///
+/// Interpreted as sensitivity, neither sensitivity nor gain exceeds the limit. Interpreted as gain, gain stays below
+/// the limit, but the resulting sensitivity, f(x) + x*f'(x), overshoots it before settling. Only arctan with k <= 1
+/// avoids that.
+///
+/// baseline temporarily duplicates common output anchoring, which is not finished: the authored graph does not show it
+/// yet. Remove baseline once anchoring covers it. A baseline of 0 must stay reachable, so the ramp can start at 0.
+struct saturating_ramp_t
+{
+    static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
+
+    /// chooses how the ramp approaches its limit
+    ///
+    /// Serialization depends on the reflected names, and the ui depends on the order. This list is append-only.
+    enum class profile_t
+    {
+        arctan,
+        tanh,
+        exponential,
+    };
+
+    //
+    // implementation params
+    //
+
+    template <std::floating_point real_t> struct params_t
+    {
+        using curve_t = saturating_ramp_t;
+
+        real_t baseline;
+        real_t limit;
+        real_t slope;
+        real_t sharpness;
+        profile_t profile;
+
+        constexpr auto operator==(params_t const&) const noexcept -> bool = default;
+    };
+
+    //
+    // evaluator
+    //
+
+    /// evaluates the ramp and its first derivative
+    ///
+    /// Params require slope > 0, sharpness > 0, and limit > baseline. The ui can preview a limit below the baseline
+    /// before validation rejects it. That evaluates to NaN rather than to a plausible curve.
+    template <is_curve_scalar t_scalar_t> class evaluator_t
+    {
+    public:
+        using curve_t = saturating_ramp_t;
+        using scalar_t = t_scalar_t;
+        using real_t = real_type_t<scalar_t>;
+        using jet_t = crv::jet_t<scalar_t>;
+
+        explicit evaluator_t(params_t<real_t> const& params) noexcept
+            : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
+              slope_{params.slope}, rate_{params.slope / delta_}, k_{params.sharpness},
+              r_{real_t{1} / params.sharpness}, profile_{params.profile}
+        {}
+
+        template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t
+        {
+            // The two sides of the knee use different forms of the same function, because z = t^k leaves the range of
+            // real_t for inputs that are well inside it. At k = 16, z underflows by t = 1e-21 and overflows by
+            // t = 1e20.
+            //
+            //     t <= 1: f - baseline = slope*x*(F(z)/z)^(1/k)
+            //
+            //         F(z)/z goes to 1 as z goes to 0. Raising F(z) alone to 1/k would lose the ramp when z underflows.
+            //
+            //     t > 1:  f - baseline = delta*F(z)^(1/k)
+            //
+            //         F(z) goes to 1 as z overflows. F(z)/z would go to 0 instead.
+            //
+            // The forms are equal everywhere, so they only differ by rounding where they meet. Branches are chosen by
+            // the real part, which lets tests differentiate by complex step.
+
+            using std::isinf;
+            using std::pow;
+            using std::real;
+
+            auto const x = primal(input);
+            assert(real(x) >= real_t{0} && "saturating_ramp_t: input must be nonnegative");
+
+            auto const t = x * rate_;
+            auto const z = pow(t, k_);
+
+            if (real(t) <= real_t{1})
+            {
+                // use limit definition: F(z)/z = F'(z) = 1
+                if (real(z) < std::numeric_limits<real_t>::min())
+                {
+                    return result(input, slope_ * x, scalar_t{slope_});
+                }
+
+                auto const [F, dF] = transition(z);
+                auto const ratio = F / z;
+                auto const secant = slope_ * pow(ratio, r_);
+                return result(input, secant * x, secant * dF / ratio);
+            }
+
+            // use limit definition: F(z) = 1, z*F'(z) = 0
+            if (isinf(real(z))) return value_t{scalar_t{limit_}};
+
+            auto const [F, dF] = transition(z);
+            auto const rise = delta_ * pow(F, r_);
+            return result(input, rise, rise * (z * dF / F) / x);
+        }
+
+        /// finite nonnegative input coordinate
+        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<real_t>
+        {
+            return {real_t{0}, std::numeric_limits<real_t>::max()};
+        }
+
+        /// no interior critical points
+        ///
+        /// The knee is analytic for every finite sharpness. Publishing it only constrains the spline to a knot that the
+        /// curve does not need, which costs accuracy at high sharpness.
+        [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
+
+    private:
+        /// F(z) and F'(z)
+        struct transition_t
+        {
+            scalar_t value;
+            scalar_t derivative;
+        };
+
+        /// evaluates the normalized profile
+        ///
+        /// Every profile has F(0) = 0, F'(0) = 1, and F(inf) = 1.
+        [[nodiscard]] auto transition(scalar_t z) const noexcept -> transition_t
+        {
+            using std::atan;
+            using std::exp;
+            using std::tanh;
+
+            static constexpr auto one = real_t{1};
+
+            switch (profile_)
+            {
+                case profile_t::arctan:
+                {
+                    static constexpr auto half_pi = std::numbers::pi_v<real_t> / real_t{2};
+                    auto const u = half_pi * z;
+                    return {atan(u) / half_pi, one / (one + u * u)};
+                }
+
+                case profile_t::tanh:
+                {
+                    // sech^2(z) = 4e^-2z/(1 + e^-2z)^2; 1 - tanh^2(z) would cancel in the tail
+                    auto const e_m2z = exp(real_t{-2} * z);
+                    auto const denominator = one + e_m2z;
+                    return {tanh(z), real_t{4} * e_m2z / (denominator * denominator)};
+                }
+
+                case profile_t::exponential: return {-complex_step_expm1(-z), exp(-z)};
+            }
+            std::unreachable();
+        }
+
+        /// applies the baseline, and the chain rule for jets
+        template <typename value_t>
+        [[nodiscard]] auto result(value_t input, scalar_t rise, scalar_t derivative) const noexcept -> value_t
+        {
+            if constexpr (is_jet<value_t>) return {baseline_ + rise, derivative * tangent(input)};
+            else return baseline_ + rise;
+        }
+
+        real_t baseline_;
+        real_t limit_;
+        real_t delta_; // limit - baseline
+        real_t slope_;
+        real_t rate_; // dt/dx = slope/delta
+        real_t k_; // sharpness
+        real_t r_; // 1/sharpness
+        profile_t profile_;
+    };
+
+    //
+    // frontend config
+    //
+
+    /// authored params
+    ///
+    /// The sharpness range is a design choice, not a numerical limit. Below 1/8, the curve bends so early that it
+    /// stays far below its limit at every useful speed. At 16, the knee is already within 3% of a hard corner, and
+    /// a steep ramp much sharper than that is narrower than the runtime spline can resolve.
+    struct config_t
+    {
+        using curve_t = saturating_ramp_t;
+
+        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, 1e3>> baseline{"baseline", 1.0};
+        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, 1e3>> limit{"limit", 1.5};
+        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> slope{"slope", 0.1};
+        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1.0 / 8, 16.0>> sharpness{
+            "sharpness", 1.0};
+        reflection::param_t<profile_t> profile{"profile", profile_t::exponential};
+
+        template <typename self_t, typename inspector_t>
+        constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
+        {
+            self.baseline.reflect(inspector);
+            self.limit.reflect(inspector);
+            self.slope.reflect(inspector);
+            self.sharpness.reflect(inspector);
+            self.profile.reflect(inspector);
+
+            return std::forward<inspector_t>(inspector);
+        }
+
+        constexpr auto operator==(config_t const&) const noexcept -> bool = default;
+    };
+};
+
+/// converts from frontend config to implementation params
+///
+/// Saturating ramp exposes its mathematical parameters directly, so this is a passthrough.
+template <std::floating_point real_t>
+constexpr auto to_params(saturating_ramp_t::config_t const& config) -> saturating_ramp_t::params_t<real_t>
+{
+    return {
+        .baseline = static_cast<real_t>(config.baseline.value()),
+        .limit = static_cast<real_t>(config.limit.value()),
+        .slope = static_cast<real_t>(config.slope.value()),
+        .sharpness = static_cast<real_t>(config.sharpness.value()),
+        .profile = config.profile.value(),
+    };
+}
+
+} // namespace crv::model::curves
+
+namespace crv::reflection {
+
+/// exposes saturating ramp profiles through generic config reflection
+template <> struct enum_t<model::curves::saturating_ramp_t::profile_t>
+{
+    static constexpr auto map
+        = sequential_enum_name_map<model::curves::saturating_ramp_t::profile_t>("arctan", "tanh", "exponential");
+};
+
+} // namespace crv::reflection
