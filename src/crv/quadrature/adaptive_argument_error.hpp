@@ -24,6 +24,9 @@ enum class adaptive_argument_error_reason_t : uint8_t
     depth_limit_negative,
     mean_tolerance_not_finite,
     mean_tolerance_not_positive,
+    first_query_not_finite,
+    first_query_not_positive,
+    first_query_outside_domain, // at or past the domain end
 };
 
 /// describes refinement limits rejected before integration
@@ -36,6 +39,7 @@ template <std::floating_point scalar_t> struct adaptive_argument_error_t
     scalar_t tolerance;
     int_t depth_limit;
     std::optional<scalar_t> mean_tolerance{};
+    std::optional<scalar_t> first_query{};
 
     constexpr auto operator==(adaptive_argument_error_t const&) const noexcept -> bool = default;
 };
@@ -57,6 +61,9 @@ constexpr auto error_name(adaptive_argument_error_reason_t reason) -> std::strin
         case depth_limit_negative: return "depth_limit_negative";
         case mean_tolerance_not_finite: return "mean_tolerance_not_finite";
         case mean_tolerance_not_positive: return "mean_tolerance_not_positive";
+        case first_query_not_finite: return "first_query_not_finite";
+        case first_query_not_positive: return "first_query_not_positive";
+        case first_query_outside_domain: return "first_query_outside_domain";
     }
     std::unreachable();
 }
@@ -68,6 +75,7 @@ auto diagnostic_message(adaptive_argument_error_t<scalar_t> const& diagnostic) -
     auto message = std::format("adaptive quadrature rejected: {}; tolerance {}, depth limit {}",
         error_name(diagnostic.reason), diagnostic.tolerance, diagnostic.depth_limit);
     if (diagnostic.mean_tolerance) message += std::format(", mean integrand tolerance {}", *diagnostic.mean_tolerance);
+    if (diagnostic.first_query) message += std::format(", first query {}", *diagnostic.first_query);
     return message;
 }
 

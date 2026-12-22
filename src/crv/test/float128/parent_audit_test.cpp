@@ -6,6 +6,7 @@
 #include "float128.hpp"
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
 #include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/parent_audit.hpp>
 #include <crv/test/test.hpp>
 
@@ -57,14 +58,14 @@ struct float128_parent_audit_test_t : Test
 
 TEST_F(float128_parent_audit_test_t, accepts_linear_model_below_float64_precision)
 {
-    EXPECT_TRUE(sut(integral, parent, refinement, delta / 4).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, delta / 4, origin_allowance_t<scalar_t>{}).has_value());
 }
 
 TEST_F(float128_parent_audit_test_t, detects_disagreement_below_float64_precision)
 {
     refinement.right.samples.front().value += delta;
 
-    auto const result = sut(integral, parent, refinement, delta / 4);
+    auto const result = sut(integral, parent, refinement, delta / 4, origin_allowance_t<scalar_t>{});
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), parent_audit_error_t::residual_exceeds_tolerance);
 }

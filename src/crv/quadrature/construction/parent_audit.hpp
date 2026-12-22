@@ -7,6 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/abs.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <algorithm>
 #include <cmath>
@@ -66,7 +67,7 @@ public:
     /// \pre parent and children meet the segment and refinement contracts and cover the same interval in [0, +inf)
     /// \pre mean_tolerance is finite and positive
     constexpr auto operator()(auto const& integral, segment_t const& parent, refinement_t const& refinement,
-        scalar_t mean_tolerance) const -> result_t
+        scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> result_t
     {
         using enum parent_audit_error_t;
         if (parent.samples.empty() || refinement.left.samples.empty() || refinement.right.samples.empty())
@@ -110,7 +111,8 @@ public:
         auto model = create_interpolant_(samples);
         if (!model) return std::unexpected{model_construction_failed};
 
-        auto const fraction = (parent.right - parent.left) / parent.right;
+        auto const tolerance = parent.tolerance * origin_allowance.tolerance_scale(parent.left, parent.right);
+        auto const fraction = (parent.right - parent.left) / origin_allowance.mean_divisor(parent.left, parent.right);
         for (auto const* child : {&refinement.left, &refinement.right})
         {
             for (auto const& sample : child->samples)
@@ -133,7 +135,7 @@ public:
                 // These are diagnostic scales, not bounds on the unknown area or on the interpolation error. A defect
                 // that integrand noise could explain is no evidence of either.
                 auto const defect = abs(sample.value - *predicted);
-                auto const exceeds_tolerance = width * defect > parent.tolerance || fraction * defect > mean_tolerance;
+                auto const exceeds_tolerance = width * defect > tolerance || fraction * defect > mean_tolerance;
                 if (!std::isfinite(defect) || (exceeds_tolerance && defect > allow_noise_.defect(*lower, *upper)))
                 {
                     return std::unexpected{residual_exceeds_tolerance};

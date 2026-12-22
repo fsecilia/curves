@@ -38,8 +38,9 @@ struct residual_audit_test_t : Test
 
     struct mock_parent_audit_t
     {
-        MOCK_METHOD(
-            parent_result_t, call, (integral_t const&, segment_t const&, refinement_t const&, scalar_t), (const));
+        MOCK_METHOD(parent_result_t, call,
+            (integral_t const&, segment_t const&, refinement_t const&, scalar_t, origin_allowance_t<scalar_t> const&),
+            (const));
     };
     StrictMock<mock_parent_audit_t> mock_parent_audit;
 
@@ -47,16 +48,18 @@ struct residual_audit_test_t : Test
     {
         mock_parent_audit_t* mock;
         auto operator()(integral_t const& integral, segment_t const& parent, refinement_t const& refinement,
-            scalar_t tolerance) const -> parent_result_t
+            scalar_t tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> parent_result_t
         {
-            return mock->call(integral, parent, refinement, tolerance);
+            return mock->call(integral, parent, refinement, tolerance, origin_allowance);
         }
     };
 
     struct mock_gap_audit_t
     {
         MOCK_METHOD(gap_result_t, call,
-            (integral_t const&, segment_t const&, refinement_t const&, audited_model_t, scalar_t), (const));
+            (integral_t const&, segment_t const&, refinement_t const&, audited_model_t, scalar_t,
+                origin_allowance_t<scalar_t> const&),
+            (const));
     };
     StrictMock<mock_gap_audit_t> mock_gap_audit;
 
@@ -64,9 +67,10 @@ struct residual_audit_test_t : Test
     {
         mock_gap_audit_t* mock;
         auto operator()(integral_t const& integral, segment_t const& parent, refinement_t const& refinement,
-            audited_model_t model, scalar_t tolerance) const -> gap_result_t
+            audited_model_t model, scalar_t tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const
+            -> gap_result_t
         {
-            return mock->call(integral, parent, refinement, std::move(model), tolerance);
+            return mock->call(integral, parent, refinement, std::move(model), tolerance, origin_allowance);
         }
     };
 
@@ -86,13 +90,15 @@ struct residual_audit_test_t : Test
     };
     audited_model_t const audited{23, {{2.0, 2.0}, {4.0, 4.0}, {6.0, 6.0}}};
     static constexpr auto mean_tolerance = 0.25;
+    static constexpr auto origin_allowance = origin_allowance_t<scalar_t>{.first_query = 0.125};
 
     auto expect_parent() -> void
     {
-        EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance)).WillOnce(Return(audited));
+        EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance, origin_allowance))
+            .WillOnce(Return(audited));
     }
 
-    auto run() const -> bool { return sut(integral, parent, refinement, mean_tolerance); }
+    auto run() const -> bool { return sut(integral, parent, refinement, mean_tolerance, origin_allowance); }
 
     auto error(adaptive_error_reason_t reason) const -> adaptive_error_t<scalar_t>
     {
@@ -104,7 +110,7 @@ TEST_F(residual_audit_test_t, accepts_after_both_audits_pass)
 {
     InSequence sequence;
     expect_parent();
-    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance))
+    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance, origin_allowance))
         .WillOnce(Return(gap_result_t{}));
 
     EXPECT_FALSE(run());
@@ -121,7 +127,7 @@ struct residual_parent_refinement_test_t : residual_audit_test_t, WithParamInter
 
 TEST_P(residual_parent_refinement_test_t, requests_refinement_without_probing_gaps)
 {
-    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance))
+    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance, origin_allowance))
         .WillOnce(Return(std::unexpected{GetParam().reason}));
     EXPECT_TRUE(run());
 }
@@ -149,7 +155,7 @@ TEST_P(residual_gap_refinement_test_t, requests_refinement_after_successful_pare
 {
     InSequence sequence;
     expect_parent();
-    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance))
+    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance, origin_allowance))
         .WillOnce(Return(std::unexpected{GetParam().reason}));
     EXPECT_TRUE(run());
 }
@@ -166,7 +172,7 @@ INSTANTIATE_TEST_SUITE_P(gaps, residual_gap_refinement_test_t, ValuesIn(gap_refi
 
 TEST_F(residual_audit_test_t, reports_missing_primary_samples)
 {
-    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance))
+    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance, origin_allowance))
         .WillOnce(Return(std::unexpected{parent_audit_error_t::missing_primary_samples}));
     EXPECT_THAT([&] { static_cast<void>(run()); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(error(adaptive_error_reason_t::audit_samples_missing)));
@@ -174,7 +180,7 @@ TEST_F(residual_audit_test_t, reports_missing_primary_samples)
 
 TEST_F(residual_audit_test_t, reports_invalid_parent_observation)
 {
-    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance))
+    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance, origin_allowance))
         .WillOnce(Return(std::unexpected{parent_audit_error_t::invalid_sample}));
     EXPECT_THAT([&] { static_cast<void>(run()); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(error(adaptive_error_reason_t::audit_sample_invalid)));
@@ -184,7 +190,7 @@ TEST_F(residual_audit_test_t, reports_invalid_gap_observation)
 {
     InSequence sequence;
     expect_parent();
-    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance))
+    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance, origin_allowance))
         .WillOnce(Return(std::unexpected{gap_audit_error_t::invalid_sample}));
     EXPECT_THAT([&] { static_cast<void>(run()); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(error(adaptive_error_reason_t::audit_sample_invalid)));
@@ -192,7 +198,7 @@ TEST_F(residual_audit_test_t, reports_invalid_gap_observation)
 
 TEST_F(residual_audit_test_t, propagates_parent_exception)
 {
-    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance))
+    EXPECT_CALL(mock_parent_audit, call(integral, parent, refinement, mean_tolerance, origin_allowance))
         .WillOnce(Throw(std::runtime_error{"parent failure"}));
     EXPECT_THAT([&] { static_cast<void>(run()); }, ThrowsMessage<std::runtime_error>(StrEq("parent failure")));
 }
@@ -201,7 +207,7 @@ TEST_F(residual_audit_test_t, propagates_gap_exception)
 {
     InSequence sequence;
     expect_parent();
-    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance))
+    EXPECT_CALL(mock_gap_audit, call(integral, parent, refinement, audited, mean_tolerance, origin_allowance))
         .WillOnce(Throw(std::runtime_error{"gap failure"}));
     EXPECT_THAT([&] { static_cast<void>(run()); }, ThrowsMessage<std::runtime_error>(StrEq("gap failure")));
 }

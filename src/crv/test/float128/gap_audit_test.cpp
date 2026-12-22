@@ -7,6 +7,7 @@
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
 #include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/construction/gap_audit.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/test/test.hpp>
 
 namespace crv::quadrature::construction {
@@ -80,13 +81,13 @@ struct float128_gap_audit_test_t : Test
 
 TEST_F(float128_gap_audit_test_t, accepts_linear_variation_below_float64_precision)
 {
-    EXPECT_TRUE(sut(integral, parent, refinement, audited, delta / 4).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, audited, delta / 4, origin_allowance_t<scalar_t>{}).has_value());
 }
 
 TEST_F(float128_gap_audit_test_t, detects_hidden_monotone_feature_below_float64_precision)
 {
     integral.feature = true;
-    EXPECT_EQ(sut(integral, parent, refinement, audited, delta / 4),
+    EXPECT_EQ(sut(integral, parent, refinement, audited, delta / 4, origin_allowance_t<scalar_t>{}),
         std::unexpected{gap_audit_error_t::residual_exceeds_tolerance});
 }
 

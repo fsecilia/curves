@@ -28,6 +28,15 @@ struct refinement_decision_t
     constexpr auto operator==(refinement_decision_t const&) const noexcept -> bool = default;
 };
 
+/// structural limits on further refinement
+template <typename scalar_t> struct refinement_limits_t
+{
+    int_t depth;
+    scalar_t min_width;
+
+    constexpr auto operator==(refinement_limits_t const&) const noexcept -> bool = default;
+};
+
 /// decides whether a segment should be refined further
 ///
 /// This cannot fail when its inputs meet the contracts of segment_t and refinement_t. The noise margin is below one, so
@@ -47,17 +56,17 @@ template <typename t_scalar_t> struct refinement_predicate_t
     static constexpr auto min_width = epsilon * scalar_t{1024};
     static constexpr auto relative_noise_margin = epsilon * scalar_t{64};
 
-    /// applies the limits using a noise floor supplied by the caller
+    /// applies an error allowance and limits supplied by the caller
     ///
-    /// \pre noise_floor is finite and nonnegative
-    constexpr auto decide(auto const& segment, scalar_t noise_floor, scalar_t error, int_t depth_limit,
-        bool children_resolved, bool audit_requests_refinement) const noexcept -> refinement_decision_t
+    /// \pre allowance is finite and nonnegative
+    constexpr auto decide(auto const& segment, scalar_t allowance, scalar_t error,
+        refinement_limits_t<scalar_t> const& limits, bool children_resolved,
+        bool audit_requests_refinement) const noexcept -> refinement_decision_t
     {
         auto const current_width = segment.right - segment.left;
-        auto const local_tolerance = max(segment.tolerance, noise_floor);
-        auto const converged = !audit_requests_refinement && error <= local_tolerance;
+        auto const converged = !audit_requests_refinement && error <= allowance;
         auto const structurally_limited
-            = !converged && (segment.depth >= depth_limit || current_width <= min_width || !children_resolved);
+            = !converged && (segment.depth >= limits.depth || current_width <= limits.min_width || !children_resolved);
 
         return {
             .refine = !converged && !structurally_limited,
@@ -65,11 +74,12 @@ template <typename t_scalar_t> struct refinement_predicate_t
         };
     }
 
-    /// applies the limits using a noise floor relative to the area
+    /// applies the ordinary limits, allowing the segment's tolerance or noise relative to its area
     constexpr auto operator()(auto const& segment, scalar_t area, scalar_t error, int_t depth_limit,
         bool children_resolved) const noexcept -> refinement_decision_t
     {
-        return decide(segment, abs(area) * relative_noise_margin, error, depth_limit, children_resolved, false);
+        auto const allowance = max(segment.tolerance, abs(area) * relative_noise_margin);
+        return decide(segment, allowance, error, {depth_limit, min_width}, children_resolved, false);
     }
 
     // supplies the refinement predicate to the subdivision loop

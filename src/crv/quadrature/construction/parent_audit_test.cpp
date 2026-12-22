@@ -100,6 +100,7 @@ struct parent_audit_test_t : Test
         .children_resolved = true,
     };
     static constexpr auto mean_tolerance = 0.25;
+    origin_allowance_t<scalar_t> origin_allowance{};
 
     auto first() const -> scalar_t
     {
@@ -136,7 +137,7 @@ TEST_F(parent_audit_test_t, returns_one_parent_model_and_ordered_samples)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.5));
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
 
-    auto const result = sut(integral, parent, refinement, mean_tolerance);
+    auto const result = sut(integral, parent, refinement, mean_tolerance, origin_allowance);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->model.mock, &mock_interpolant);
     EXPECT_THAT(result->samples,
@@ -152,7 +153,7 @@ TEST_F(parent_audit_test_t, samples_exact_origin)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.5));
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
 
-    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance, origin_allowance).has_value());
 }
 
 TEST_F(parent_audit_test_t, reuses_parent_endpoint_and_duplicate_observations)
@@ -164,7 +165,7 @@ TEST_F(parent_audit_test_t, reuses_parent_endpoint_and_duplicate_observations)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.5));
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
 
-    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance, origin_allowance).has_value());
 }
 
 TEST_F(parent_audit_test_t, does_not_challenge_model_at_shared_or_outer_boundary_samples)
@@ -176,7 +177,7 @@ TEST_F(parent_audit_test_t, does_not_challenge_model_at_shared_or_outer_boundary
     expect_endpoints();
     expect_factory();
 
-    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance, origin_allowance).has_value());
 }
 
 TEST_F(parent_audit_test_t, accepts_defect_equal_to_both_tolerances)
@@ -186,7 +187,7 @@ TEST_F(parent_audit_test_t, accepts_defect_equal_to_both_tolerances)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.0));
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
 
-    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance, origin_allowance).has_value());
 }
 
 TEST_F(parent_audit_test_t, detects_disagreement_by_integral_tolerance)
@@ -196,7 +197,7 @@ TEST_F(parent_audit_test_t, detects_disagreement_by_integral_tolerance)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.75));
     expect_noise_allowance(0.0);
 
-    expect_error(sut(integral, parent, refinement, 1.0), residual_exceeds_tolerance);
+    expect_error(sut(integral, parent, refinement, 1.0, origin_allowance), residual_exceeds_tolerance);
 }
 
 TEST_F(parent_audit_test_t, detects_disagreement_by_mean_tolerance)
@@ -208,7 +209,7 @@ TEST_F(parent_audit_test_t, detects_disagreement_by_mean_tolerance)
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(5.75));
     expect_noise_allowance(0.0);
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), residual_exceeds_tolerance);
 }
 
 TEST_F(parent_audit_test_t, first_parent_does_not_attenuate_mean_defect)
@@ -220,7 +221,7 @@ TEST_F(parent_audit_test_t, first_parent_does_not_attenuate_mean_defect)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.125));
     expect_noise_allowance(0.0);
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), residual_exceeds_tolerance);
 }
 
 TEST_F(parent_audit_test_t, accepts_defect_equal_to_noise_allowance)
@@ -231,7 +232,7 @@ TEST_F(parent_audit_test_t, accepts_defect_equal_to_noise_allowance)
     expect_noise_allowance(1.0);
     EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
 
-    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance).has_value());
+    EXPECT_TRUE(sut(integral, parent, refinement, mean_tolerance, origin_allowance).has_value());
 }
 
 TEST_F(parent_audit_test_t, detects_defect_just_above_noise_allowance)
@@ -241,7 +242,61 @@ TEST_F(parent_audit_test_t, detects_defect_just_above_noise_allowance)
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.5));
     expect_noise_allowance(std::nextafter(1.0, 0.0));
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), residual_exceeds_tolerance);
+}
+
+// From the origin, the ordinary scale of either tolerance is the parent's right bound. A first query past it widens
+// both.
+struct parent_audit_origin_test_t : parent_audit_test_t
+{
+    parent_audit_origin_test_t()
+    {
+        parent.left = 0.0;
+        refinement.left.left = 0.0;
+        origin_allowance.first_query = 32.0; // allows twice the ordinary share over [0, 8]
+        expect_endpoints();
+        expect_factory();
+    }
+};
+
+TEST_F(parent_audit_origin_test_t, accepts_defect_equal_to_both_widened_tolerances)
+{
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_interpolant, evaluate(6.5)).WillOnce(Return(6.5));
+
+    // the parent-node gap is 2 wide, so a defect of 0.5 equals 2 * parent.tolerance / 2
+    parent.tolerance = 0.5;
+    EXPECT_TRUE(sut(integral, parent, refinement, 0.25, origin_allowance).has_value());
+}
+
+TEST_F(parent_audit_origin_test_t, detects_disagreement_by_widened_integral_tolerance)
+{
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.75));
+    expect_noise_allowance(0.0);
+
+    parent.tolerance = 0.5;
+    expect_error(sut(integral, parent, refinement, 1.0, origin_allowance), residual_exceeds_tolerance);
+}
+
+TEST_F(parent_audit_origin_test_t, detects_disagreement_by_widened_mean_tolerance)
+{
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(4.75));
+    expect_noise_allowance(0.0);
+
+    parent.tolerance = 10.0;
+    expect_error(sut(integral, parent, refinement, 0.25, origin_allowance), residual_exceeds_tolerance);
+}
+
+TEST_F(parent_audit_test_t, halves_tolerances_before_first_query)
+{
+    // defects of 0.5 meet both ordinary tolerances, as accepts_defect_equal_to_both_tolerances shows
+    origin_allowance.first_query = 5.0;
+    expect_endpoints();
+    expect_factory();
+    EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(5.0));
+    expect_noise_allowance(0.0);
+
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), residual_exceeds_tolerance);
 }
 
 TEST_F(parent_audit_test_t, reports_unrepresentable_model)
@@ -250,7 +305,7 @@ TEST_F(parent_audit_test_t, reports_unrepresentable_model)
     EXPECT_CALL(mock_factory, create(_))
         .WillOnce(Return(std::unexpected{interpolant_error_t::weight_not_representable}));
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), model_construction_failed);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), model_construction_failed);
 }
 
 TEST_F(parent_audit_test_t, reports_unrepresentable_evaluation)
@@ -260,7 +315,7 @@ TEST_F(parent_audit_test_t, reports_unrepresentable_evaluation)
     EXPECT_CALL(mock_interpolant, evaluate(5.5))
         .WillOnce(Return(std::unexpected{interpolant_error_t::evaluation_not_representable}));
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), model_evaluation_failed);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), model_evaluation_failed);
 }
 
 TEST_F(parent_audit_test_t, reports_nonfinite_model_value)
@@ -269,7 +324,7 @@ TEST_F(parent_audit_test_t, reports_nonfinite_model_value)
     expect_factory();
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(limits_t::infinity()));
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), model_evaluation_failed);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), model_evaluation_failed);
 }
 
 TEST_F(parent_audit_test_t, reports_overflowing_defect)
@@ -279,19 +334,19 @@ TEST_F(parent_audit_test_t, reports_overflowing_defect)
     expect_factory();
     EXPECT_CALL(mock_interpolant, evaluate(5.5)).WillOnce(Return(-limits_t::max()));
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), residual_exceeds_tolerance);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), residual_exceeds_tolerance);
 }
 
 TEST_F(parent_audit_test_t, reports_missing_parent_samples)
 {
     parent.samples.clear();
-    expect_error(sut(integral, parent, refinement, mean_tolerance), missing_primary_samples);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), missing_primary_samples);
 }
 
 TEST_F(parent_audit_test_t, reports_missing_child_samples)
 {
     refinement.right.samples.clear();
-    expect_error(sut(integral, parent, refinement, mean_tolerance), missing_primary_samples);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), missing_primary_samples);
 }
 
 TEST_F(parent_audit_test_t, reports_collapsed_model_domain)
@@ -305,19 +360,19 @@ TEST_F(parent_audit_test_t, reports_collapsed_model_domain)
     refinement.right.right = parent.right;
     refinement.right.samples = {{midpoint, midpoint}};
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), insufficient_model_geometry);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), insufficient_model_geometry);
 }
 
 TEST_F(parent_audit_test_t, rejects_nonfinite_parent_coordinate_before_sorting)
 {
     parent.samples.front().position = limits_t::quiet_NaN();
-    expect_error(sut(integral, parent, refinement, mean_tolerance), invalid_sample);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), invalid_sample);
 }
 
 TEST_F(parent_audit_test_t, rejects_conflicting_parent_samples)
 {
     parent.samples.push_back({5.0, 9.0});
-    expect_error(sut(integral, parent, refinement, mean_tolerance), invalid_sample);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), invalid_sample);
 }
 
 TEST_F(parent_audit_test_t, rejects_conflicting_child_sample_at_parent_node)
@@ -326,7 +381,7 @@ TEST_F(parent_audit_test_t, rejects_conflicting_child_sample_at_parent_node)
     expect_endpoints();
     expect_factory();
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), invalid_sample);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), invalid_sample);
 }
 
 TEST_F(parent_audit_test_t, rejects_nonfinite_child_sample)
@@ -335,19 +390,20 @@ TEST_F(parent_audit_test_t, rejects_nonfinite_child_sample)
     expect_endpoints();
     expect_factory();
 
-    expect_error(sut(integral, parent, refinement, mean_tolerance), invalid_sample);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), invalid_sample);
 }
 
 TEST_F(parent_audit_test_t, rejects_nonfinite_endpoint)
 {
     EXPECT_CALL(integral, evaluate_integrand(first())).WillOnce(Return(limits_t::infinity()));
-    expect_error(sut(integral, parent, refinement, mean_tolerance), invalid_sample);
+    expect_error(sut(integral, parent, refinement, mean_tolerance, origin_allowance), invalid_sample);
 }
 
 TEST_F(parent_audit_test_t, propagates_integrand_failure)
 {
     EXPECT_CALL(integral, evaluate_integrand(first())).WillOnce(Throw(std::runtime_error{"integrand failed"}));
-    EXPECT_THROW(static_cast<void>(sut(integral, parent, refinement, mean_tolerance)), std::runtime_error);
+    EXPECT_THROW(
+        static_cast<void>(sut(integral, parent, refinement, mean_tolerance, origin_allowance)), std::runtime_error);
 }
 
 } // namespace

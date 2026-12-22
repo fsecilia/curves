@@ -13,6 +13,7 @@
 #include <gmock/gmock.h>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -93,7 +94,7 @@ struct quadrature_adaptive_integrator_test_t : Test
             (const));
         MOCK_METHOD(void, run_monotone,
             (stack_t & stack, integral_t const& integral, mock_cache_builder_t& cache_builder, int_t depth_limit,
-                scalar_t mean_tolerance),
+                scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance),
             (const));
     };
     StrictMock<mock_subdivider_t> mock_subdivider;
@@ -110,9 +111,9 @@ struct quadrature_adaptive_integrator_test_t : Test
         }
 
         auto run(stack_t& stack, integral_t const& integral, cache_builder_t& cache_builder, int_t depth_limit,
-            scalar_t mean_tolerance) const -> void
+            scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> void
         {
-            mock->run_monotone(stack, integral, *cache_builder.mock, depth_limit, mean_tolerance);
+            mock->run_monotone(stack, integral, *cache_builder.mock, depth_limit, mean_tolerance, origin_allowance);
         }
     };
 
@@ -144,6 +145,7 @@ struct quadrature_adaptive_integrator_test_t : Test
     static constexpr auto integral = integral_t{integrand, rule_t{}};
     static constexpr auto achieved_error = scalar_t{1e-13};
     static constexpr auto max_error = scalar_t{5e-14};
+    static constexpr auto origin_allowance = origin_allowance_t<scalar_t>{.first_query = 0x1p-52};
 
     using sut_t = adaptive_integrator_t<scalar_t, cache_builder_factory_t, subdivider_t, stack_seeder_t>;
     sut_t sut{cache_builder_factory_t{.factory = &mock_cache_builder_factory, .builder = &mock_cache_builder},
@@ -160,8 +162,8 @@ struct quadrature_adaptive_integrator_test_t : Test
                 integral, domain_end, tolerance, critical_points));
         if (mean_tolerance)
         {
-            EXPECT_CALL(
-                mock_subdivider, run_monotone(_, integral, Ref(mock_cache_builder), depth_limit, *mean_tolerance));
+            EXPECT_CALL(mock_subdivider,
+                run_monotone(_, integral, Ref(mock_cache_builder), depth_limit, *mean_tolerance, origin_allowance));
         }
         else EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), depth_limit));
         EXPECT_CALL(mock_cache_builder, finalize())
@@ -184,13 +186,15 @@ TEST_F(quadrature_adaptive_integrator_test_t, orchestrates_dependencies_through_
     EXPECT_EQ(result.cache.domain_end(), domain_end);
 }
 
-TEST_F(quadrature_adaptive_integrator_test_t, forwards_mean_tolerance_without_replacing_integral_tolerance)
+TEST_F(quadrature_adaptive_integrator_test_t,
+    forwards_mean_tolerance_and_origin_allowance_without_replacing_integral_tolerance)
 {
     auto const critical_points = critical_points_t{0.25, 0.33, 1.0};
     auto const mean_tolerance = scalar_t{1e-10};
     expect_integration(critical_points, 0, mean_tolerance);
 
-    auto const result = sut(integral, domain_end, tolerance, depth_limit, critical_points, mean_tolerance);
+    auto const result
+        = sut(integral, domain_end, tolerance, depth_limit, critical_points, mean_tolerance, origin_allowance);
     EXPECT_EQ(result.receipt.requested_tolerance, tolerance);
 }
 
@@ -361,7 +365,10 @@ TEST_P(quadrature_invalid_mean_tolerance_test_t, reports_invalid_mean_tolerance_
     using error_t = adaptive_argument_error_t<scalar_t>;
     auto const param = GetParam();
     EXPECT_THAT(
-        [&] { static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points_t{}, param.value)); },
+        [&] {
+            static_cast<void>(sut(integral, domain_end, tolerance, depth_limit, critical_points_t{}, param.value,
+                origin_allowance_t<scalar_t>{}));
+        },
         throws_diagnostic<error_t>(AllOf(Field(&error_t::reason, param.reason), Field(&error_t::tolerance, tolerance),
             Field(&error_t::depth_limit, depth_limit),
             Field(&error_t::mean_tolerance, Optional(NanSensitiveDoubleEq(param.value))))));
@@ -378,6 +385,61 @@ invalid_mean_tolerance_case_t const invalid_mean_tolerance_cases[] = {
 
 INSTANTIATE_TEST_SUITE_P(arguments, quadrature_invalid_mean_tolerance_test_t, ValuesIn(invalid_mean_tolerance_cases),
     test_name_generator_t<invalid_mean_tolerance_case_t>{});
+
+struct invalid_first_query_case_t
+{
+    char const* name;
+    float_t value;
+    adaptive_argument_error_reason_t reason;
+};
+
+struct quadrature_invalid_first_query_test_t : quadrature_adaptive_integrator_test_t,
+                                               WithParamInterface<invalid_first_query_case_t>
+{
+    static constexpr auto mean_tolerance = scalar_t{1e-10};
+};
+
+TEST_P(quadrature_invalid_first_query_test_t, reports_invalid_first_query_before_using_dependencies)
+{
+    using error_t = adaptive_argument_error_t<scalar_t>;
+    auto const param = GetParam();
+    auto const invalid_allowance = origin_allowance_t<scalar_t>{.first_query = param.value};
+    EXPECT_THAT(
+        [&] {
+            static_cast<void>(sut(
+                integral, domain_end, tolerance, depth_limit, critical_points_t{}, mean_tolerance, invalid_allowance));
+        },
+        throws_diagnostic<error_t>(AllOf(Field(&error_t::reason, param.reason), Field(&error_t::tolerance, tolerance),
+            Field(&error_t::depth_limit, depth_limit), Field(&error_t::mean_tolerance, Optional(mean_tolerance)),
+            Field(&error_t::first_query, Optional(NanSensitiveDoubleEq(param.value))))));
+}
+
+invalid_first_query_case_t const invalid_first_query_cases[] = {
+    {"nan", limits_t::quiet_NaN(), adaptive_argument_error_reason_t::first_query_not_finite},
+    {"positive_infinity", limits_t::infinity(), adaptive_argument_error_reason_t::first_query_not_finite},
+    {"negative_infinity", -limits_t::infinity(), adaptive_argument_error_reason_t::first_query_not_finite},
+    {"zero", 0.0, adaptive_argument_error_reason_t::first_query_not_positive},
+    {"negative_zero", -0.0, adaptive_argument_error_reason_t::first_query_not_positive},
+    {"negative", -0.5, adaptive_argument_error_reason_t::first_query_not_positive},
+    {"domain_end", 256.0, adaptive_argument_error_reason_t::first_query_outside_domain},
+    {"past_domain_end", 512.0, adaptive_argument_error_reason_t::first_query_outside_domain},
+};
+
+INSTANTIATE_TEST_SUITE_P(arguments, quadrature_invalid_first_query_test_t, ValuesIn(invalid_first_query_cases),
+    test_name_generator_t<invalid_first_query_case_t>{});
+
+// an unusable domain end is the partition's error, whatever the first query is
+TEST_F(quadrature_adaptive_integrator_test_t, leaves_invalid_domain_end_to_partition_admission)
+{
+    auto const seq = InSequence{};
+    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_stack_seeder, seed(_, integral, 0.0, tolerance, critical_points_t{}))
+        .WillOnce(Throw(std::runtime_error{"invalid partition"}));
+
+    EXPECT_THROW(
+        static_cast<void>(sut(integral, 0.0, tolerance, depth_limit, critical_points_t{}, 1e-10, origin_allowance)),
+        std::runtime_error);
+}
 
 } // namespace
 } // namespace crv::quadrature::construction

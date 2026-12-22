@@ -96,6 +96,7 @@ set(lib_files
     quadrature/construction/evaluation_noise_allowance.hpp
     quadrature/construction/gap_audit.hpp
     quadrature/construction/monotone_refinement_policy.hpp
+    quadrature/construction/origin_allowance.hpp
     quadrature/construction/parent_audit.hpp
     quadrature/construction/residual_audit.hpp
     quadrature/construction/sampled_integral.hpp
@@ -369,6 +370,7 @@ set(regression_test_files
     quadrature/construction/construction_test.cpp
     quadrature/construction/evaluation_noise_allowance_test.cpp
     quadrature/construction/gap_audit_test.cpp
+    quadrature/construction/origin_allowance_test.cpp
     quadrature/construction/parent_audit_test.cpp
     quadrature/construction/residual_audit_test.cpp
     quadrature/construction/residual_audit_integration_test.cpp

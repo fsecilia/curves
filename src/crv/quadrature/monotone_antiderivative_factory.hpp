@@ -11,6 +11,7 @@
 #include <crv/quadrature/construction/barycentric_interpolant.hpp>
 #include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/construction/monotone_refinement_policy.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/residual_audit.hpp>
 #include <concepts>
 #include <utility>
@@ -37,6 +38,7 @@ class monotone_antiderivative_factory_t
     using bisector_t = construction::bisector_t;
     using interpolant_factory_t = construction::barycentric_interpolant_factory_t<t_scalar_t>;
     using noise_allowance_t = construction::evaluation_noise_allowance_t<t_scalar_t>;
+    using origin_allowance_t = construction::origin_allowance_t<t_scalar_t>;
     using parent_audit_t = construction::parent_audit_t<t_scalar_t, interpolant_factory_t, noise_allowance_t>;
     using gap_audit_t = construction::gap_audit_t<t_scalar_t, noise_allowance_t>;
     using residual_audit_t = construction::residual_audit_t<t_scalar_t, parent_audit_t, gap_audit_t>;
@@ -107,12 +109,41 @@ public:
         scalar_t mean_tolerance, critical_points_t const& critical_points, int_t depth_limit = default_depth_limit,
         rule_t rule = {}) const -> result_t<integrand_t, rule_t>
     {
-        auto const prepare = [](auto& integral) { return construction::sampled_integral_t{integral}; };
-        return detail::construct_antiderivative(std::move(integrand), std::move(rule), integrator_, prepare, domain_end,
-            tolerance, depth_limit, critical_points, mean_tolerance);
+        return construct(std::move(integrand), domain_end, tolerance, mean_tolerance, origin_allowance_t{},
+            critical_points, depth_limit, std::move(rule));
+    }
+
+    /// constructs an antiderivative whose means will only be queried at 0 or from first_query on
+    ///
+    /// Refinement toward the origin stops once it can no longer matter to those queries. See origin_allowance_t. Means
+    /// at positive coordinates before first_query can still be evaluated, but their error was never assessed.
+    ///
+    /// \pre the integrand is monotone on each supplied partition interval between its one-sided endpoints
+    /// \throws adaptive_argument_exception_t<scalar_t> before evaluation if either tolerance, the depth limit, or the
+    /// first query is invalid
+    /// \throws adaptive_exception_t<scalar_t> if an audit observation is missing or invalid, or if refinement is still
+    /// requesting work after the assessment limit
+    template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
+        requires detail::monotone_quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>
+    [[nodiscard]] auto operator()(integrand_t integrand, scalar_t domain_end, scalar_t tolerance,
+        scalar_t mean_tolerance, scalar_t first_query, critical_points_t const& critical_points,
+        int_t depth_limit = default_depth_limit, rule_t rule = {}) const -> result_t<integrand_t, rule_t>
+    {
+        return construct(std::move(integrand), domain_end, tolerance, mean_tolerance,
+            origin_allowance_t{.first_query = first_query}, critical_points, depth_limit, std::move(rule));
     }
 
 private:
+    template <typename integrand_t, typename rule_t>
+    auto construct(integrand_t integrand, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
+        origin_allowance_t const& origin_allowance, critical_point_range<scalar_t> auto const& critical_points,
+        int_t depth_limit, rule_t rule) const -> result_t<integrand_t, rule_t>
+    {
+        auto const prepare = [](auto& integral) { return construction::sampled_integral_t{integral}; };
+        return detail::construct_antiderivative(std::move(integrand), std::move(rule), integrator_, prepare, domain_end,
+            tolerance, depth_limit, critical_points, mean_tolerance, origin_allowance);
+    }
+
     integrator_t integrator_;
 };
 

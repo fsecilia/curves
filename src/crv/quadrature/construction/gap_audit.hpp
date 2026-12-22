@@ -7,6 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/abs.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <algorithm>
 #include <cmath>
@@ -49,11 +50,13 @@ public:
     /// samples augment those observations, but never change the parent model. The shared child boundary is included
     /// exactly, with one-sided observations at the outer bounds supplied by the parent audit.
     ///
+    /// The origin allowance is that of the parent, which both children inherit until they are assessed in turn.
+    ///
     /// \pre audited is the successful parent audit for these inputs
     /// \pre the integrand is monotone on the parent interval (between its one-sided bounds)
     /// \pre mean_tolerance is finite and positive
     constexpr auto operator()(auto const& integral, segment_t const& parent, refinement_t const& refinement,
-        auto audited, scalar_t mean_tolerance) const -> result_t
+        auto audited, scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> result_t
     {
         using enum gap_audit_error_t;
         auto& points = audited.samples;
@@ -88,12 +91,19 @@ public:
             points.insert(middle, {midpoint, value});
         }
 
-        auto const fraction = (parent.right - parent.left) / parent.right;
+        auto const tolerance_scale = origin_allowance.tolerance_scale(parent.left, parent.right);
+        auto const parent_fraction
+            = (parent.right - parent.left) / origin_allowance.mean_divisor(parent.left, parent.right);
         for (auto it = points.begin(); std::next(it) != points.end(); ++it)
         {
             auto const gap = gap_t{*it, *std::next(it)};
             auto const& child = gap.right.position <= midpoint ? refinement.left : refinement.right;
-            auto const allowance = allowance_t{child.tolerance, mean_tolerance, fraction};
+            auto const allowance = allowance_t{
+                .integral = child.tolerance * tolerance_scale,
+                .mean = mean_tolerance,
+                .parent_fraction = parent_fraction,
+                .gap_fraction = gap.width() / origin_allowance.mean_divisor(parent.left, gap.right.position),
+            };
             auto const result = audit_gap(integral, audited.model, gap, allowance);
             if (!result) return result;
         }
@@ -115,14 +125,15 @@ private:
         scalar_t integral;
         scalar_t mean;
         scalar_t parent_fraction;
+        scalar_t gap_fraction;
     };
 
     // Tests the original defect budget without forming potentially tiny products of a tolerance and a width.
-    // In exact arithmetic, width * defect must not exceed min(integral, right * mean, width * mean / fraction).
+    // In exact arithmetic, defect must not exceed min(integral / width, mean / gap_fraction, mean / parent_fraction).
     static constexpr auto exceeds_allowance(gap_t const& gap, scalar_t defect, allowance_t const& allowance) noexcept
         -> bool
     {
-        return gap.width() * defect > allowance.integral || (gap.width() / gap.right.position) * defect > allowance.mean
+        return gap.width() * defect > allowance.integral || allowance.gap_fraction * defect > allowance.mean
             || allowance.parent_fraction * defect > allowance.mean;
     }
 

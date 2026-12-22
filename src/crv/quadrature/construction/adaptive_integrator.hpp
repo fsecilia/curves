@@ -9,6 +9,7 @@
 #include <crv/quadrature/adaptive_argument_error.hpp>
 #include <crv/quadrature/adaptive_integration_receipt.hpp>
 #include <crv/quadrature/antiderivative_cache.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <cmath>
@@ -53,14 +54,16 @@ public:
     /// The tolerance must be finite and positive, and the depth limit nonnegative. At a depth limit of zero, each seed
     /// is still assessed once but never split. Both are checked before any dependency is used. The stack seeder then
     /// rejects an invalid partition by throwing. The monotone refinement policy also requires a finite, positive
-    /// mean tolerance. The integrator remains usable after any failure.
+    /// mean tolerance and an origin allowance. If that has a first query, it must be finite and inside
+    /// (0, domain_end). The integrator remains usable after any failure.
     ///
     /// The cache builder checks every segment and running total as it is accepted, so nothing is left to check when the
     /// cache and receipt are published. A failure before then publishes neither.
     ///
     /// \pre for the monotone construction path, the integrand is monotone on each supplied partition interval
     /// between its one-sided endpoints
-    /// \throws adaptive_argument_exception_t<scalar_t> if either tolerance or the depth limit is invalid
+    /// \throws adaptive_argument_exception_t<scalar_t> if either tolerance, the depth limit, or the first query is
+    /// invalid
     template <typename integral_t, typename... refinement_args_t>
     constexpr auto operator()(integral_t const& integral, scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
         critical_point_range<scalar_t> auto const& critical_points, refinement_args_t const&... refinement_args) const
@@ -68,7 +71,7 @@ public:
     {
         // retain stack capacity and discard any segments left by an interrupted construction
         stack_.clear();
-        admit_arguments(tolerance, depth_limit, refinement_args...);
+        admit_arguments(domain_end, tolerance, depth_limit, refinement_args...);
 
         auto cache_builder = cache_builder_factory_();
 
@@ -100,7 +103,7 @@ private:
         if (depth_limit < int_t{0}) reject(depth_limit_negative);
     }
 
-    static constexpr auto admit_arguments(scalar_t tolerance, int_t depth_limit) -> void
+    static constexpr auto admit_arguments(scalar_t, scalar_t tolerance, int_t depth_limit) -> void
     {
         admit_common_arguments(tolerance, depth_limit, [=](adaptive_argument_error_reason_t reason) {
             throw adaptive_argument_exception_t<scalar_t>{adaptive_argument_error_t<scalar_t>{
@@ -108,18 +111,28 @@ private:
         });
     }
 
-    static constexpr auto admit_arguments(scalar_t tolerance, int_t depth_limit, scalar_t mean_tolerance) -> void
+    static constexpr auto admit_arguments(scalar_t domain_end, scalar_t tolerance, int_t depth_limit,
+        scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) -> void
     {
         using enum adaptive_argument_error_reason_t;
         auto const reject = [=](adaptive_argument_error_reason_t reason) {
             throw adaptive_argument_exception_t<scalar_t>{adaptive_argument_error_t<scalar_t>{.reason = reason,
                 .tolerance = tolerance,
                 .depth_limit = depth_limit,
-                .mean_tolerance = mean_tolerance}};
+                .mean_tolerance = mean_tolerance,
+                .first_query = origin_allowance.first_query}};
         };
         admit_common_arguments(tolerance, depth_limit, reject);
         if (!std::isfinite(mean_tolerance)) reject(mean_tolerance_not_finite);
         if (mean_tolerance <= scalar_t{0}) reject(mean_tolerance_not_positive);
+
+        if (!origin_allowance.first_query) return;
+        auto const first_query = *origin_allowance.first_query;
+        if (!std::isfinite(first_query)) reject(first_query_not_finite);
+        if (first_query <= scalar_t{0}) reject(first_query_not_positive);
+
+        // leave an invalid domain end to partition admission, which reports it as such
+        if (scalar_t{0} < domain_end && domain_end <= first_query) reject(first_query_outside_domain);
     }
 
     [[no_unique_address]] cache_builder_factory_t cache_builder_factory_;

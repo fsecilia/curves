@@ -66,6 +66,7 @@ struct gap_audit_test_t : Test
     using enum gap_audit_error_t;
 
     static constexpr auto mean_tolerance = 0.5;
+    origin_allowance_t<scalar_t> origin_allowance{};
     scalar_t const last = std::nextafter(8.0, 0.0);
 
     segment_t parent{.left = 0.0,
@@ -107,7 +108,7 @@ struct gap_audit_test_t : Test
 
     auto run(scalar_t tolerance = mean_tolerance) -> sut_t::result_t
     {
-        return sut(integral, parent, refinement, audited, tolerance);
+        return sut(integral, parent, refinement, audited, tolerance, origin_allowance);
     }
 };
 
@@ -218,6 +219,43 @@ TEST_F(gap_audit_test_t, uses_right_child_tolerance)
     expect_probe(6.0, 1.0, 0.5);
     expect_noise_allowance({5.0, 0.0}, {7.0, 2.0}, 0.0);
     EXPECT_EQ(run(2.0), std::unexpected{residual_exceeds_tolerance});
+}
+
+// The parent starts at 0, so a first query of 32 doubles its share, and every mean is then taken from 16.
+TEST_F(gap_audit_test_t, first_query_widens_tolerances_from_origin)
+{
+    origin_allowance.first_query = 32.0;
+    expect_probe(2.0, 1.0, 0.0);
+    EXPECT_TRUE(run().has_value());
+}
+
+TEST_F(gap_audit_test_t, detects_integral_defect_by_widened_tolerance)
+{
+    origin_allowance.first_query = 32.0;
+    expect_probe(2.0, 1.0, -0x1p-40);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 0.0);
+    EXPECT_EQ(run(2.0), std::unexpected{residual_exceeds_tolerance});
+}
+
+TEST_F(gap_audit_test_t, detects_mean_integrand_defect_by_widened_tolerance)
+{
+    origin_allowance.first_query = 32.0;
+    refinement.left.tolerance = 10.0;
+    expect_probe(2.0, 1.0, -0x1p-40);
+    expect_noise_allowance({1.0, 0.0}, {3.0, 2.0}, 0.0);
+    EXPECT_EQ(run(), std::unexpected{residual_exceeds_tolerance});
+}
+
+// The right child does not touch 0, but it shares its parent's allowance until it is assessed in turn.
+TEST_F(gap_audit_test_t, right_child_inherits_parent_allowance)
+{
+    origin_allowance.first_query = 32.0;
+    audited.samples = {{0.0, 0.0}, {4.0, 0.0}, {5.0, 0.0}, {last, 2.0}};
+    refinement.left.samples = {{2.0, 0.0}};
+    refinement.right.samples = {{7.0, 2.0}};
+    refinement.right.tolerance = 0.5;
+    expect_probe(6.0, 1.0, 0.5);
+    EXPECT_TRUE(run().has_value());
 }
 
 TEST_F(gap_audit_test_t, includes_exact_child_boundary_if_not_already_observed)

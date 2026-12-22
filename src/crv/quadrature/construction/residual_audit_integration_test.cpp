@@ -8,9 +8,11 @@
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <concepts>
@@ -196,6 +198,96 @@ TEST_F(assessment_budget_integration_test_t, fails_explicitly_when_refinement_ne
         throws_diagnostic<adaptive_error_t<scalar_t>>(
             Field(&adaptive_error_t<scalar_t>::reason, adaptive_error_reason_t::assessment_budget_exhausted)));
     EXPECT_EQ(evaluations, budgeted_evaluations);
+}
+
+// Small powers of x approach the origin so slowly that the interval touching 0 cannot meet a tolerance proportional to
+// its width.
+struct origin_allowance_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    using factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    factory_t factory;
+
+    static constexpr auto domain_end = scalar_t{256};
+    static constexpr auto mean_tolerance = scalar_t{1e-10};
+    static constexpr auto area_tolerance = domain_end * mean_tolerance;
+    static constexpr auto first_query = scalar_t{0x1p-52};
+    static constexpr auto depth_limit = int_t{64};
+    static constexpr auto no_critical_points = std::array<scalar_t, 0>{};
+
+    struct power_t
+    {
+        scalar_t exponent;
+
+        auto operator()(scalar_t x) const noexcept -> scalar_t { return std::pow(x, exponent); }
+        auto mean(scalar_t x) const noexcept -> scalar_t { return std::pow(x, exponent) / (exponent + 1); }
+    };
+
+    // jumps at the origin, which is the slowest that the interval touching 0 can converge
+    struct onset_t
+    {
+        scalar_t height;
+
+        auto operator()(scalar_t x) const noexcept -> scalar_t { return x > 0 ? height : 0; }
+    };
+
+    // builds with a known first query
+    auto build(auto const& integrand) const
+    {
+        return factory(
+            integrand, domain_end, area_tolerance, mean_tolerance, first_query, no_critical_points, depth_limit);
+    }
+};
+
+struct origin_allowance_power_integration_test_t : origin_allowance_integration_test_t, WithParamInterface<float_t>
+{
+    power_t const power{GetParam()};
+};
+
+TEST_P(origin_allowance_power_integration_test_t, resolves_means_from_first_query)
+{
+    auto const [antiderivative, receipt] = build(power);
+
+    EXPECT_FALSE(receipt.refinement_limited);
+    for (auto const x : {first_query, 0x1p-51, 0x1p-40, 0x1p-26, 1e-3, 1.0, 100.0, domain_end})
+    {
+        EXPECT_NEAR(antiderivative.mean_integrand(x), power.mean(x), mean_tolerance);
+    }
+}
+
+TEST_P(origin_allowance_power_integration_test_t, remains_limited_without_first_query)
+{
+    auto const [antiderivative, receipt]
+        = factory(power, domain_end, area_tolerance, mean_tolerance, no_critical_points, depth_limit);
+
+    EXPECT_TRUE(receipt.refinement_limited);
+}
+
+INSTANTIATE_TEST_SUITE_P(exponents, origin_allowance_power_integration_test_t, Values(0.5, 0.1, 0.01));
+
+TEST_F(origin_allowance_integration_test_t, onset_converges_within_origin_depth_limit)
+{
+    auto const [antiderivative, receipt] = build(onset_t{1e6});
+
+    EXPECT_FALSE(receipt.refinement_limited);
+    EXPECT_LE(receipt.segment_count, construction::origin_allowance_t<scalar_t>::depth_limit + 1);
+    EXPECT_NEAR(antiderivative.mean_integrand(first_query), 1e6, 1e6 * 0x1p-46);
+}
+
+TEST_F(origin_allowance_integration_test_t, onset_past_origin_depth_limit_is_reported)
+{
+    auto const [antiderivative, receipt] = build(onset_t{1e12});
+
+    EXPECT_TRUE(receipt.refinement_limited);
+    EXPECT_EQ(receipt.segment_count, construction::origin_allowance_t<scalar_t>::depth_limit + 1);
+}
+
+// the exemption covers one interval at each depth, so an unbounded integrand still cannot branch without limit
+TEST_F(origin_allowance_integration_test_t, unbounded_onset_is_reported)
+{
+    auto const [antiderivative, receipt] = build([](scalar_t x) { return x > 0 ? -1 / std::sqrt(x) : -0x1p600; });
+
+    EXPECT_TRUE(receipt.refinement_limited);
 }
 
 struct antiderivative_factory_cache_builder_integration_test_t : Test

@@ -8,6 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/construction/gap_audit.hpp>
+#include <crv/quadrature/construction/origin_allowance.hpp>
 #include <crv/quadrature/construction/parent_audit.hpp>
 #include <concepts>
 #include <utility>
@@ -36,14 +37,14 @@ template <std::floating_point t_scalar_t, typename t_parent_audit_t, typename t_
     /// \pre mean_tolerance is finite and positive
     /// \throws adaptive_exception_t<scalar_t> if primary samples are missing or an observation is invalid
     constexpr auto operator()(auto const& integral, segment_t const& parent, refinement_t const& refinement,
-        scalar_t mean_tolerance) const -> bool
+        scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> bool
     {
         auto const reject = [&](adaptive_error_reason_t reason) {
             throw adaptive_exception_t<scalar_t>{
                 adaptive_error_t<scalar_t>{.reason = reason, .left = parent.left, .right = parent.right}};
         };
 
-        auto model = audit_parent(integral, parent, refinement, mean_tolerance);
+        auto model = audit_parent(integral, parent, refinement, mean_tolerance, origin_allowance);
         if (!model)
         {
             using enum parent_audit_error_t;
@@ -59,7 +60,8 @@ template <std::floating_point t_scalar_t, typename t_parent_audit_t, typename t_
             std::unreachable();
         }
 
-        auto const result = audit_gaps(integral, parent, refinement, std::move(*model), mean_tolerance);
+        auto const result
+            = audit_gaps(integral, parent, refinement, std::move(*model), mean_tolerance, origin_allowance);
         if (result) return false;
 
         using enum gap_audit_error_t;
