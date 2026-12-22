@@ -37,4 +37,10 @@ if (TARGET float128)
     )
     target_link_libraries(accuracy_quadrature PRIVATE lib float128)
     set_target_properties(accuracy_quadrature PROPERTIES CXX_EXTENSIONS TRUE)
+
+    add_executable(accuracy_sensitivity_quadrature
+        sensitivity_quadrature.cpp
+    )
+    target_link_libraries(accuracy_sensitivity_quadrature PRIVATE lib float128)
+    set_target_properties(accuracy_sensitivity_quadrature PROPERTIES CXX_EXTENSIONS TRUE)
 endif()
