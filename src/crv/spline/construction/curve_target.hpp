@@ -12,6 +12,7 @@
 #include <crv/ranges.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/gain_tolerance_error.hpp>
+#include <array>
 #include <cmath>
 #include <concepts>
 #include <type_traits>
@@ -97,6 +98,9 @@ struct gain_curve_target_builder_t
 /// coordinates. The target checks only what it computes itself, and the input tangent that the antiderivative never
 /// sees. A failure there throws curve_target_exception_t<scalar_t>. Exceptions from the antiderivative propagate
 /// unchanged.
+///
+/// If the antiderivative was built for a known first query, its mean was not assessed at positive coordinates before
+/// that. The target rejects those instead of returning a gain of unknown accuracy. The origin is always valid.
 template <typename t_antiderivative_t> struct sensitivity_curve_target_t
 {
     using antiderivative_t = t_antiderivative_t;
@@ -104,25 +108,42 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
     using jet_t = crv::jet_t<scalar_t>;
 
     antiderivative_t antiderivative;
+    scalar_t first_query = 0; // zero accepts every coordinate
 
-    constexpr auto gain(scalar_t x) const -> scalar_t { return antiderivative.mean_integrand(x); }
+    /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query
+    constexpr auto gain(scalar_t x) const -> scalar_t { return assessed_gain(curve_target_operation_t::gain, x); }
 
-    /// \throws curve_target_exception_t<scalar_t> if T(x) is not finite
+    /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query, or if T(x) is not finite
     constexpr auto transfer(scalar_t x) const -> scalar_t
     {
-        return require_finite_result(x * gain(x), curve_target_operation_t::transfer, x);
+        constexpr auto operation = curve_target_operation_t::transfer;
+        return require_finite_result(x * assessed_gain(operation, x), operation, x);
     }
 
-    /// \throws curve_target_exception_t<scalar_t> if the input tangent, T(x), or the resulting tangent is not finite
+    /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query, or if the input tangent,
+    /// T(x), or the resulting tangent is not finite
     constexpr auto transfer(jet_t x) const -> jet_t
     {
         constexpr auto operation = curve_target_operation_t::transfer_jet;
         auto const primal_x = primal(x);
         require_finite(tangent(x), curve_target_error_reason_t::input_tangent_not_finite, operation, primal_x);
 
-        auto const effective_gain = gain(primal_x);
+        auto const effective_gain = assessed_gain(operation, primal_x);
         auto const result = jet_t{primal_x * effective_gain, antiderivative.derivative(primal_x) * tangent(x)};
         return require_finite_result(result, operation, primal_x);
+    }
+
+private:
+    constexpr auto assessed_gain(curve_target_operation_t operation, scalar_t x) const -> scalar_t
+    {
+        if (scalar_t{0} < x && x < first_query)
+        {
+            throw curve_target_exception_t<scalar_t>{
+                curve_target_error_t<scalar_t>{.reason = curve_target_error_reason_t::coordinate_before_first_query,
+                    .operation = operation,
+                    .coordinate = x}};
+        }
+        return antiderivative.mean_integrand(x);
     }
 };
 
@@ -179,11 +200,12 @@ namespace detail {
 
 // constructs the conditioned target and forwards the quadrature receipt
 template <typename antiderivative_t, typename integration_result_t>
-auto make_sensitivity_target(integration_result_t&& result)
+auto make_sensitivity_target(integration_result_t&& result, typename antiderivative_t::scalar_t first_query = 0)
     -> sensitivity_curve_target_result_t<sensitivity_curve_target_t<antiderivative_t>>
 {
     return {
-        .target = sensitivity_curve_target_t<antiderivative_t>{std::move(result.antiderivative)},
+        .target = sensitivity_curve_target_t<antiderivative_t>{.antiderivative = std::move(result.antiderivative),
+            .first_query = first_query},
         .achieved_error = result.receipt.achieved_error,
         .max_error = result.receipt.max_error,
         .refinement_limited = result.receipt.refinement_limited,
@@ -242,6 +264,7 @@ template <typename t_antiderivative_factory_t> struct monotone_sensitivity_curve
 
     [[no_unique_address]] antiderivative_factory_t build_antiderivative;
     scalar_t gain_tolerance;
+    scalar_t first_query; // smallest positive coordinate at which the target will be used
     int_t depth_limit;
 
     template <typename curve_t>
@@ -252,10 +275,7 @@ template <typename t_antiderivative_factory_t> struct monotone_sensitivity_curve
 
     template <typename curve_t> auto operator()(curve_t curve, scalar_t domain_end) const -> result_t<curve_t>
     {
-        auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
-        auto result
-            = build_antiderivative(std::move(curve), domain_end, integral_tolerance, gain_tolerance, depth_limit);
-        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
+        return (*this)(std::move(curve), domain_end, std::array<scalar_t, 0>{});
     }
 
     template <typename curve_t>
@@ -263,9 +283,9 @@ template <typename t_antiderivative_factory_t> struct monotone_sensitivity_curve
         -> result_t<curve_t>
     {
         auto const integral_tolerance = gain_tolerance_to_integral_tolerance(domain_end, gain_tolerance);
-        auto result = build_antiderivative(
-            std::move(curve), domain_end, integral_tolerance, gain_tolerance, critical_points, depth_limit);
-        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result));
+        auto result = build_antiderivative(std::move(curve), domain_end, integral_tolerance, gain_tolerance,
+            first_query, critical_points, depth_limit);
+        return detail::make_sensitivity_target<antiderivative_t<curve_t>>(std::move(result), first_query);
     }
 };
 

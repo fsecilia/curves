@@ -12,6 +12,8 @@
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>
+#include <ranges>
+#include <vector>
 
 namespace crv::spline {
 namespace {
@@ -495,6 +497,45 @@ TEST_P(sensitivity_curve_target_nonfinite_test_t, transfer_jet_rejects_input_tan
         throws_target_error(target_reason_t::input_tangent_not_finite, target_operation_t::transfer_jet, 3.0));
 }
 
+// the mock antiderivative also proves that no unassessed mean is evaluated
+struct sensitivity_curve_target_first_query_test_t : sensitivity_curve_target_exception_test_t
+{
+    static constexpr auto first_query = scalar_t{2};
+    static constexpr auto before = scalar_t{1.5};
+
+    sensitivity_curve_target_first_query_test_t() { sut.first_query = first_query; }
+};
+
+TEST_F(sensitivity_curve_target_first_query_test_t, gain_rejects_coordinate_before_first_query)
+{
+    EXPECT_THAT([&] { sut.gain(before); },
+        throws_target_error(target_reason_t::coordinate_before_first_query, target_operation_t::gain, before));
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, transfer_scalar_rejects_coordinate_before_first_query)
+{
+    EXPECT_THAT([&] { sut.transfer(before); },
+        throws_target_error(target_reason_t::coordinate_before_first_query, target_operation_t::transfer, before));
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, transfer_jet_rejects_coordinate_before_first_query)
+{
+    EXPECT_THAT([&] { sut.transfer(jet_t{before, 1.0}); },
+        throws_target_error(target_reason_t::coordinate_before_first_query, target_operation_t::transfer_jet, before));
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, accepts_first_query)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(first_query)).WillOnce(Return(5.0));
+    EXPECT_EQ(sut.gain(first_query), 5.0);
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, accepts_origin)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(0.0)).WillOnce(Return(5.0));
+    EXPECT_EQ(sut.gain(0.0), 5.0);
+}
+
 INSTANTIATE_TEST_SUITE_P(values, sensitivity_curve_target_nonfinite_test_t, ValuesIn(nonfinite_value_cases),
     test_name_generator_t<nonfinite_value_case_t>{});
 
@@ -659,6 +700,7 @@ struct monotone_sensitivity_curve_target_builder_test_t : Test
     static constexpr auto domain_end = scalar_t{64};
     static constexpr auto gain_tolerance = scalar_t{0x1p-30};
     static constexpr auto integral_tolerance = scalar_t{0x1p-24};
+    static constexpr auto first_query = scalar_t{0x1p-10};
     static constexpr auto depth_limit = int_t{37};
     using critical_points_t = std::array<scalar_t, 2>;
     static constexpr auto critical_points = critical_points_t{3.0, 7.0};
@@ -666,9 +708,8 @@ struct monotone_sensitivity_curve_target_builder_test_t : Test
     struct mock_antiderivative_factory_t
     {
         virtual ~mock_antiderivative_factory_t() = default;
-        MOCK_METHOD(result_t, call, (fractional_power_t, scalar_t, scalar_t, scalar_t, int_t), (const));
-        MOCK_METHOD(result_t, call_with_critical_points,
-            (fractional_power_t, scalar_t, scalar_t, scalar_t, critical_points_t const&, int_t), (const));
+        MOCK_METHOD(result_t, call,
+            (fractional_power_t, scalar_t, scalar_t, scalar_t, scalar_t, std::vector<scalar_t>, int_t), (const));
     };
     StrictMock<mock_antiderivative_factory_t> mock_antiderivative_factory;
 
@@ -682,15 +723,10 @@ struct monotone_sensitivity_curve_target_builder_test_t : Test
         mock_antiderivative_factory_t* mock;
 
         auto operator()(fractional_power_t curve, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
-            int_t depth_limit) const -> result_t
+            scalar_t first_query, auto const& points, int_t depth_limit) const -> result_t
         {
-            return mock->call(curve, domain_end, tolerance, mean_tolerance, depth_limit);
-        }
-
-        auto operator()(fractional_power_t curve, scalar_t domain_end, scalar_t tolerance, scalar_t mean_tolerance,
-            critical_points_t const& points, int_t depth_limit) const -> result_t
-        {
-            return mock->call_with_critical_points(curve, domain_end, tolerance, mean_tolerance, points, depth_limit);
+            return mock->call(curve, domain_end, tolerance, mean_tolerance, first_query,
+                std::vector<scalar_t>{std::ranges::begin(points), std::ranges::end(points)}, depth_limit);
         }
     };
 
@@ -701,25 +737,26 @@ struct monotone_sensitivity_curve_target_builder_test_t : Test
     sut_t sut{
         .build_antiderivative = antiderivative_factory_t{&mock_antiderivative_factory},
         .gain_tolerance = gain_tolerance,
+        .first_query = first_query,
         .depth_limit = depth_limit,
     };
 };
 
-TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_integral_and_mean_tolerances)
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_tolerances_and_first_query_without_critical_points)
 {
     EXPECT_CALL(mock_antiderivative_factory,
         call(Field(&fractional_power_t::alpha, curve.alpha), domain_end, integral_tolerance, gain_tolerance,
-            depth_limit))
+            first_query, IsEmpty(), depth_limit))
         .WillOnce(Return(result_t{}));
 
     static_cast<void>(sut(curve, domain_end));
 }
 
-TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_critical_points_and_both_tolerances)
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_critical_points_tolerances_and_first_query)
 {
     EXPECT_CALL(mock_antiderivative_factory,
-        call_with_critical_points(Field(&fractional_power_t::alpha, curve.alpha), domain_end, integral_tolerance,
-            gain_tolerance, critical_points, depth_limit))
+        call(Field(&fractional_power_t::alpha, curve.alpha), domain_end, integral_tolerance, gain_tolerance,
+            first_query, ElementsAreArray(critical_points), depth_limit))
         .WillOnce(Return(result_t{}));
 
     static_cast<void>(sut(curve, domain_end, critical_points));
@@ -734,7 +771,8 @@ TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_limited_receip
         .segment_count = 9,
         .refinement_limited = true,
     };
-    EXPECT_CALL(mock_antiderivative_factory, call(_, domain_end, integral_tolerance, gain_tolerance, depth_limit))
+    EXPECT_CALL(mock_antiderivative_factory,
+        call(_, domain_end, integral_tolerance, gain_tolerance, first_query, _, depth_limit))
         .WillOnce(Return(result_t{.antiderivative = {}, .receipt = receipt}));
 
     auto const result = sut(curve, domain_end);
@@ -743,6 +781,13 @@ TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_limited_receip
     EXPECT_EQ(result.max_error, receipt.max_error);
     EXPECT_EQ(result.refinement_limited, receipt.refinement_limited);
     EXPECT_EQ(result.target.gain(1.0), 2.0);
+}
+
+TEST_F(monotone_sensitivity_curve_target_builder_test_t, target_rejects_coordinates_before_first_query)
+{
+    EXPECT_CALL(mock_antiderivative_factory, call(_, _, _, _, _, _, _)).WillOnce(Return(result_t{}));
+
+    EXPECT_EQ(sut(curve, domain_end).target.first_query, first_query);
 }
 
 TEST_F(monotone_sensitivity_curve_target_builder_test_t, rejects_invalid_gain_tolerance_before_construction)

@@ -282,6 +282,22 @@ sensitivity_curve_case_t const sensitivity_curve_cases[] = {
             synchronous(profile).smooth.value(0.0625);
             synchronous(profile).sync_speed.value(200.0);
         }},
+
+    // the curve approaches the origin too slowly for refinement there to meet a tolerance proportional to width
+    {"synchronous_motivity_1000", model::curves::curve_id_t::synchronous,
+        [](model::profile_t& profile) { synchronous(profile).motivity.value(1000.0); }},
+    {"synchronous_gamma_0_001", model::curves::curve_id_t::synchronous,
+        [](model::profile_t& profile) { synchronous(profile).gamma.value(0.001); }},
+    {"synchronous_smooth_1", model::curves::curve_id_t::synchronous,
+        [](model::profile_t& profile) { synchronous(profile).smooth.value(1.0); }},
+    {"smooth_gain_half_elasticity", model::curves::curve_id_t::smooth_gain,
+        [](model::profile_t& profile) {
+            auto& specific = std::get<2>(profile.curves.configs).specific;
+            specific.g_t.value(0.2);
+            specific.g_f.value(5.0);
+            specific.v_50.value(0.5);
+            specific.elasticity.value(0.5);
+        }},
 };
 INSTANTIATE_TEST_SUITE_P(curves, pipeline_compiler_sensitivity_test_t, ValuesIn(sensitivity_curve_cases),
     test_name_generator_t<sensitivity_curve_case_t>{});

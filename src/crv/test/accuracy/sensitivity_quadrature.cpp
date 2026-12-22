@@ -445,6 +445,7 @@ auto make_target_builder(std::vector<cell_t>& cells) -> target_builder_t
     return {
         .build_antiderivative = recording_factory_t{recording_builder_factory_t{{}, &cells}},
         .gain_tolerance = tolerance,
+        .first_query = policy_t::sensitivity_first_query,
         .depth_limit = policy_t::sensitivity_depth_limit,
     };
 }
@@ -510,18 +511,22 @@ auto allowed_error(profile_t const& profile, scalar_t x) -> scalar_t
 // speeds between boundaries.
 auto select_queries(profile_t const& profile, std::vector<cell_t> const& cells) -> std::vector<scalar_t>
 {
+    constexpr auto first_query = policy_t::sensitivity_first_query;
     auto const center = static_cast<scalar_t>(expq(profile.log_center));
     auto const width = 1 / static_cast<scalar_t>(profile.log_rate);
 
     auto queries = std::vector<scalar_t>{};
-    for (auto const& cell : cells) queries.push_back(cell.right);
+    for (auto const& cell : cells)
+    {
+        if (first_query <= cell.right) queries.push_back(cell.right);
+    }
     std::ranges::sort(queries, {}, [=](scalar_t x) { return std::abs(x - center); });
     if (queries.size() > 3) queries.resize(3);
 
-    for (auto const x : {0x1p-52, 0x1p-26, 1e-3, 1.0, 120.0, center * std::exp(-0.3 * width),
+    for (auto const x : {first_query, 0x1p-40, 0x1p-26, 1e-3, 1.0, 120.0, center * std::exp(-0.3 * width),
              center * std::exp(0.4 * width), domain_end})
     {
-        if (0 < x && x <= domain_end) queries.push_back(x);
+        if (first_query <= x && x <= domain_end) queries.push_back(x);
     }
     return queries;
 }

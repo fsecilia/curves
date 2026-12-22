@@ -255,16 +255,22 @@ struct monotone_sensitivity_curve_target_integration_test_t : Test
     monotone_sensitivity_curve_target_builder_t<factory_t> const build_target{
         .build_antiderivative = factory_t{},
         .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+        .first_query = policy_t::sensitivity_first_query,
         .depth_limit = policy_t::sensitivity_depth_limit,
     };
 };
 
-// The cusp at the origin currently reaches the structural interval limit before the residual audit converges.
-TEST_F(monotone_sensitivity_curve_target_integration_test_t, reports_fractional_power_limit)
+// The slope at the origin is infinite, so the interval touching 0 never meets a tolerance proportional to its width.
+TEST_F(monotone_sensitivity_curve_target_integration_test_t, resolves_fractional_power_from_first_query)
 {
-    auto const result = build_target(fractional_power_t{.alpha = 0.5}, scalar_t{policy_t::domain_end});
+    auto const alpha = scalar_t{0.5};
+    auto const result = build_target(fractional_power_t{.alpha = alpha}, scalar_t{policy_t::domain_end});
 
-    EXPECT_TRUE(result.refinement_limited);
+    EXPECT_FALSE(result.refinement_limited);
+    for (auto const x : {policy_t::sensitivity_first_query, 0x1p-40, 0x1p-24, 0x1p-16, 1.0, 16.0, 256.0})
+    {
+        EXPECT_NEAR(result.target.gain(x), std::pow(x, alpha) / (alpha + 1.0), policy_t::sensitivity_gain_tolerance);
+    }
 }
 
 TEST(sensitivity_curve_target_integration_test,

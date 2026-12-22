@@ -375,6 +375,10 @@ target_message_case_t const target_message_cases[] = {
         "Could not build the acceleration curve: the transfer at input 2.5 is not finite."},
     {spline::curve_target_operation_t::transfer_jet, spline::curve_target_error_reason_t::tangent_not_finite,
         "Could not build the acceleration curve: the transfer derivative at input 2.5 is not finite."},
+    {spline::curve_target_operation_t::gain, spline::curve_target_error_reason_t::coordinate_before_first_query,
+        "Could not build the acceleration curve: the gain at input 2.5 is before the first valid input."},
+    {spline::curve_target_operation_t::transfer_jet, spline::curve_target_error_reason_t::coordinate_before_first_query,
+        "Could not build the acceleration curve: the transfer at input 2.5 is before the first valid input."},
 };
 
 struct session_view_target_message_test_t : TestWithParam<target_message_case_t>

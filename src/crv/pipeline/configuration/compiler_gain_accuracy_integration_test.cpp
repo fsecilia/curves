@@ -111,6 +111,7 @@ struct pipeline_compiler_gain_accuracy_test_t : TestWithParam<gain_accuracy_case
                 auto const build_target = sensitivity_target_builder_t{
                     .build_antiderivative = antiderivative_factory_t{},
                     .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
+                    .first_query = spline_policy_t::sensitivity_first_query,
                     .depth_limit = spline_policy_t::sensitivity_depth_limit,
                 };
                 auto built = build_target(std::move(*shaped), domain_end, critical_points.integration);

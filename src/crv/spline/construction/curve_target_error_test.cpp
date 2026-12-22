@@ -24,6 +24,7 @@ static_assert(std::derived_from<curve_target_exception_t<scalar_t>, std::runtime
 static_assert(error_name(reason_t::input_tangent_not_finite) == "input_tangent_not_finite");
 static_assert(error_name(reason_t::primal_not_finite) == "primal_not_finite");
 static_assert(error_name(reason_t::tangent_not_finite) == "tangent_not_finite");
+static_assert(error_name(reason_t::coordinate_before_first_query) == "coordinate_before_first_query");
 
 static_assert(operation_name(operation_t::gain) == "gain");
 static_assert(operation_name(operation_t::gain_jet) == "gain jet");

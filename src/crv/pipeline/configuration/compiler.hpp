@@ -51,6 +51,8 @@ class compiler_t
                       spline_policy_t::sensitivity_gain_tolerance)
         > spline_policy_t::scalar_t{0});
     static_assert(spline_policy_t::sensitivity_depth_limit >= int_t{0});
+    static_assert(spline_policy_t::scalar_t{0} < spline_policy_t::sensitivity_first_query
+        && spline_policy_t::sensitivity_first_query < spline_policy_t::domain_end);
 
 public:
     using error_t = construction_compiler_t::error_t;
@@ -87,6 +89,7 @@ private:
             .build_sensitivity_target = sensitivity_target_builder_t{
                 .build_antiderivative = antiderivative_factory_t{},
                 .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
+                .first_query = spline_policy_t::sensitivity_first_query,
                 .depth_limit = spline_policy_t::sensitivity_depth_limit,
             },
             .build_spline = spline_factory_t{.create_generator = spline::spline_generator_factory_t<spline_policy_t>{}},

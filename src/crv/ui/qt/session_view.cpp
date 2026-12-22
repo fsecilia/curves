@@ -340,6 +340,10 @@ static auto target_gain_error_message(target_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("Could not build the acceleration curve: the gain derivative at input {} is not finite.",
                     error.coordinate));
+        case coordinate_before_first_query:
+            return QString::fromStdString(
+                CRV_TR("Could not build the acceleration curve: the gain at input {} is before the first valid input.",
+                    error.coordinate));
     }
     std::unreachable();
 }
@@ -360,6 +364,10 @@ static auto target_transfer_error_message(target_error_t const& error) -> QStrin
             return QString::fromStdString(
                 CRV_TR("Could not build the acceleration curve: the transfer derivative at input {} is not finite.",
                     error.coordinate));
+        case coordinate_before_first_query:
+            return QString::fromStdString(CRV_TR(
+                "Could not build the acceleration curve: the transfer at input {} is before the first valid input.",
+                error.coordinate));
     }
     std::unreachable();
 }

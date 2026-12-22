@@ -8,6 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/fixed.hpp>
+#include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/fixed/io.hpp>
 #include <crv/math/fixed/quantizer.hpp>
 #include <crv/math/int_traits.hpp>
@@ -82,6 +83,9 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     static constexpr auto sensitivity_gain_tolerance = scalar_t{1e-10};
     static constexpr auto sensitivity_depth_limit = int_t{64};
     static_assert(sensitivity_gain_tolerance < spline_gain_tolerance);
+
+    // Construction only queries curves at fixed coordinates, so the first positive query is one quantum.
+    static constexpr auto sensitivity_first_query = from_fixed<scalar_t>(x_t::literal(1));
 
     // layout configuration
     static constexpr auto segment_layout = pipeline_config_t::segment_layout;

@@ -37,6 +37,7 @@ enum class curve_target_error_reason_t : uint8_t
     input_tangent_not_finite, // rejected before anything is evaluated
     primal_not_finite, // the result itself, for a scalar operation
     tangent_not_finite,
+    coordinate_before_first_query, // positive, but where construction never assessed the mean
 };
 
 /// describes a target evaluation that has no usable result
@@ -67,6 +68,7 @@ constexpr auto error_name(curve_target_error_reason_t reason) -> std::string_vie
         case input_tangent_not_finite: return "input_tangent_not_finite";
         case primal_not_finite: return "primal_not_finite";
         case tangent_not_finite: return "tangent_not_finite";
+        case coordinate_before_first_query: return "coordinate_before_first_query";
     }
     std::unreachable();
 }
