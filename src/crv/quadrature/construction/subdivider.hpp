@@ -118,7 +118,8 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
     constexpr auto run(auto& stack, integral_t const& integral, auto& builder, int_t depth_limit,
         refinement_args_t const&... refinement_args) const -> void
     {
-        for (auto assessments = int_t{0}; !stack.empty(); ++assessments)
+        auto assessments = int_t{0};
+        while (!stack.empty())
         {
             if (assessments == assessment_limit)
             {
@@ -127,6 +128,7 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
                         .left = stack.back().left,
                         .right = stack.back().right}};
             }
+            ++assessments;
 
             auto segment = std::move(stack.back());
             stack.pop_back();
