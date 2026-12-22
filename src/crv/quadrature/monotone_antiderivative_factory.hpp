@@ -50,6 +50,11 @@ class monotone_antiderivative_factory_t
 
     static constexpr auto default_depth_limit = int_t{64};
 
+    // Defensive limit on intervals assessed per construction. Sampled authored profiles need fewer than 400, so
+    // reaching this suggests that refinement will not converge. Each assessment has a bounded cost, which bounds the
+    // whole.
+    static constexpr auto assessment_limit = int_t{4096};
+
 public:
     using scalar_t = t_scalar_t;
     using cache_builder_factory_t = t_cache_builder_factory_t;
@@ -75,7 +80,8 @@ public:
                                .audit_residual = residual_audit_t{.audit_parent
                                    = parent_audit_t{interpolant_factory_t{}, noise_allowance_t{}},
                                    .audit_gaps = gap_audit_t{noise_allowance_t{}}}},
-                  .bisect = bisector_t{}},
+                  .bisect = bisector_t{},
+                  .assessment_limit = assessment_limit},
               stack_seeder_t{}}
     {}
 
@@ -93,7 +99,8 @@ public:
     /// \pre the integrand is monotone on each supplied partition interval between its one-sided endpoints
     /// \throws adaptive_argument_exception_t<scalar_t> before evaluation if either tolerance or the depth limit is
     /// invalid
-    /// \throws adaptive_exception_t<scalar_t> if an audit observation is missing or invalid
+    /// \throws adaptive_exception_t<scalar_t> if an audit observation is missing or invalid, or if refinement is still
+    /// requesting work after the assessment limit
     template <typename integrand_t, critical_point_range<scalar_t> critical_points_t, typename rule_t = default_rule_t>
         requires detail::monotone_quadrature_rule_for<rule_t, std::remove_cvref_t<integrand_t>, scalar_t>
     [[nodiscard]] auto operator()(integrand_t integrand, scalar_t domain_end, scalar_t tolerance,

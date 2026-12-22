@@ -233,6 +233,8 @@ adaptive_message_case_t const adaptive_message_cases[] = {
         "Could not refine the sensitivity curve: interval [1.5, 2.5] is too narrow to check."},
     {quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
         "Could not integrate the sensitivity curve: interval [1.5, 2.5] is too narrow to sample reliably."},
+    {quadrature::adaptive_error_reason_t::assessment_budget_exhausted,
+        "Could not refine the sensitivity curve: the work limit was reached before interval [1.5, 2.5]."},
 };
 
 struct session_view_adaptive_message_test_t : TestWithParam<adaptive_message_case_t>

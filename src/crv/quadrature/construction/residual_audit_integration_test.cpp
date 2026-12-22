@@ -5,10 +5,13 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/compensated_accumulator.hpp>
+#include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/construction/antiderivative_cache_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <bit>
 #include <cmath>
 #include <concepts>
 #include <gmock/gmock.h>
@@ -167,6 +170,32 @@ TEST_F(evaluation_noise_integration_test_t, resolves_steep_shape_without_subdivi
     EXPECT_NEAR(antiderivative.mean_integrand(domain_end), mean(domain_end), mean_tolerance);
     EXPECT_NEAR(antiderivative.mean_integrand(255.9), mean(255.9), mean_tolerance);
     EXPECT_NEAR(antiderivative.mean_integrand(255.0), mean(255.0), mean_tolerance);
+}
+
+// covers an integrand that can never settle, because its noise exceeds any allowance for rounding
+struct assessment_budget_integration_test_t : Test
+{
+    using scalar_t = float_t;
+    quadrature::monotone_antiderivative_factory_t<scalar_t> factory;
+
+    // the seed and both children of each assessment sample 15 nodes, and no segment here gets as far as an audit
+    static constexpr auto budgeted_evaluations = int_t{15 + 4096 * 2 * 15};
+
+    // alternates between adjacent representable coordinates
+    int_t evaluations = 0;
+    auto integrand(scalar_t x) -> scalar_t
+    {
+        ++evaluations;
+        return std::bit_cast<uint64_t>(x) % 2 == 0 ? scalar_t{1} : scalar_t{1.001};
+    }
+};
+
+TEST_F(assessment_budget_integration_test_t, fails_explicitly_when_refinement_never_settles)
+{
+    EXPECT_THAT([&] { static_cast<void>(factory([this](scalar_t x) { return integrand(x); }, 256.0, 256e-10, 1e-10)); },
+        throws_diagnostic<adaptive_error_t<scalar_t>>(
+            Field(&adaptive_error_t<scalar_t>::reason, adaptive_error_reason_t::assessment_budget_exhausted)));
+    EXPECT_EQ(evaluations, budgeted_evaluations);
 }
 
 struct antiderivative_factory_cache_builder_integration_test_t : Test

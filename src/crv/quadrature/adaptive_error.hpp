@@ -31,6 +31,10 @@ namespace crv::quadrature {
 /// estimate cannot serve as an independent baseline for judging a refinement. See gauss_kronrod_t::resolves().
 /// Audit observation failures report missing rule samples, nonfinite or out-of-bounds samples, or conflicting values
 /// at the same coordinate; these are different from a valid diagnostic requesting refinement.
+///
+/// assessment_budget_exhausted means construction was still requesting work after its last permitted assessment. The
+/// bounds are those of the next interval, which was not assessed. This is a defensive stop: an interval that merely
+/// cannot reach its tolerance is reported through the receipt instead.
 enum class adaptive_error_reason_t : uint8_t
 {
     coarse_area_not_finite,
@@ -47,12 +51,14 @@ enum class adaptive_error_reason_t : uint8_t
 
     audit_samples_missing,
     audit_sample_invalid,
+
+    assessment_budget_exhausted,
 };
 
 /// describes a refinement step that has no valid result
 ///
 /// The bounds are those of the rejected rule result, those of the parent when combining its children, or those of the
-/// interval that cannot be assessed. The integrand sample responsible, if there is one, is not known.
+/// interval that cannot be, or was not, assessed. The integrand sample responsible, if there is one, is not known.
 ///
 /// An interval that was assessed but could not reach its tolerance is not an error; it sets refinement_limited in the
 /// receipt.
@@ -87,6 +93,7 @@ constexpr auto error_name(adaptive_error_reason_t reason) -> std::string_view
         case unresolved_parent_geometry: return "unresolved_parent_geometry";
         case audit_samples_missing: return "audit_samples_missing";
         case audit_sample_invalid: return "audit_sample_invalid";
+        case assessment_budget_exhausted: return "assessment_budget_exhausted";
     }
     std::unreachable();
 }

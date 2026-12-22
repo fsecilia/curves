@@ -25,6 +25,7 @@ static_assert(error_name(adaptive_error_reason_t::no_interior_midpoint) == "no_i
 static_assert(error_name(adaptive_error_reason_t::unresolved_parent_geometry) == "unresolved_parent_geometry");
 static_assert(error_name(adaptive_error_reason_t::audit_samples_missing) == "audit_samples_missing");
 static_assert(error_name(adaptive_error_reason_t::audit_sample_invalid) == "audit_sample_invalid");
+static_assert(error_name(adaptive_error_reason_t::assessment_budget_exhausted) == "assessment_budget_exhausted");
 
 struct adaptive_error_test_t : Test
 {

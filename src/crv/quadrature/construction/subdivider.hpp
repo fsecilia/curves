@@ -9,6 +9,7 @@
 #include <crv/lib.hpp>
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
+#include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/construction/sampled_integral.hpp>
 #include <crv/quadrature/construction/segment.hpp>
 #include <concepts>
@@ -85,6 +86,10 @@ template <typename t_scalar_t> struct refinement_predicate_t
 /// Each segment is refined before it is judged, even when the limits already forbid splitting it, because the refined
 /// estimate is what gets accepted. A refinement failure propagates before anything is queued or appended for that
 /// segment. The stack then still holds the remaining segments.
+///
+/// Depth and width limits bound each branch, but not the number of branches. The assessment limit bounds the whole
+/// construction, so refinement that never settles fails explicitly instead of running without a useful end. It is
+/// unlimited unless the composition root supplies one.
 template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisector_t> struct subdivider_t
 {
     using segment_t = t_segment_t;
@@ -94,14 +99,25 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
 
     [[no_unique_address]] refinement_policy_t should_refine;
     [[no_unique_address]] bisector_t bisect;
+    int_t assessment_limit = std::numeric_limits<int_t>::max();
 
+    /// \pre assessment_limit is nonnegative
+    /// \throws adaptive_exception_t<scalar_t> if segments remain after assessment_limit assessments
     template <is_construction_integral<scalar_t> integral_t, typename... refinement_args_t>
         requires std::same_as<segment_t, segment_for_t<integral_t, scalar_t>>
     constexpr auto run(auto& stack, integral_t const& integral, auto& builder, int_t depth_limit,
         refinement_args_t const&... refinement_args) const -> void
     {
-        while (!stack.empty())
+        for (auto assessments = int_t{0}; !stack.empty(); ++assessments)
         {
+            if (assessments == assessment_limit)
+            {
+                throw adaptive_exception_t<scalar_t>{
+                    adaptive_error_t<scalar_t>{.reason = adaptive_error_reason_t::assessment_budget_exhausted,
+                        .left = stack.back().left,
+                        .right = stack.back().right}};
+            }
+
             auto segment = std::move(stack.back());
             stack.pop_back();
 

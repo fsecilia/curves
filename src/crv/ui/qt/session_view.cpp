@@ -246,6 +246,10 @@ static auto adaptive_error_message(adaptive_error_t const& error) -> QString
             return QString::fromStdString(
                 CRV_TR("Could not audit the sensitivity curve: an observation over [{}, {}] is invalid.", error.left,
                     error.right));
+        case assessment_budget_exhausted:
+            return QString::fromStdString(
+                CRV_TR("Could not refine the sensitivity curve: the work limit was reached before interval [{}, {}].",
+                    error.left, error.right));
     }
     std::unreachable();
 }

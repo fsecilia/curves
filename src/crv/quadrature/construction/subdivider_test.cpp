@@ -5,6 +5,7 @@
 
 #include "subdivider.hpp"
 #include <crv/quadrature/construction/monotone_refinement_policy.hpp>
+#include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
@@ -635,6 +636,35 @@ TEST_F(quadrature_subdivider_interaction_test_t, refinement_failure_propagates_a
     EXPECT_THAT([&] { sut.run(stack, stub_integral_t{}, mock_builder, depth_limit); },
         Throws<exception_t>(Field(&exception_t::code, 71)));
     EXPECT_TRUE(stack.empty());
+}
+
+TEST_F(quadrature_subdivider_interaction_test_t, completes_with_exactly_the_permitted_assessments)
+{
+    auto const sequence = InSequence{};
+    expect_accepted(first, 4.0, 0.0, false);
+    expect_accepted(second, 5.0, 0.125, false);
+
+    auto limited_sut = sut;
+    limited_sut.assessment_limit = 2;
+    limited_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
+
+    EXPECT_TRUE(stack.empty());
+}
+
+// the strict mocks prove that the reported segment is not assessed
+TEST_F(quadrature_subdivider_interaction_test_t, exhausted_assessment_limit_reports_the_next_segment)
+{
+    auto const sequence = InSequence{};
+    expect_accepted(first, 4.0, 0.0, false);
+
+    auto limited_sut = sut;
+    limited_sut.assessment_limit = 1;
+
+    EXPECT_THAT([&] { limited_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit); },
+        throws_diagnostic<adaptive_error_t<scalar_t>>(
+            adaptive_error_t<scalar_t>{.reason = adaptive_error_reason_t::assessment_budget_exhausted,
+                .left = second.left,
+                .right = second.right}));
 }
 
 TEST_F(quadrature_subdivider_interaction_test_t, only_audits_otherwise_accepted_segments)
