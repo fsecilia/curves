@@ -347,11 +347,104 @@ saturating_ramp_case_t const saturating_ramp_cases[] = {
 INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accuracy_test_t,
     ValuesIn(saturating_ramp_cases), test_name_generator_t<saturating_ramp_case_t>{});
 
+// Authored profiles that keep changing near the origin, in both interpretations.
+//
+// The first group changes over many octaves, down to the origin or most of the way there. Its gain is far from its
+// value at 0 until x is tiny, so it needs segments much narrower than 2^-16 there. The second group places its whole
+// transition below about 0.01.
+struct pipeline_compiler_near_origin_accuracy_test_t : pipeline_compiler_gain_accuracy_test_t,
+                                                       WithParamInterface<model::curve_interpretation_t>
+{
+    // Production splines measure up to about 2.1e-6 off the estimator.
+    static constexpr auto near_origin_bound = scalar_t{2.5e-6};
+
+    // requires every segment to meet the tolerance on the estimator, and the runtime gain to stay near it elsewhere
+    auto expect_resolved_runtime(auto const& curve) const -> void
+    {
+        auto const compiled = compile(device, profile);
+        ASSERT_TRUE(compiled);
+        EXPECT_EQ(compiled->quality.counts.above_effective_tolerance(), 0);
+
+        auto const target_gain = build_target_gain(curve);
+        ASSERT_TRUE(target_gain);
+        EXPECT_LE(max_spline_error(compiled->runtime.gain, target_gain), near_origin_bound);
+
+        // The gain at rest is the curve's own value at 0, not one taken from a nearby coordinate. The runtime and
+        // to_fixed round ties differently, so this compares the values within half an output unit.
+        auto const gain_at_rest = from_fixed<scalar_t>(evaluate(compiled->runtime.gain, x_t{0}));
+        EXPECT_LE(std::abs(gain_at_rest - target_gain(0)), from_fixed<scalar_t>(gain_t::y_t::literal(1)) / 2);
+    }
+};
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_motivity_1000)
+{
+    auto& curve = activate<synchronous_t>(GetParam());
+    curve.specific.motivity.value(1000.0);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_gamma_0_001)
+{
+    auto& curve = activate<synchronous_t>(GetParam());
+    curve.specific.gamma.value(0.001);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_smooth_1)
+{
+    auto& curve = activate<synchronous_t>(GetParam());
+    curve.specific.smooth.value(1.0);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_wide_transition)
+{
+    auto& curve = activate<smooth_gain_t>(GetParam());
+    curve.specific.g_t.value(0.2);
+    curve.specific.g_f.value(5.0);
+    curve.specific.v_50.value(0.5);
+    curve.specific.elasticity.value(0.5);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, saturating_ramp_steep_and_least_sharp)
+{
+    auto& curve = activate<saturating_ramp_t>(GetParam());
+    curve.specific.slope.value(1000.0);
+    curve.specific.sharpness.value(0.125);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_sync_speed_0_001)
+{
+    auto& curve = activate<synchronous_t>(GetParam());
+    curve.specific.sync_speed.value(0.001);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, log_normal_peak_0_01)
+{
+    auto& curve = activate<log_normal_t>(GetParam());
+    curve.specific.accel_peak.value(0.01);
+    curve.specific.max_accel.value(20.0);
+    expect_resolved_runtime(curve);
+}
+
+TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_midpoint_0_001)
+{
+    auto& curve = activate<smooth_gain_t>(GetParam());
+    curve.specific.v_50.value(0.001);
+    expect_resolved_runtime(curve);
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_near_origin_accuracy_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+
 // checks the exact anchor at every nonzero segment origin of a near-origin profile
 //
 // Delayed alignment recovers the stored gain anchor exactly at u = 0, however small the origin. These profiles place
-// their features below about 0.01, so their segments start at tiny raw origins. Their accuracy is not asserted: each
-// stays above tolerance at the production width floor (D3), which delayed alignment does not change.
+// their features below about 0.01, so their segments start at tiny raw origins. The fixture above checks their
+// accuracy.
 struct pipeline_compiler_near_origin_test_t : pipeline_compiler_integration_test_t
 {
     using gain_t = pipeline_t::gain_t;

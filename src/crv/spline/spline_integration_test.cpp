@@ -1447,6 +1447,122 @@ TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_above_tolerance)
     EXPECT_GT(error, prospective_policy_t::spline_gain_tolerance);
 }
 
+struct near_origin_power_case_t
+{
+    char const* name;
+    scalar_t alpha;
+};
+
+// Fits small powers of x with the production policy.
+//
+// These gains keep changing in every octave down to the origin, where their slope is infinite. The interval touching
+// the origin interpolates T'(0) = G(0) = 0, which is exact at 0 but far from the gain one quantum later. Refinement
+// must therefore continue well below 2^-16, and for the smallest powers to the grid itself. Both interpretations are
+// compared with their closed forms, so the sensitivity's quadrature is measured too.
+struct spline_near_origin_power_integration_test_t : TestWithParam<near_origin_power_case_t>
+{
+    using policy_t = base_policy_t;
+    using x_t = policy_t::x_t;
+    using spline_t = policy_t::spline_t;
+    using generator_t = policy_t::spline_generator_t;
+    using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+
+    // Production splines measure up to about 2.1e-6 off the estimator.
+    static constexpr auto error_bound = scalar_t{2.5e-6};
+
+    scalar_t const alpha = GetParam().alpha;
+    spline_t spline;
+
+    auto build(auto const& target) -> generator_t::result_t
+    {
+        return spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance)(spline, target, {});
+    }
+
+    auto build_gain() -> generator_t::result_t
+    {
+        return build(gain_curve_target_t{fractional_power_t{.alpha = alpha}});
+    }
+
+    auto build_sensitivity() -> generator_t::result_t
+    {
+        auto const built = monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>{
+            .build_antiderivative = antiderivative_factory_t{},
+            .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+            .first_query = policy_t::sensitivity_first_query,
+            .depth_limit = policy_t::sensitivity_depth_limit,
+        }(fractional_power_t{.alpha = alpha}, scalar_t{policy_t::domain_end});
+        EXPECT_FALSE(built.refinement_limited);
+        return build(built.target);
+    }
+
+    static auto expect_every_segment_within_tolerance(generator_t::result_t const& report) -> void
+    {
+        ASSERT_TRUE(report);
+        EXPECT_EQ(report->counts, (interval_outcome_counts_t{.meets_requested_tolerance = report->counts.total()}));
+    }
+
+    // measures k/8 of each segment for k = 0..7, which includes coordinates that the residual estimator never samples
+    auto max_error(scalar_t expected_gain_at_one) const -> scalar_t
+    {
+        auto const& locator = spline.segment_locator;
+        auto result = scalar_t{0};
+        for (auto segment = int_t{0}; segment < locator.segment_count(); ++segment)
+        {
+            auto const origin = locator.segment_origin(segment);
+            auto const width = (locator.segment_end(segment) - origin).value;
+            for (auto eighth = int64_t{0}; eighth < 8; ++eighth)
+            {
+                auto const x = origin + x_t::literal(width * eighth / 8);
+                auto const expected = expected_gain_at_one * std::pow(from_fixed<scalar_t>(x), alpha);
+                result = std::max(result, std::abs(from_fixed<scalar_t>(evaluate_spline(spline, x)) - expected));
+            }
+        }
+        return result;
+    }
+};
+
+TEST_P(spline_near_origin_power_integration_test_t, gain_segments_meet_tolerance)
+{
+    expect_every_segment_within_tolerance(build_gain());
+}
+
+TEST_P(spline_near_origin_power_integration_test_t, sensitivity_segments_meet_tolerance)
+{
+    expect_every_segment_within_tolerance(build_sensitivity());
+}
+
+TEST_P(spline_near_origin_power_integration_test_t, gain_matches_closed_form)
+{
+    ASSERT_TRUE(build_gain());
+    EXPECT_LE(max_error(1), error_bound);
+}
+
+TEST_P(spline_near_origin_power_integration_test_t, sensitivity_matches_closed_form)
+{
+    ASSERT_TRUE(build_sensitivity());
+    EXPECT_LE(max_error(1 / (1 + alpha)), error_bound);
+}
+
+TEST_P(spline_near_origin_power_integration_test_t, gain_at_origin_is_zero)
+{
+    ASSERT_TRUE(build_gain());
+    EXPECT_EQ(evaluate_spline(spline, x_t{0}), y_t{0});
+}
+
+TEST_P(spline_near_origin_power_integration_test_t, sensitivity_at_origin_is_zero)
+{
+    ASSERT_TRUE(build_sensitivity());
+    EXPECT_EQ(evaluate_spline(spline, x_t{0}), y_t{0});
+}
+
+near_origin_power_case_t const near_origin_power_cases[] = {
+    {"one_half", 0.5},
+    {"one_tenth", 0.1},
+    {"one_hundredth", 0.01},
+};
+INSTANTIATE_TEST_SUITE_P(powers, spline_near_origin_power_integration_test_t, ValuesIn(near_origin_power_cases),
+    test_name_generator_t<near_origin_power_case_t>{});
+
 // Checks the report returned by the production generator.
 //
 // The expected errors come from measuring the published segments again with the production estimator. An interval that
