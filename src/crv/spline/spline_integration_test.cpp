@@ -38,7 +38,8 @@ using base_policy_t = default_spline_policy_t<scalar_t, prod_pipeline_config_t>;
 struct policy_t : base_policy_t
 {
     static constexpr auto log2_min_width = -44;
-    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
+    using subdivision_geometry_classifier_t
+        = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width, log2_min_width_ratio>;
     using refiner_t = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, approximation_assessor_t,
         subdivision_geometry_classifier_t, max_segment_count>;
     using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,
@@ -51,7 +52,8 @@ struct policy_t : base_policy_t
 struct prospective_floor_policy_t : base_policy_t
 {
     static constexpr auto log2_min_width = -16;
-    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
+    using subdivision_geometry_classifier_t
+        = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width, log2_min_width_ratio>;
     using refiner_t = crv::spline::refiner_t<typestates_t::unrefined_t, subdivider_t, approximation_assessor_t,
         subdivision_geometry_classifier_t, max_segment_count>;
     using spline_generator_t = crv::spline::spline_generator_t<scalar_t, x_t, spline_t, typestates_t, refinement_pool_t,

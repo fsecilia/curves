@@ -68,7 +68,11 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     // bounds and constraints
     static constexpr auto depth_max = 4;
     static constexpr auto log2_domain_end = 8;
+
+    // minimum width of optional refinement: 2^-16, or 1/32 of the split below 2^-11
     static constexpr auto log2_min_width = -16;
+    static constexpr auto log2_min_width_ratio = -5;
+
     static constexpr auto y_limit_value = int_t{1000};
     static constexpr auto y_limit = scalar_t{y_limit_value};
     static constexpr auto max_segment_count = 1 << (depth_max * 2);
@@ -165,7 +169,8 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using bisection_t = crv::spline::bisection_t<subdomain_t>;
     using bisector_t = crv::spline::bisector_t<bisection_t>;
     using approximation_assessor_t = crv::spline::approximation_assessor_t<scalar_t>;
-    using subdivision_geometry_classifier_t = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width>;
+    using subdivision_geometry_classifier_t
+        = crv::spline::subdivision_geometry_classifier_t<x_t, log2_min_width, log2_min_width_ratio>;
     using subdivision_t = crv::spline::subdivision_t<interval_t>;
     using subdivider_t = crv::spline::subdivider_t<subdivision_t, bisector_t, interval_factory_t>;
 

@@ -20,6 +20,14 @@ static_assert(std::same_as<decltype(policy_t::interval_factory_t::validate_segme
 
 static_assert(policy_t::domain_end_fixed == policy_t::x_t{policy_t::domain_end});
 
+// optional refinement stops at 2^-16, or at 1/32 of the split below 2^-11
+using geometry_classifier_t = policy_t::subdivision_geometry_classifier_t;
+constexpr auto min_width_crossover = policy_t::x_t{1} >> 11;
+static_assert(geometry_classifier_t::min_width == policy_t::x_t{1} >> 16);
+static_assert(geometry_classifier_t{}.min_width_at(policy_t::domain_end_fixed) == geometry_classifier_t::min_width);
+static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover) == geometry_classifier_t::min_width);
+static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover >> 1) == geometry_classifier_t::min_width >> 1);
+
 struct segment_storage_layout_test_t : Test
 {
     policy_t::spline_t spline{};
