@@ -796,6 +796,68 @@ TEST_F(spline_generator_seed_admission_integration_test_t, one_quantum_seed_with
             .right = policy_t::domain_end_fixed}));
 }
 
+// a constant gain whose transfer derivative may sit a few ulps away from it, as an integrated mean's does
+struct flat_gain_case_t
+{
+    using scalar_t = float_t;
+
+    char const* name;
+    scalar_t gain;
+    scalar_t transfer_derivative;
+};
+
+// Rounding leaves the encoded end slope slightly negative for most of these. The rest check that a slope that rounds
+// the other way still builds the same way.
+struct spline_generator_flat_end_integration_test_t : spline_generator_reuse_integration_test_t,
+                                                      WithParamInterface<flat_gain_case_t>
+{
+    struct flat_target_t
+    {
+        scalar_t value;
+        scalar_t transfer_derivative;
+
+        constexpr auto gain(scalar_t) const noexcept -> scalar_t { return value; }
+        constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+        {
+            return {value * x.f, transfer_derivative * x.df};
+        }
+    };
+
+    // the gain of a few output units, far below any tolerance
+    static constexpr auto rounding_bound = scalar_t{1e-15};
+
+    flat_target_t const target{.value = GetParam().gain, .transfer_derivative = GetParam().transfer_derivative};
+    policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+    policy_t::spline_generator_t::result_t const result = generator(spline, target, {});
+};
+
+TEST_P(spline_generator_flat_end_integration_test_t, builds_one_segment_within_tolerance)
+{
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->counts.total(), 1);
+    EXPECT_EQ(result->counts.meets_requested_tolerance, 1);
+    EXPECT_TRUE(validate_encoded_spline(spline));
+}
+
+TEST_P(spline_generator_flat_end_integration_test_t, extension_stays_flat)
+{
+    ASSERT_TRUE(result);
+    auto const far = evaluate_spline(spline, max<x_t>());
+    EXPECT_NEAR(from_fixed<scalar_t>(far), target.value, rounding_bound);
+}
+
+flat_gain_case_t const flat_gain_cases[] = {
+    {"exact", 1.0, 1.0},
+    {"two_thirds", 2.0 / 3.0, 2.0 / 3.0},
+    {"two_thirds_gain_rounds_up", std::nextafter(2.0 / 3.0, 1.0), 2.0 / 3.0},
+    {"two_thirds_gain_rounds_down", std::nextafter(2.0 / 3.0, 0.0), 2.0 / 3.0},
+    {"offset_plateau", 2.0 / 3.0 - 0.3, 2.0 / 3.0 - 0.3},
+    {"offset_plateau_gain_rounds_up", std::nextafter(2.0 / 3.0 - 0.3, 1.0), 2.0 / 3.0 - 0.3},
+    {"zero", 0.0, 0.0},
+};
+INSTANTIATE_TEST_SUITE_P(gains, spline_generator_flat_end_integration_test_t, ValuesIn(flat_gain_cases),
+    test_name_generator_t<flat_gain_case_t>{});
+
 struct spline_generator_seeding_exception_integration_test_t : spline_generator_reuse_integration_test_t
 {
     using subdomain_t = policy_t::subdomain_t;

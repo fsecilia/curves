@@ -12,6 +12,7 @@
 #include <crv/math/polynomial.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
+#include <crv/spline/construction/segment/amr/final_endpoint_acceptance.hpp>
 #include <crv/spline/construction/segment/amr/residual_estimator.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
 #include <crv/spline/construction/segment/local_coordinate.hpp>
@@ -49,6 +50,9 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct subdomain_t
 ///
 /// interval_factory_t publishes a residual only when its metric_error, weighted_error, and scale are finite and
 /// nonnegative.
+///
+/// On the final interval, right_gain_slope is the slope that endpoint acceptance returned, which can be zero where the
+/// encoded slope is slightly negative. The tangent extender uses it as is.
 template <typename segment_t, typename scalar_t, typename t_residual_t> struct interval_approximation_t
 {
     using residual_t = t_residual_t;
@@ -130,6 +134,7 @@ struct interval_factory_t
     using result_t = std::expected<interval_t, error_t>;
 
     static_assert(std::same_as<std::remove_cv_t<decltype(domain_end)>, x_t>);
+    static_assert(domain_end > x_t{0});
     static_assert(std::same_as<std::remove_cv_t<decltype(y_limit)>, y_t>);
 
     [[no_unique_address]] segment_factory_t segment_factory;
@@ -181,15 +186,18 @@ struct interval_factory_t
             return interval_t{.subdomain = subdomain, .approximation = std::nullopt};
         }
 
-        auto const right_gain_slope = calc_right_gain_slope(segment->unpacked_segment(), width_fixed, subdomain.left_x);
+        auto right_gain_slope = calc_right_gain_slope(segment->unpacked_segment(), width_fixed, subdomain.left_x);
 
         if (subdomain.right_x == domain_end)
         {
             auto const anchor = (*segment)(subdomain.right_x, subdomain.left_x);
-            if (!accept_final_endpoint(anchor, right_gain_slope, y_limit))
-            {
-                return interval_t{.subdomain = subdomain, .approximation = std::nullopt};
-            }
+            auto const target_endpoint = final_endpoint_target_t<scalar_t>{
+                .gain = subdomain.right.y.f / subdomain.right.x,
+                .transfer_derivative = subdomain.right.y.df,
+            };
+            auto const accepted_slope = accept_final_endpoint(anchor, right_gain_slope, target_endpoint, y_limit);
+            if (!accepted_slope) return interval_t{.subdomain = subdomain, .approximation = std::nullopt};
+            right_gain_slope = *accepted_slope;
         }
 
         auto const measured = estimate_residual(target, approximant_factory(*segment, subdomain.left_x),

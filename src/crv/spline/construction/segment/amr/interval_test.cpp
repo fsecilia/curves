@@ -174,16 +174,19 @@ struct spline_interval_factory_test_t : Test
     struct mock_final_endpoint_acceptance_t
     {
         virtual ~mock_final_endpoint_acceptance_t() = default;
-        MOCK_METHOD(bool, call, (y_t anchor, scalar_t right_gain_slope, y_t y_limit), (const, noexcept));
+        MOCK_METHOD(std::optional<scalar_t>, call,
+            (y_t anchor, scalar_t right_gain_slope, final_endpoint_target_t<scalar_t> target, y_t y_limit),
+            (const, noexcept));
     };
     StrictMock<mock_final_endpoint_acceptance_t> mock_final_endpoint_acceptance;
 
     struct final_endpoint_acceptance_t
     {
         mock_final_endpoint_acceptance_t* mock = nullptr;
-        auto operator()(y_t anchor, scalar_t right_gain_slope, y_t y_limit) const noexcept -> bool
+        auto operator()(y_t anchor, scalar_t right_gain_slope, final_endpoint_target_t<scalar_t> target,
+            y_t y_limit) const noexcept -> std::optional<scalar_t>
         {
-            return mock->call(anchor, right_gain_slope, y_limit);
+            return mock->call(anchor, right_gain_slope, target, y_limit);
         }
     };
 
@@ -352,6 +355,9 @@ struct spline_interval_factory_test_t : Test
             .right = function_sample_t{.x = 4.0, .y = {9.0, 10.0}},
         };
     }
+
+    // make_final_subdomain()'s right sample, as gain and transfer derivative
+    final_endpoint_target_t<scalar_t> const final_target{.gain = 2.25, .transfer_derivative = 10.0};
 
     auto make_segment(x_t passed_width) -> segment_t
     {
@@ -561,13 +567,14 @@ TEST_F(spline_interval_factory_test_t, runtime_unsafe_final_segment_skips_endpoi
         }));
 }
 
-TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measured_for_residual)
+TEST_F(spline_interval_factory_test_t, accepted_final_endpoint_publishes_accepted_slope_with_encoded_segment)
 {
     auto const final_subdomain = make_final_subdomain();
     auto const final_width_fixed = final_subdomain.width();
     auto const final_width = from_fixed<scalar_t>(final_width_fixed);
     auto const final_segment = make_segment(final_width_fixed);
-    auto const accepted_slope = scalar_t{1.5};
+    auto const encoded_slope = scalar_t{-1.5};
+    auto const accepted_slope = scalar_t{0.25};
 
     auto local_left_y = final_subdomain.left.y;
     auto local_right_y = final_subdomain.right.y;
@@ -580,11 +587,11 @@ TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measur
     EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
         .WillOnce(Return(true));
     EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
-        .WillOnce(Return(accepted_slope));
+        .WillOnce(Return(encoded_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x))
         .WillOnce(Return(final_segment.anchor));
-    EXPECT_CALL(mock_final_endpoint_acceptance, call(final_segment.anchor, accepted_slope, y_limit))
-        .WillOnce(Return(true));
+    EXPECT_CALL(mock_final_endpoint_acceptance, call(final_segment.anchor, encoded_slope, final_target, y_limit))
+        .WillOnce(Return(accepted_slope));
     EXPECT_CALL(mock_residual_estimator,
         call(sample_target_function, approximant_t{.segment = final_segment, .x0 = left_x}, final_subdomain.left_x,
             final_subdomain.midpoint_x, final_subdomain.right_x))
@@ -593,8 +600,8 @@ TEST_F(spline_interval_factory_test_t, accepted_final_encoded_endpoint_is_measur
     auto const actual = sut(sample_target_function, final_subdomain);
 
     ASSERT_TRUE(actual);
-    ASSERT_TRUE(actual->approximation);
-    EXPECT_EQ(actual->approximation->residual, residual);
+    EXPECT_EQ(actual->approximation,
+        (approximation_t{.segment = final_segment, .right_gain_slope = accepted_slope, .residual = residual}));
 }
 
 TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_requiredness)
@@ -618,7 +625,8 @@ TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_req
     EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
-    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, y_limit)).WillOnce(Return(false));
+    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, final_target, y_limit))
+        .WillOnce(Return(std::nullopt));
 
     auto const actual = sut(sample_target_function, final_subdomain);
 
@@ -627,7 +635,7 @@ TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_req
     EXPECT_EQ(final_subdomain.right.y.f, scalar_t{9});
 }
 
-TEST_F(spline_interval_factory_test_t, represented_right_gain_slope_controls_final_requiredness)
+TEST_F(spline_interval_factory_test_t, rejected_right_gain_slope_controls_final_requiredness)
 {
     auto const final_subdomain = make_final_subdomain();
     auto const final_width_fixed = final_subdomain.width();
@@ -647,7 +655,8 @@ TEST_F(spline_interval_factory_test_t, represented_right_gain_slope_controls_fin
     EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{5}));
-    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{5}, represented_slope, y_limit)).WillOnce(Return(false));
+    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{5}, represented_slope, final_target, y_limit))
+        .WillOnce(Return(std::nullopt));
 
     auto const actual = sut(sample_target_function, final_subdomain);
 
@@ -679,7 +688,8 @@ TEST_F(spline_interval_factory_test_t, endpoint_required_final_interval_outranks
     EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
-    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, y_limit)).WillOnce(Return(false));
+    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, final_target, y_limit))
+        .WillOnce(Return(std::nullopt));
 
     auto const mandatory_final = sut(sample_target_function, final_subdomain);
     ASSERT_TRUE(mandatory_final);

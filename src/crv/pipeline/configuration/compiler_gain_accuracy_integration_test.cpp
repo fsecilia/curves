@@ -160,7 +160,8 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
         EXPECT_LE(max_spline_error(gain, target_gain), bound);
 
         // The final tangent is anchored at the runtime gain of the domain end, while its slope comes from the encoded
-        // coefficients of the last segment. These guard that both stay consistent.
+        // coefficients of the last segment, or is zero where they round below a flat end. These guard that both stay
+        // consistent.
         EXPECT_EQ(gain.extend_final_tangent.y0, evaluate(gain, gain.segment_locator.x_max()));
         EXPECT_GE(gain.extend_final_tangent.slope.significand, 0);
     }
@@ -292,6 +293,41 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_knot_near_domain_end)
     curve.specific.sync_speed.value(sync_speed);
     expect_accurate_runtime(curve, ordinary_bound);
 }
+
+// With a sharp knee far past the domain, gain is the constant 1/motivity everywhere. Both interpretations compile the
+// same curve, but the end slope is only rounding, and its sign differs between them.
+struct pipeline_compiler_flat_synchronous_test_t : pipeline_compiler_gain_accuracy_test_t,
+                                                   WithParamInterface<model::curve_interpretation_t>
+{
+    // a few output units
+    static constexpr auto flat_bound = scalar_t{1e-15};
+
+    model::curves_t::extract_config_t<synchronous_t>& curve = activate<synchronous_t>(GetParam());
+
+    pipeline_compiler_flat_synchronous_test_t()
+    {
+        curve.specific.smooth.value(1.0 / 16);
+        curve.specific.sync_speed.value(1000.0);
+    }
+};
+
+TEST_P(pipeline_compiler_flat_synchronous_test_t, is_accurate)
+{
+    expect_accurate_runtime(curve, flat_bound);
+}
+
+TEST_P(pipeline_compiler_flat_synchronous_test_t, extension_stays_flat)
+{
+    auto const compiled = compile(device, profile);
+    ASSERT_TRUE(compiled);
+
+    auto const far = evaluate(compiled->runtime.gain, max<x_t>());
+    EXPECT_NEAR(from_fixed<scalar_t>(far), 1.0 / curve.specific.motivity.value(), flat_bound);
+}
+
+INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_flat_synchronous_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity),
+    [](auto const& info) { return info.param == model::curve_interpretation_t::gain ? "gain" : "sensitivity"; });
 
 // Saturating Ramp has no critical point at its knee. These cover both ends of the sharpness range, where the knee is
 // most spread out and most abrupt, and a zero baseline, where gain passes through the origin.
