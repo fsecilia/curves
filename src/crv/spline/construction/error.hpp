@@ -28,6 +28,10 @@ enum class spline_construction_error_reason_t
     segment_not_representable,
     locator_not_representable,
     tangent_not_representable,
+
+    // The target's gain falls at the domain end by more than rounding. The extension past it is never decreasing, and
+    // splitting the interval would not change the target, so construction stops without refining further.
+    final_gain_decreasing,
 };
 
 /// identifies the interval that could not be built

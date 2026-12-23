@@ -171,10 +171,12 @@ struct spline_interval_factory_test_t : Test
         }
     };
 
+    using final_endpoint_result_t = std::expected<scalar_t, final_endpoint_rejection_t>;
+
     struct mock_final_endpoint_acceptance_t
     {
         virtual ~mock_final_endpoint_acceptance_t() = default;
-        MOCK_METHOD(std::optional<scalar_t>, call,
+        MOCK_METHOD(final_endpoint_result_t, call,
             (y_t anchor, scalar_t right_gain_slope, final_endpoint_target_t<scalar_t> target, y_t y_limit),
             (const, noexcept));
     };
@@ -184,7 +186,7 @@ struct spline_interval_factory_test_t : Test
     {
         mock_final_endpoint_acceptance_t* mock = nullptr;
         auto operator()(y_t anchor, scalar_t right_gain_slope, final_endpoint_target_t<scalar_t> target,
-            y_t y_limit) const noexcept -> std::optional<scalar_t>
+            y_t y_limit) const noexcept -> final_endpoint_result_t
         {
             return mock->call(anchor, right_gain_slope, target, y_limit);
         }
@@ -626,7 +628,7 @@ TEST_F(spline_interval_factory_test_t, packed_endpoint_anchor_controls_final_req
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, final_target, y_limit))
-        .WillOnce(Return(std::nullopt));
+        .WillOnce(Return(std::unexpected{final_endpoint_rejection_t::encoding_not_usable}));
 
     auto const actual = sut(sample_target_function, final_subdomain);
 
@@ -656,7 +658,7 @@ TEST_F(spline_interval_factory_test_t, rejected_right_gain_slope_controls_final_
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{5}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{5}, represented_slope, final_target, y_limit))
-        .WillOnce(Return(std::nullopt));
+        .WillOnce(Return(std::unexpected{final_endpoint_rejection_t::encoding_not_usable}));
 
     auto const actual = sut(sample_target_function, final_subdomain);
 
@@ -665,6 +667,34 @@ TEST_F(spline_interval_factory_test_t, rejected_right_gain_slope_controls_final_
     ASSERT_GT(target_gain_slope, scalar_t{0});
     ASSERT_TRUE(actual);
     EXPECT_FALSE(actual->approximation.has_value());
+}
+
+TEST_F(spline_interval_factory_test_t, falling_final_target_is_a_construction_error)
+{
+    auto const final_subdomain = make_final_subdomain();
+    auto const final_width_fixed = final_subdomain.width();
+    auto const represented_slope = scalar_t{-1.5};
+
+    InSequence sequence;
+    EXPECT_CALL(mock_hermite_converter, call(_, _)).WillOnce(Return(normalized_cubic));
+    EXPECT_CALL(mock_local_coordinate_converter, call(normalized_cubic, _)).WillOnce(Return(local_cubic));
+    EXPECT_CALL(mock_segment_validator, call(make_segment(final_width_fixed), final_width_fixed, left_x))
+        .WillOnce(Return(true));
+    EXPECT_CALL(mock_right_gain_slope_calculator, call(unpacked_segment, final_width_fixed, left_x))
+        .WillOnce(Return(represented_slope));
+    EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{5}));
+    EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{5}, represented_slope, final_target, y_limit))
+        .WillOnce(Return(std::unexpected{final_endpoint_rejection_t::target_gain_falls}));
+
+    auto const actual = sut(sample_target_function, final_subdomain);
+
+    ASSERT_FALSE(actual);
+    EXPECT_EQ(actual.error(),
+        (segment_factory_t::error_t{
+            .reason = spline_construction_error_reason_t::final_gain_decreasing,
+            .left = left_x,
+            .right = domain_end,
+        }));
 }
 
 TEST_F(spline_interval_factory_test_t, endpoint_required_final_interval_outranks_large_optional_interior_residual)
@@ -689,7 +719,7 @@ TEST_F(spline_interval_factory_test_t, endpoint_required_final_interval_outranks
         .WillOnce(Return(represented_slope));
     EXPECT_CALL(mock_segment, evaluate(final_subdomain.right_x, final_subdomain.left_x)).WillOnce(Return(y_t{-1}));
     EXPECT_CALL(mock_final_endpoint_acceptance, call(y_t{-1}, represented_slope, final_target, y_limit))
-        .WillOnce(Return(std::nullopt));
+        .WillOnce(Return(std::unexpected{final_endpoint_rejection_t::encoding_not_usable}));
 
     auto const mandatory_final = sut(sample_target_function, final_subdomain);
     ASSERT_TRUE(mandatory_final);

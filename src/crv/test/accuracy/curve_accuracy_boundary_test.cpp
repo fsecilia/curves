@@ -453,6 +453,7 @@ spline_error_name_case_t const spline_error_name_cases[] = {
     {spline::spline_construction_error_reason_t::segment_not_representable, "segment_not_representable"},
     {spline::spline_construction_error_reason_t::locator_not_representable, "locator_not_representable"},
     {spline::spline_construction_error_reason_t::tangent_not_representable, "tangent_not_representable"},
+    {spline::spline_construction_error_reason_t::final_gain_decreasing, "final_gain_decreasing"},
 };
 INSTANTIATE_TEST_SUITE_P(reasons, spline_error_name_test_t, ValuesIn(spline_error_name_cases),
     test_name_generator_t<spline_error_name_case_t>{});

@@ -559,6 +559,9 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                     case reason_t::tangent_not_representable:
                         return QString::fromStdString(
                             CRV_TR("Could not build the acceleration curve: the final tangent is not representable."));
+                    case reason_t::final_gain_decreasing:
+                        return QString::fromStdString(CRV_TR(
+                            "Could not build the acceleration curve: gain is falling at the end of the domain."));
                 }
                 assert(false && "unexpected spline construction failure");
                 return QString::fromStdString(CRV_TR("Could not build the acceleration curve."));

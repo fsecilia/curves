@@ -104,6 +104,8 @@ seed_message_case_t const seed_message_cases[] = {
         "Could not build the acceleration curve: a critical point is out of order or out of range."},
     {spline::spline_construction_error_reason_t::segment_budget_exhausted,
         "Could not build the acceleration curve: segment budget exhausted."},
+    {spline::spline_construction_error_reason_t::final_gain_decreasing,
+        "Could not build the acceleration curve: gain is falling at the end of the domain."},
 };
 
 struct session_view_seed_message_test_t : TestWithParam<seed_message_case_t>

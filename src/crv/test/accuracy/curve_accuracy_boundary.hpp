@@ -42,6 +42,7 @@ inline auto error_name(spline::spline_construction_error_reason_t reason) -> std
         case segment_not_representable: return "segment_not_representable";
         case locator_not_representable: return "locator_not_representable";
         case tangent_not_representable: return "tangent_not_representable";
+        case final_gain_decreasing: return "final_gain_decreasing";
     }
     std::unreachable();
 }

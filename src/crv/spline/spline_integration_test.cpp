@@ -858,6 +858,76 @@ flat_gain_case_t const flat_gain_cases[] = {
 INSTANTIATE_TEST_SUITE_P(gains, spline_generator_flat_end_integration_test_t, ValuesIn(flat_gain_cases),
     test_name_generator_t<flat_gain_case_t>{});
 
+struct falling_gain_case_t
+{
+    char const* name;
+    float_t relative_fall;
+};
+
+// Gain falls linearly over the domain, so a cubic transfer reproduces it and the encoding itself is never at fault.
+struct spline_generator_falling_end_integration_test_t : spline_generator_reuse_integration_test_t,
+                                                         WithParamInterface<falling_gain_case_t>
+{
+    struct falling_target_t
+    {
+        scalar_t relative_fall;
+
+        static constexpr auto origin_gain = scalar_t{2} / 3;
+        constexpr auto transfer(jet_t<scalar_t> x) const noexcept -> jet_t<scalar_t>
+        {
+            return origin_gain * x * (scalar_t{1} - relative_fall * (x / scalar_t{policy_t::domain_end}));
+        }
+        constexpr auto gain(scalar_t x) const noexcept -> scalar_t
+        {
+            return origin_gain * (scalar_t{1} - relative_fall * (x / scalar_t{policy_t::domain_end}));
+        }
+    };
+
+    falling_target_t const target{GetParam().relative_fall};
+    policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+};
+
+// the error names the seeded interval, so nothing was split
+TEST_P(spline_generator_falling_end_integration_test_t, fails_on_whole_domain_without_splitting)
+{
+    auto const result = generator(spline, target, {});
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{.reason = spline_construction_error_reason_t::final_gain_decreasing,
+            .left = x_t{0},
+            .right = policy_t::domain_end_fixed}));
+}
+
+TEST_P(spline_generator_falling_end_integration_test_t, fails_on_seeded_final_interval_without_splitting)
+{
+    auto const result = generator(spline, target, initial_points);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+        (error_t{.reason = spline_construction_error_reason_t::final_gain_decreasing,
+            .left = initial_points.back(),
+            .right = policy_t::domain_end_fixed}));
+}
+
+TEST_P(spline_generator_falling_end_integration_test_t, preserves_destination)
+{
+    ASSERT_TRUE(generator(spline, initial_target, initial_points));
+    auto const original = spline;
+
+    ASSERT_FALSE(generator(spline, target, {}));
+    expect_preserved(original);
+}
+
+// the smallest is just past the admitted noise, and the largest is far above every tolerance
+falling_gain_case_t const falling_gain_cases[] = {
+    {"just_beyond_noise", 1.5e-14},
+    {"below_spline_tolerance", 1e-9},
+    {"visible", 0.1},
+};
+INSTANTIATE_TEST_SUITE_P(falls, spline_generator_falling_end_integration_test_t, ValuesIn(falling_gain_cases),
+    test_name_generator_t<falling_gain_case_t>{});
+
 struct spline_generator_seeding_exception_integration_test_t : spline_generator_reuse_integration_test_t
 {
     using subdomain_t = policy_t::subdomain_t;

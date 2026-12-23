@@ -19,6 +19,7 @@
 #include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <expected>
 #include <optional>
+#include <utility>
 
 namespace crv::spline {
 
@@ -112,6 +113,9 @@ struct interval_priority_less_t
 /// checked before the next stage uses it, so the segment factory only sees a finite cubic. A stage that fails throws,
 /// because subdividing is a remedy for a polynomial that has no encoding, not for one that was never computed.
 ///
+/// A final interval whose target gain falls at the domain end is a construction error at once. Its extension can't
+/// follow that gain, and the target's values there are the same however narrow the interval is.
+///
 /// This is the only producer of accepted intervals, so it is the publication boundary for residuals. The estimator may
 /// be any type, so all three residual fields are admitted as finite and nonnegative here, in declaration order, before
 /// the interval is returned. The seeder and refiner rely on that and do not check the fields again.
@@ -196,7 +200,21 @@ struct interval_factory_t
                 .transfer_derivative = subdomain.right.y.df,
             };
             auto const accepted_slope = accept_final_endpoint(anchor, right_gain_slope, target_endpoint, y_limit);
-            if (!accepted_slope) return interval_t{.subdomain = subdomain, .approximation = std::nullopt};
+            if (!accepted_slope)
+            {
+                switch (accepted_slope.error())
+                {
+                    case final_endpoint_rejection_t::encoding_not_usable:
+                        return interval_t{.subdomain = subdomain, .approximation = std::nullopt};
+                    case final_endpoint_rejection_t::target_gain_falls:
+                        return std::unexpected{error_t{
+                            .reason = spline_construction_error_reason_t::final_gain_decreasing,
+                            .left = subdomain.left_x,
+                            .right = subdomain.right_x,
+                        }};
+                }
+                std::unreachable();
+            }
             right_gain_slope = *accepted_slope;
         }
 
