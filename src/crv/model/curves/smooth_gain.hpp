@@ -37,6 +37,31 @@ namespace crv::model::curves {
 ///
 /// Valid params require 0 < g_t < g_f, v_50 > 0, elasticity > 0, and k > 1. The final condition keeps the exact
 /// origin joined to the low-gain side with zero first derivative.
+///
+/// This curve started as a smooth transition between a tracking regime and flick regime. The original version
+/// interpolated between the logarithms of the regime gains using a normalized transition function H:
+///
+///     g(v) = g_t*(g_f/g_t)^H(v)
+///
+/// The first implementations used finite-support C1, C2, C3, and C-infinity transitions. In practice, these appeared to
+/// concentrate the change in gain too sharply. Experiments with asymmetric polynomial transitions improved the
+/// distribution of elasticity. Tinkering eventually led to asymptotic transitions based on cumulative distribution
+/// functions.
+///
+/// We explored the log-normal CDF before adopting the Hill equation (Naka-Rushton function) for its similar behavior,
+/// simpler evaluation, and more tractable elasticity.
+///
+/// Then we noticed a distinct similarity between the formulation with a Hill transition and RawAccel's Synchronous
+/// curve at smooth = 0.5. It turns out, they're literally identical. With no input offset, that curve is recovered by
+/// choosing:
+///
+///     g_t = 1 / motivity
+///     g_f = motivity
+///     v_50 = sync_speed
+///     elasticity = 2 * gamma / log(motivity)
+///
+/// What a result! SmoothGain generalizes this particular form of Synchronous by allowing independent endpoint gains.
+/// This was a wild coincidence, not a goal.
 struct smooth_gain_t
 {
     static constexpr auto default_interpretation = curve_interpretation_t::gain;
