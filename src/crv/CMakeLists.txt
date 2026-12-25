@@ -62,7 +62,6 @@ set(lib_files
     model/shaping/shaped_curve.hpp
     model/shaping/transforms/limiter.hpp
     model/shaping/transitions/concepts.hpp
-    model/shaping/transitions/construction/transition_factory_builder.hpp
     model/shaping/transitions/factory.hpp
     model/shaping/transitions/continuity.hpp
     model/shaping/transitions/nast.hpp
@@ -327,7 +326,6 @@ set(regression_test_files
     model/shaping/transforms/limiter_transition_integration_test.cpp
     model/shaping/shaped_curve_test.cpp
     model/shaping/transitions/concepts_test.cpp
-    model/shaping/transitions/construction/transition_factory_builder_test.cpp
     model/shaping/transitions/factory_test.cpp
     model/shaping/transitions/nast_test.cpp
     model/shaping/transitions/polynomial_test.cpp

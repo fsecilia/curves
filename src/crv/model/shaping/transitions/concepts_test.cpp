@@ -13,13 +13,7 @@
 namespace crv::shaping::transitions {
 namespace {
 
-struct antiderivative_t
-{
-    auto domain_end() const noexcept -> float_t;
-    auto operator()(float_t) const -> float_t;
-};
-
-static_assert(is_transition<nast_t<float_t, antiderivative_t>, float_t>);
+static_assert(is_transition<nast_t, float_t>);
 static_assert(is_transition<smoothstep_t, float_t>);
 static_assert(is_transition<smootherstep_t, float_t>);
 static_assert(is_transition<smootheststep_t, float_t>);

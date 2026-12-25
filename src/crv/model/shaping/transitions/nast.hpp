@@ -7,21 +7,22 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/quadrature/rules.hpp>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <concepts>
-#include <memory>
-#include <utility>
+#include <limits>
 
 namespace crv::shaping::transitions {
 
-/// base value and derivative of the compact C-infinity NAST transition
-template <std::floating_point t_scalar_t> struct nast_base_t
+/// compact C-infinity NAST transition
+///
+/// The antiderivative has no closed form. On the lower half it is value(u)*u^2*ratio(u). Reflection supplies the upper
+/// half. It is evaluated directly each time, so nothing is retained.
+struct nast_t
 {
-    using scalar_t = t_scalar_t;
-    using jet_t = crv::jet_t<scalar_t>;
-
-    [[nodiscard]] auto value(scalar_t u) const noexcept -> scalar_t
+    template <std::floating_point scalar_t> [[nodiscard]] auto value(scalar_t u) const noexcept -> scalar_t
     {
         if (u <= scalar_t{0}) return scalar_t{0};
         if (u >= scalar_t{1}) return scalar_t{1};
@@ -37,13 +38,14 @@ template <std::floating_point t_scalar_t> struct nast_base_t
         return scalar_t{1} / (scalar_t{1} + exp_pos);
     }
 
-    [[nodiscard]] auto value(jet_t u) const noexcept -> jet_t
+    template <std::floating_point scalar_t>
+    [[nodiscard]] auto value(jet_t<scalar_t> u) const noexcept -> jet_t<scalar_t>
     {
         auto const base_value = primal(u);
         return {value(base_value), derivative(base_value) * tangent(u)};
     }
 
-    [[nodiscard]] auto derivative(scalar_t u) const noexcept -> scalar_t
+    template <std::floating_point scalar_t> [[nodiscard]] auto derivative(scalar_t u) const noexcept -> scalar_t
     {
         if (u <= scalar_t{0} || u >= scalar_t{1}) return scalar_t{0};
 
@@ -54,45 +56,74 @@ template <std::floating_point t_scalar_t> struct nast_base_t
         auto const logit_slope = scalar_t{1} / (u * u) + scalar_t{1} / (complement * complement);
         return base_value * (scalar_t{1} - base_value) * logit_slope;
     }
-};
 
-/// compact C-infinity NAST transition backed by a retained half-domain antiderivative
-template <std::floating_point t_scalar_t, typename t_antiderivative_t> class nast_t
-{
-public:
-    using scalar_t = t_scalar_t;
-    using antiderivative_t = t_antiderivative_t;
-    using jet_t = crv::jet_t<scalar_t>;
-
-    explicit nast_t(antiderivative_t antiderivative)
-        : antiderivative_{std::make_shared<antiderivative_t const>(std::move(antiderivative))}
+    template <std::floating_point scalar_t> [[nodiscard]] auto antiderivative(scalar_t u) const noexcept -> scalar_t
     {
-        assert(antiderivative_->domain_end() == support_midpoint && "nast_t: antiderivative must cover half domain");
-    }
-
-    [[nodiscard]] auto value(scalar_t u) const noexcept -> scalar_t { return base_.value(u); }
-    [[nodiscard]] auto value(jet_t u) const noexcept -> jet_t { return base_.value(u); }
-    [[nodiscard]] auto derivative(scalar_t u) const noexcept -> scalar_t { return base_.derivative(u); }
-
-    [[nodiscard]] auto antiderivative(scalar_t u) const -> scalar_t
-    {
+        auto constexpr midpoint = scalar_t{0.5};
         if (u <= scalar_t{0}) return scalar_t{0};
-        if (u >= scalar_t{1}) return u - support_midpoint;
-        if (u <= support_midpoint) return (*antiderivative_)(u);
-        return u - support_midpoint + (*antiderivative_)(scalar_t{1} - u);
+        if (u >= scalar_t{1}) return u - midpoint;
+        if (u <= midpoint) return integrate_lower_half(u);
+        return u - midpoint + integrate_lower_half(scalar_t{1} - u);
     }
 
-    [[nodiscard]] auto antiderivative(jet_t u) const -> jet_t
+    template <std::floating_point scalar_t>
+    [[nodiscard]] auto antiderivative(jet_t<scalar_t> u) const noexcept -> jet_t<scalar_t>
     {
         auto const base_value = primal(u);
         return {antiderivative(base_value), value(base_value) * tangent(u)};
     }
 
 private:
-    static constexpr auto support_midpoint = scalar_t{0.5};
+    template <std::floating_point scalar_t>
+    [[nodiscard]] auto integrate_lower_half(scalar_t u) const noexcept -> scalar_t
+    {
+        return value(u) * u * u * ratio(u);
+    }
 
-    [[no_unique_address]] nast_base_t<scalar_t> base_;
-    std::shared_ptr<antiderivative_t const> antiderivative_;
+    /// conditioned ratio of the antiderivative to the value, Q(u) = J(u)/(u^2*H(u)), on (0, 1/2]
+    ///
+    /// J and H both underflow near zero, and u^2 does too, but Q falls only from 1 at zero to about 0.55 at 1/2. It
+    /// supplies the antiderivative to full relative accuracy:
+    ///
+    ///     J(u) = H(u)*u^2*Q(u)
+    ///
+    /// Substituting t = 1/(1/u + z) turns the integrand's boundary layer at u into plain exponential decay:
+    ///
+    ///     Q(u) = integral over [0, inf) of (t/u)^2 * H(t)/H(u) dz
+    ///
+    /// t/u is 1/(1 + u*z). H(t)/H(u) is formed from the difference of the 2 logits, which is z plus a small correction.
+    /// Nothing overflows or underflows for any positive u. The integrand has the same shape for every u, so fixed
+    /// panels suffice.
+    template <std::floating_point scalar_t> [[nodiscard]] static auto ratio(scalar_t u) noexcept -> scalar_t
+    {
+        // These edges reach binary64 rounding error with K15. Other precisions need their own, so reject them rather
+        // than lose accuracy quietly. binary128 reaches 4e-33 with 24 panels.
+        static_assert(std::numeric_limits<scalar_t>::digits == 53, "nast_t: panel edges are chosen for binary64");
+        static constexpr auto panel_edges
+            = std::array{scalar_t{0}, scalar_t{1.6}, scalar_t{5.8}, scalar_t{16}, scalar_t{42}};
+        static constexpr auto rule = quadrature::rules::gauss_kronrod_t<scalar_t>{};
+
+        assert(u > scalar_t{0} && u <= scalar_t{0.5} && "nast_t: u must be in (0, 1/2]");
+
+        auto constexpr one = scalar_t{1};
+
+        // b/a at u, the exponential of the negated logit
+        auto const upper_odds = std::exp(one / (one - u) - one / u);
+
+        auto const integrand = [&](scalar_t z) {
+            auto const scale = one / (one + u * z);
+            auto const t = u * scale;
+            auto const decay = std::exp(-(z + (u - t) / ((one - u) * (one - t))));
+            return scale * scale * decay * (one + upper_odds) / (one + upper_odds * decay);
+        };
+
+        auto result = scalar_t{};
+        for (auto panel = 1uz; panel < panel_edges.size(); ++panel)
+        {
+            result += rule.integrate(panel_edges[panel - 1], panel_edges[panel], integrand);
+        }
+        return result;
+    }
 };
 
 } // namespace crv::shaping::transitions
