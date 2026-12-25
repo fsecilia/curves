@@ -6,6 +6,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/math/jet/jet.hpp>
 #include <crv/math/scalar_traits.hpp>
 #include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
@@ -26,6 +27,7 @@ public:
     using transform_t = t_transform_t;
     using nested_curve_t = t_nested_curve_t;
     using scalar_t = nested_curve_t::scalar_t;
+    using jet_t = crv::jet_t<scalar_t>;
 
     constexpr input_affine_curve_t(transform_t transform, nested_curve_t curve)
         : transform_{std::move(transform)}, curve_{std::move(curve)},
@@ -36,6 +38,19 @@ public:
     {
         assert(input_domain_.contains(primal(input)) && "input_affine_curve_t: input outside domain");
         return curve_(transform_.apply(input));
+    }
+
+    /// evaluates from log(x); a jet carries log(x) and d(log x)
+    [[nodiscard]] auto evaluate_log(scalar_t log_input) const -> scalar_t
+        requires is_log_native_curve<nested_curve_t, scalar_t>
+    {
+        return curve_.evaluate_log(primal(transform_.apply_log(jet_t{log_input})));
+    }
+
+    [[nodiscard]] auto evaluate_log(jet_t log_input) const -> jet_t
+        requires is_log_native_curve<nested_curve_t, scalar_t>
+    {
+        return curve_.evaluate_log(transform_.apply_log(log_input));
     }
 
     [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>

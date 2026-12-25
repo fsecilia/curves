@@ -289,6 +289,41 @@ TEST_F(domain_warp_nast_integration_test_t, small_power_survives_underflow_of_wa
     EXPECT_NEAR(construct_power_law(0.001)(16.0 + 0x1p-10), 0.354564885336298, 1e-15);
 }
 
+/// input scale belongs to the curve, so it stretches the curve and leaves the offset where it was authored
+struct domain_warp_nast_scaled_curve_test_t : domain_warp_nast_integration_test_t
+{
+    using affine_t = transforms::input_affine_t<scalar_t>;
+    using scaled_power_law_t = input_affine_curve_t<affine_t, power_law_t>;
+    using sut_t = domain_warp_curve_t<transform_t, scaled_power_law_t>;
+
+    static constexpr auto scale = scalar_t{4};
+
+    static auto construct_scaled(scalar_t power) -> sut_t
+    {
+        using params_t = model::curves::power_law_t::params_t<scalar_t>;
+        return {construct_transform(16.0, 1.0),
+            scaled_power_law_t{
+                affine_t::construct(scale, 0.0).value(), power_law_t{params_t{.unit_speed = 1.0, .power = power}}}};
+    }
+};
+
+TEST_F(domain_warp_nast_scaled_curve_test_t, scale_does_not_move_offset)
+{
+    EXPECT_EQ(construct_scaled(0.5).critical_points(), (std::vector<scalar_t>{16.0, 17.0}));
+}
+
+TEST_F(domain_warp_nast_scaled_curve_test_t, scale_stretches_curve_after_release)
+{
+    // the release lags by half its width
+    EXPECT_NEAR(construct_scaled(0.5)(25.5), std::sqrt(scale * 9.0), 1e-14);
+}
+
+TEST_F(domain_warp_nast_scaled_curve_test_t, small_power_survives_underflow_of_warped_coordinate)
+{
+    auto constexpr unscaled = scalar_t{0.354564885336298};
+    EXPECT_NEAR(construct_scaled(0.001)(16.0 + 0x1p-10), std::pow(scale, 0.001) * unscaled, 1e-15);
+}
+
 TEST_F(domain_warp_nast_integration_test_t, jet_is_finite_where_only_the_antiderivative_underflows)
 {
     // H(u) is still representable here and J(u) is not

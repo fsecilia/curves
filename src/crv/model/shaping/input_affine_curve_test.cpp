@@ -36,6 +36,7 @@ struct shaping_input_affine_curve_test_t : Test
 
         MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
         MOCK_METHOD(jet_t, jet, (jet_t), (const));
+        MOCK_METHOD(jet_t, log, (jet_t), (const));
         MOCK_METHOD(std::optional<scalar_t>, inverse, (scalar_t), (const));
     };
     StrictMock<mock_transform_t> mock_transform;
@@ -47,6 +48,7 @@ struct shaping_input_affine_curve_test_t : Test
         [[nodiscard]] auto preimage(input_domain_t domain) const -> input_domain_t { return mock->preimage(domain); }
         [[nodiscard]] auto apply(scalar_t input) const -> scalar_t { return mock->scalar(input); }
         [[nodiscard]] auto apply(jet_t input) const -> jet_t { return mock->jet(input); }
+        [[nodiscard]] auto apply_log(jet_t input) const -> jet_t { return mock->log(input); }
         [[nodiscard]] auto try_inverse(scalar_t input) const -> std::optional<scalar_t> { return mock->inverse(input); }
     };
 
@@ -104,6 +106,56 @@ TEST_F(shaping_input_affine_curve_test_t, composes_jet_transform_before_curve)
     EXPECT_CALL(mock_transform, jet(input)).WillOnce(Return(transformed));
     EXPECT_CALL(mock_curve, jet(transformed)).WillOnce(Return(expected));
     EXPECT_EQ(sut(input), expected);
+}
+
+struct shaping_input_affine_log_native_curve_test_t : shaping_input_affine_curve_test_t
+{
+    struct mock_log_curve_t
+    {
+        virtual ~mock_log_curve_t() = default;
+        MOCK_METHOD(scalar_t, scalar, (scalar_t), (const));
+        MOCK_METHOD(jet_t, jet, (jet_t), (const));
+    };
+    StrictMock<mock_log_curve_t> mock_log_curve;
+
+    struct log_native_curve_t
+    {
+        using scalar_t = shaping_input_affine_curve_test_t::scalar_t;
+
+        mock_log_curve_t* mock;
+
+        [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return input; }
+        [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return input; }
+        [[nodiscard]] auto evaluate_log(scalar_t input) const -> scalar_t { return mock->scalar(input); }
+        [[nodiscard]] auto evaluate_log(jet_t input) const -> jet_t { return mock->jet(input); }
+        [[nodiscard]] auto input_domain() const -> input_domain_t { return input_domain_t::full(); }
+        [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+
+    using log_sut_t = input_affine_curve_t<transform_t, log_native_curve_t>;
+    auto construct_log() -> log_sut_t
+    {
+        EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Return(input_domain_t::full()));
+        return {transform_t{&mock_transform}, log_native_curve_t{&mock_log_curve}};
+    }
+    log_sut_t log_sut = construct_log();
+
+    static_assert(is_log_native_curve<log_sut_t, scalar_t>);
+    static_assert(!is_log_native_curve<sut_t, scalar_t>);
+};
+
+TEST_F(shaping_input_affine_log_native_curve_test_t, composes_scalar_logarithm)
+{
+    EXPECT_CALL(mock_transform, log(jet_t{3.0})).WillOnce(Return(jet_t{5.0}));
+    EXPECT_CALL(mock_log_curve, scalar(5.0)).WillOnce(Return(7.0));
+    EXPECT_EQ(log_sut.evaluate_log(3.0), 7.0);
+}
+
+TEST_F(shaping_input_affine_log_native_curve_test_t, composes_jet_logarithm)
+{
+    EXPECT_CALL(mock_transform, log(jet_t{3.0, 5.0})).WillOnce(Return(jet_t{7.0, 11.0}));
+    EXPECT_CALL(mock_log_curve, jet(jet_t{7.0, 11.0})).WillOnce(Return(jet_t{13.0, 17.0}));
+    EXPECT_EQ(log_sut.evaluate_log(jet_t{3.0, 5.0}), (jet_t{13.0, 17.0}));
 }
 
 TEST_F(shaping_input_affine_curve_test_t, inverse_maps_nested_critical_points)

@@ -9,6 +9,7 @@
 #include <crv/math/inverse.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/domain.hpp>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <concepts>
@@ -64,6 +65,34 @@ public:
         assert(try_apply(primal(input)).has_value() && "input_affine_t: transformed jet primal must be representable");
         if (scale_ >= scalar_t{1}) return scale_ * (input - shift_);
         return scale_ * input - scale_ * shift_;
+    }
+
+    /// maps log(x) to log(A(x)), for a shift that is not positive
+    ///
+    /// x may be too small to represent, and so may the shift that it is added to, so neither is formed. With
+    /// t = |shift|/x:
+    ///
+    ///     log(x - shift) = log(x) + log(1 + t), or log(|shift|) + log(1 + 1/t) once t > 1
+    ///     d(log A)/d(log x) = x/(x - shift) = 1/(1 + t)
+    ///
+    /// The slope is at most 1, so the error in log(x) does not grow. A positive shift would multiply it by x/(x -
+    /// shift), which has no limit, so the result is NaN.
+    [[nodiscard]] auto apply_log(jet_t log_input) const noexcept -> jet_t
+    {
+        if (shift_ > scalar_t{0})
+        {
+            auto constexpr nan = std::numeric_limits<scalar_t>::quiet_NaN();
+            return {nan, nan};
+        }
+
+        auto const log_scale = std::log(scale_);
+        auto const log_x = primal(log_input);
+        if (shift_ == scalar_t{0}) return {log_scale + log_x, tangent(log_input)};
+
+        auto const log_shift = std::log(-shift_);
+        auto const log_t = log_shift - log_x;
+        return {log_scale + std::max(log_x, log_shift) + std::log1p(std::exp(-std::abs(log_t))),
+            tangent(log_input) / (scalar_t{1} + std::exp(log_t))};
     }
 
     /// exact outer-input preimage of a nested input domain

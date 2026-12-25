@@ -107,6 +107,44 @@ TEST(shaping_transforms_input_affine_jet_test_t, maps_primal_and_tangent)
     EXPECT_EQ(construct_sut(2.0, 3.0).apply(jet_t{5.0, 7.0}), (jet_t{4.0, 14.0}));
 }
 
+TEST(shaping_transforms_input_affine_log_test_t, scale_adds_its_logarithm)
+{
+    EXPECT_EQ(construct_sut(2.0, 0.0).apply_log(jet_t{-1e6, 3.0}), (jet_t{-1e6 + 0.6931471805599453, 3.0}));
+}
+
+TEST(shaping_transforms_input_affine_log_test_t, positive_shift_is_nan)
+{
+    auto const actual = construct_sut(2.0, 3.0).apply_log(jet_t{std::log(5.0), 1.0});
+    EXPECT_TRUE(std::isnan(actual.f) && std::isnan(actual.df));
+}
+
+TEST(shaping_transforms_input_affine_log_test_t, negative_shift_maps_primal)
+{
+    // 2*(5 + 3)
+    EXPECT_DOUBLE_EQ(construct_sut(2.0, -3.0).apply_log(jet_t{std::log(5.0), 1.0}).f, std::log(16.0));
+}
+
+TEST(shaping_transforms_input_affine_log_test_t, negative_shift_maps_tangent)
+{
+    // d(log(x + 3))/d(log x) = x/(x + 3)
+    EXPECT_DOUBLE_EQ(construct_sut(2.0, -3.0).apply_log(jet_t{std::log(5.0), 1.0}).df, 0.625);
+}
+
+TEST(shaping_transforms_input_affine_log_test_t, input_and_shift_can_both_be_below_normal_range)
+{
+    // x is a quarter of the shift's magnitude, and too small to represent
+    auto constexpr denorm_min = std::numeric_limits<scalar_t>::denorm_min();
+    auto const log_shift = std::log(denorm_min);
+    auto const actual = construct_sut(1.0, -denorm_min).apply_log(jet_t{log_shift - std::log(4.0), 1.0});
+    EXPECT_NEAR(actual.f, log_shift + std::log(1.25), 1e-12);
+    EXPECT_NEAR(actual.df, 0.2, 1e-12);
+}
+
+TEST(shaping_transforms_input_affine_log_test_t, negative_shift_is_finite_below_smallest_representable_input)
+{
+    EXPECT_DOUBLE_EQ(construct_sut(2.0, -3.0).apply_log(jet_t{-1e6, 1.0}).f, std::log(6.0));
+}
+
 TEST(shaping_transforms_input_affine_try_apply_test_t, accepts_forward_representability_boundary)
 {
     auto const max = std::numeric_limits<scalar_t>::max();
