@@ -14,6 +14,8 @@ namespace crv::shaping::transitions {
 namespace {
 
 static_assert(is_transition<nast_t, float_t>);
+static_assert(has_log_antiderivative<nast_t, float_t>);
+static_assert(!has_log_antiderivative<smootheststep_t, float_t>);
 static_assert(is_transition<smoothstep_t, float_t>);
 static_assert(is_transition<smootherstep_t, float_t>);
 static_assert(is_transition<smootheststep_t, float_t>);

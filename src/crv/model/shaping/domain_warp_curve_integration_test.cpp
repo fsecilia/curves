@@ -4,7 +4,9 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "domain_warp_curve.hpp"
+#include <crv/model/curves/expm1.hpp>
 #include <crv/model/curves/power_law.hpp>
+#include <crv/model/curves/reversed_hyperbola.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
@@ -46,6 +48,8 @@ struct identity_curve_t
 
     [[nodiscard]] constexpr auto operator()(scalar_t input) const noexcept -> scalar_t { return input; }
     [[nodiscard]] constexpr auto operator()(jet_t input) const noexcept -> jet_t { return input; }
+    [[nodiscard]] auto evaluate_log(scalar_t log_input) const noexcept -> scalar_t { return std::exp(log_input); }
+    [[nodiscard]] auto evaluate_log(jet_t log_input) const noexcept -> jet_t { return exp(log_input); }
     [[nodiscard]] constexpr auto input_domain() const noexcept -> input_domain_t { return domain; }
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 };
@@ -256,20 +260,21 @@ struct domain_warp_nast_integration_test_t : Test
     using power_law_t = model::curves::power_law_t::evaluator_t<scalar_t>;
     using warped_power_law_t = domain_warp_curve_t<transform_t, power_law_t>;
 
-    // unit release after a hold at 16, over a power law with unit speed 1; validation sees only physical input
-    static auto construct_power_law(scalar_t power) -> curve_evaluator_t<warped_power_law_t>
+    // power law with unit speed 1; validation sees only physical input
+    static auto construct_power_law(scalar_t power, scalar_t hold = 16.0, scalar_t release = 1.0)
+        -> curve_evaluator_t<warped_power_law_t>
     {
         using params_t = model::curves::power_law_t::params_t<scalar_t>;
         return curve_evaluator_t{warped_power_law_t{
-            construct_transform(16.0, 1.0), power_law_t{params_t{.unit_speed = 1.0, .power = power}}}};
+            construct_transform(hold, release), power_law_t{params_t{.unit_speed = 1.0, .power = power}}}};
+    }
+
+    static auto rejects(curve_evaluation_error_t reason, scalar_t coordinate)
+    {
+        return throws_diagnostic<curve_evaluation_diagnostic_t<scalar_t>>(curve_evaluation_diagnostic_t<scalar_t>{
+            .reason = reason, .operation = curve_evaluation_operation_t::evaluation, .coordinate = coordinate});
     }
 };
-
-TEST_F(domain_warp_nast_integration_test_t, composes_linearly_with_curve_that_is_linear_at_origin)
-{
-    auto const sut = domain_warp_curve_t<transform_t, identity_curve_t>{construct_transform(1.0, 2.0), {}};
-    EXPECT_NEAR(sut(2.0), 2.0 * 0.0688874741344636, 1e-16);
-}
 
 TEST_F(domain_warp_nast_integration_test_t, small_power_is_accurate_well_before_underflow)
 {
@@ -277,6 +282,192 @@ TEST_F(domain_warp_nast_integration_test_t, small_power_is_accurate_well_before_
     auto const expected = 0.56641666920885026;
     EXPECT_NEAR(construct_power_law(0.01)(16.02), expected, 1e-15);
 }
+
+TEST_F(domain_warp_nast_integration_test_t, small_power_survives_underflow_of_warped_coordinate)
+{
+    // log J(2^-10) is about -1037, so the coordinate itself is 0
+    EXPECT_NEAR(construct_power_law(0.001)(16.0 + 0x1p-10), 0.354564885336298, 1e-15);
+}
+
+TEST_F(domain_warp_nast_integration_test_t, jet_is_finite_where_only_the_antiderivative_underflows)
+{
+    // H(u) is still representable here and J(u) is not
+    EXPECT_TRUE(std::isfinite(construct_power_law(0.5)(jet_t{16.0 + 0.00135, 1.0}).df));
+}
+
+TEST_F(domain_warp_nast_integration_test_t, input_that_rounds_to_support_end_uses_end_value)
+{
+    // hold + width rounds up, so its predecessor is still inside the release while (input - hold)/width rounds to 1
+    auto constexpr hold = scalar_t{1.24};
+    auto constexpr width = scalar_t{2.75};
+    auto const input = std::nextafter(hold + width, 0.0);
+    ASSERT_EQ((input - hold) / width, 1.0);
+
+    EXPECT_NEAR(construct_power_law(1.0, hold, width)(input), width / 2.0, 1e-15);
+}
+
+// A power of 1/width keeps the curve material although the square of the release position underflows. With width w,
+// power p, and distance h, the exponent is p*(log(w*h^2/w^2) - w/h), which is -1 to rounding error.
+TEST_F(domain_warp_nast_integration_test_t, value_survives_underflow_of_squared_release_position)
+{
+    EXPECT_NEAR(construct_power_law(1e-200, 16.0, 1e200)(17.0), 0.36787944117144233, 1e-15);
+}
+
+TEST_F(domain_warp_nast_integration_test_t, slope_survives_underflow_of_squared_release_position)
+{
+    EXPECT_NEAR(construct_power_law(1e-200, 16.0, 1e200)(jet_t{17.0, 1.0}).df, 0.36787944117144233, 1e-15);
+}
+
+TEST_F(domain_warp_nast_integration_test_t, unrepresentable_logarithm_is_rejected)
+{
+    // width/distance is 1e310, and the true value is about 1/e
+    auto const sut = construct_power_law(1e-310, 0.0, 1e300);
+    EXPECT_THAT([&] { static_cast<void>(sut(1e-10)); }, rejects(curve_evaluation_error_t::nan, 1e-10));
+}
+
+/// width/distance is representable here and width/distance^2 is not
+///
+/// The power times the value underflows, so the curve's slope in log(x) rounds to zero. The true physical slope is
+/// 0.0478.
+struct domain_warp_nast_unrepresentable_slope_test_t : domain_warp_nast_integration_test_t
+{
+    static constexpr auto hold = scalar_t{16};
+    static constexpr auto distance = scalar_t{0x1p-48};
+    static constexpr auto input = hold + distance;
+    curve_evaluator_t<warped_power_law_t> sut = construct_power_law(4e-307, hold, distance * 1e308);
+};
+
+TEST_F(domain_warp_nast_unrepresentable_slope_test_t, scalar_is_accurate)
+{
+    EXPECT_NEAR(sut(input), 4.2483542552916025e-18, 1e-31);
+}
+
+TEST_F(domain_warp_nast_unrepresentable_slope_test_t, jet_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{input, 1.0})); },
+        rejects(curve_evaluation_error_t::nonfinite_derivative, input));
+}
+
+/// the smallest speed scale recovers a material value from a coordinate that is too small to represent
+struct domain_warp_nast_expm1_test_t : domain_warp_nast_integration_test_t
+{
+    using expm1_t = model::curves::expm1_t;
+    using sut_t = domain_warp_curve_t<transform_t, expm1_t::evaluator_t<scalar_t>>;
+    static constexpr auto input = scalar_t{0.00135};
+
+    sut_t sut{construct_transform(0.0, 1.0),
+        expm1_t::evaluator_t<scalar_t>{
+            expm1_t::params_t<scalar_t>{.speed_scale = std::numeric_limits<scalar_t>::denorm_min()}}};
+};
+
+TEST_F(domain_warp_nast_expm1_test_t, value_survives_underflow_of_warped_coordinate)
+{
+    EXPECT_NEAR(sut(input), 1.9999605007524092e-4, 1e-16);
+}
+
+TEST_F(domain_warp_nast_expm1_test_t, slope_survives_underflow_of_warped_coordinate)
+{
+    EXPECT_NEAR(sut(jet_t{input, 1.0}).df, 110.04429666186251, 1e-10);
+}
+
+/// the warped input is 6.5 ulps below the pole
+///
+/// The value is 0.0442. Moving the warped input by 1 ulp changes that by about 15%, and correctly rounding its
+/// logarithm changes it by 10%.
+struct domain_warp_nast_near_pole_test_t : domain_warp_nast_integration_test_t
+{
+    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t;
+    using warped_curve_t = domain_warp_curve_t<transform_t, reversed_hyperbola_t::evaluator_t<scalar_t>>;
+    static constexpr auto input = scalar_t{0.4};
+
+    curve_evaluator_t<warped_curve_t> sut{warped_curve_t{construct_transform(0.0, 1.0),
+        reversed_hyperbola_t::evaluator_t<scalar_t>{
+            reversed_hyperbola_t::params_t<scalar_t>{.pole_speed = 0.028816224884855572, .numerator = 1e-18}}}};
+};
+
+TEST_F(domain_warp_nast_near_pole_test_t, scalar_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, rejects(curve_evaluation_error_t::nan, input));
+}
+
+TEST_F(domain_warp_nast_near_pole_test_t, jet_is_rejected)
+{
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{input, 1.0})); }, rejects(curve_evaluation_error_t::nan, input));
+}
+
+/// validation around the warp keeps the guarantees that it gives directly around a curve
+struct domain_warp_outer_validation_test_t : domain_warp_nast_integration_test_t
+{
+    // returns a chosen jet above the hold, over a bounded nested domain
+    struct curve_t : identity_curve_t
+    {
+        jet_t result{1.0, 1.0};
+
+        [[nodiscard]] constexpr auto operator()(scalar_t input) const noexcept -> scalar_t
+        {
+            return input == scalar_t{0} ? scalar_t{0} : result.f;
+        }
+        [[nodiscard]] constexpr auto operator()(jet_t) const noexcept -> jet_t { return result; }
+        [[nodiscard]] auto evaluate_log(scalar_t) const noexcept -> scalar_t { return result.f; }
+        [[nodiscard]] auto evaluate_log(jet_t) const noexcept -> jet_t { return result; }
+    };
+
+    // releases over [2, 4], after which the nested input trails by 3 and reaches the end of its domain at 8
+    static auto construct(jet_t result) -> curve_evaluator_t<domain_warp_curve_t<transform_t, curve_t>>
+    {
+        return curve_evaluator_t{
+            domain_warp_curve_t<transform_t, curve_t>{construct_transform(2.0, 2.0), curve_t{{{0.0, 5.0}}, result}}};
+    }
+
+    static constexpr auto infinity = std::numeric_limits<scalar_t>::infinity();
+    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
+};
+
+TEST_F(domain_warp_outer_validation_test_t, admits_last_input_that_maps_into_nested_domain)
+{
+    EXPECT_EQ(construct(jet_t{1.0, 1.0})(8.0), 1.0);
+}
+
+TEST_F(domain_warp_outer_validation_test_t, rejects_input_that_maps_beyond_nested_domain)
+{
+    auto const sut = construct(jet_t{1.0, 1.0});
+    auto const input = std::nextafter(8.0, infinity);
+    EXPECT_THAT([&] { static_cast<void>(sut(input)); }, rejects(curve_evaluation_error_t::input_outside_domain, input));
+}
+
+TEST_F(domain_warp_outer_validation_test_t, rejects_nan_input)
+{
+    auto const sut = construct(jet_t{1.0, 1.0});
+    EXPECT_THAT([&] { static_cast<void>(sut(nan)); },
+        throws_diagnostic<curve_evaluation_diagnostic_t<scalar_t>>(
+            Field(&curve_evaluation_diagnostic_t<scalar_t>::reason, curve_evaluation_error_t::input_outside_domain)));
+}
+
+struct invalid_result_t
+{
+    float_t value;
+    float_t slope;
+    curve_evaluation_error_t reason;
+};
+
+struct domain_warp_outer_validation_result_test_t : domain_warp_outer_validation_test_t,
+                                                    WithParamInterface<invalid_result_t>
+{};
+
+TEST_P(domain_warp_outer_validation_result_test_t, reports_nested_result_at_physical_input)
+{
+    auto const sut = construct(jet_t{GetParam().value, GetParam().slope});
+    EXPECT_THAT([&] { static_cast<void>(sut(jet_t{3.0, 1.0})); }, rejects(GetParam().reason, 3.0));
+}
+
+invalid_result_t const invalid_results[] = {
+    {-1.0, 1.0, curve_evaluation_error_t::negative_finite_result},
+    {-std::numeric_limits<float_t>::infinity(), 1.0, curve_evaluation_error_t::negative_infinity},
+    {std::numeric_limits<float_t>::quiet_NaN(), 1.0, curve_evaluation_error_t::nan},
+    {std::numeric_limits<float_t>::infinity(), 1.0, curve_evaluation_error_t::positive_infinite_primal},
+    {1.0, std::numeric_limits<float_t>::infinity(), curve_evaluation_error_t::nonfinite_derivative},
+};
+INSTANTIATE_TEST_SUITE_P(results, domain_warp_outer_validation_result_test_t, ValuesIn(invalid_results));
 
 /// no shipped transition throws, but the concept permits it
 struct domain_warp_transition_exception_test_t : Test

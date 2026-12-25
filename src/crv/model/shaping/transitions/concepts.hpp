@@ -22,4 +22,11 @@ concept is_transition
           { transition.antiderivative(jet) } -> std::same_as<jet_t<scalar_t>>;
       };
 
+/// identifies a transition that supplies log(antiderivative(u)), including where the antiderivative underflows
+template <typename transition_t, typename scalar_t>
+concept has_log_antiderivative
+    = is_transition<transition_t, scalar_t> && requires(transition_t const& transition, jet_t<scalar_t> u) {
+          { transition.log_antiderivative(u) } -> std::same_as<jet_t<scalar_t>>;
+      };
+
 } // namespace crv::shaping::transitions

@@ -343,6 +343,127 @@ TEST_F(shaping_transforms_domain_warp_curve_apply_test_t,
     EXPECT_EQ(sut.apply(curve_t{&mock_curve}, input), (jet_t{3.0, 11.0}));
 }
 
+struct shaping_transforms_domain_warp_log_apply_test_t : Test
+{
+    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
+    static constexpr auto infinity = std::numeric_limits<scalar_t>::infinity();
+
+    // releases over [1, 3], so log(width) is added to the logarithm that the transition returns
+    static constexpr auto hold_width = scalar_t{1};
+    static constexpr auto transition_width = scalar_t{2};
+    static constexpr auto input = scalar_t{2};
+    static constexpr auto log_width = scalar_t{0.6931471805599453};
+
+    struct mock_transition_t
+    {
+        virtual ~mock_transition_t() = default;
+        MOCK_METHOD(jet_t, log_antiderivative, (jet_t), (const));
+    };
+    StrictMock<mock_transition_t> mock_transition;
+
+    struct transition_t : endpoint_transition_t
+    {
+        mock_transition_t* mock;
+        [[nodiscard]] auto log_antiderivative(jet_t u) const -> jet_t { return mock->log_antiderivative(u); }
+    };
+    using sut_t = domain_warp_t<scalar_t, transition_t>;
+    sut_t sut = sut_t::construct(hold_width, transition_width, transition_t{{0.5}, &mock_transition}).value();
+
+    struct mock_curve_t
+    {
+        virtual ~mock_curve_t() = default;
+        MOCK_METHOD(jet_t, evaluate, (jet_t), (const));
+        MOCK_METHOD(jet_t, evaluate_log, (jet_t), (const));
+    };
+    StrictMock<mock_curve_t> mock_curve;
+
+    struct linear_curve_t
+    {
+        using scalar_t = float_t;
+
+        mock_curve_t* mock;
+
+        [[nodiscard]] auto operator()(scalar_t x) const -> scalar_t { return mock->evaluate(jet_t{x}).f; }
+        [[nodiscard]] auto operator()(jet_t x) const -> jet_t { return mock->evaluate(x); }
+        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t>
+        {
+            return model::input_domain_t<scalar_t>::full();
+        }
+        [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+
+    struct log_native_curve_t : linear_curve_t
+    {
+        [[nodiscard]] auto evaluate_log(scalar_t log_x) const -> scalar_t { return mock->evaluate_log(jet_t{log_x}).f; }
+        [[nodiscard]] auto evaluate_log(jet_t log_x) const -> jet_t { return mock->evaluate_log(log_x); }
+    };
+
+    static_assert(sut_t::supports<log_native_curve_t>);
+    static_assert(!sut_t::supports<linear_curve_t>);
+    static_assert(domain_warp_t<scalar_t, transitions::smoothstep_t>::supports<linear_curve_t>);
+
+    template <typename curve_t>
+    static constexpr auto applies = requires(sut_t const& sut, curve_t const& curve) {
+        sut.apply(curve, scalar_t{});
+        sut.apply(curve, jet_t{});
+    };
+    static_assert(applies<log_native_curve_t>);
+    static_assert(!applies<linear_curve_t>);
+
+    auto expect_log(jet_t log_integral) -> void
+    {
+        EXPECT_CALL(mock_transition, log_antiderivative(Field(&jet_t::f, 0.5))).WillOnce(Return(log_integral));
+    }
+
+    auto apply(jet_t outer) -> jet_t { return sut.apply(log_native_curve_t{{&mock_curve}}, outer); }
+};
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, scalar_evaluates_curve_at_scaled_logarithm)
+{
+    expect_log(jet_t{-1000.0});
+    EXPECT_CALL(mock_curve, evaluate_log(jet_t{-1000.0 + log_width})).WillOnce(Return(jet_t{3.0}));
+    EXPECT_EQ(sut.apply(log_native_curve_t{{&mock_curve}}, input), 3.0);
+}
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, jet_passes_scaled_tangent_to_transition)
+{
+    EXPECT_CALL(mock_transition, log_antiderivative(jet_t{0.5, 3.0})).WillOnce(Return(jet_t{-1000.0, 5.0}));
+    EXPECT_CALL(mock_curve, evaluate_log(jet_t{-1000.0 + log_width, 5.0})).WillOnce(Return(jet_t{3.0, 7.0}));
+    EXPECT_EQ(apply(jet_t{input, 6.0}), (jet_t{3.0, 7.0}));
+}
+
+// the strict curve mock also verifies that nothing asks the curve about a logarithm that overflowed
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, overflowed_logarithm_is_nan)
+{
+    expect_log(jet_t{-infinity, infinity});
+    EXPECT_THAT(apply(jet_t{input, 1.0}), AllOf(Field(&jet_t::f, IsNan()), Field(&jet_t::df, IsNan())));
+}
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, overflowed_logarithm_is_nan_for_scalar)
+{
+    expect_log(jet_t{-infinity, infinity});
+    EXPECT_THAT(sut.apply(log_native_curve_t{{&mock_curve}}, input), IsNan());
+}
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, overflowed_slope_keeps_value_and_loses_only_slope)
+{
+    expect_log(jet_t{-1e200, infinity});
+    EXPECT_CALL(mock_curve, evaluate_log(jet_t{-1e200})).WillOnce(Return(jet_t{3.0}));
+    EXPECT_THAT(apply(jet_t{input, 1.0}), AllOf(Field(&jet_t::f, 3.0), Field(&jet_t::df, IsNan())));
+}
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, log_native_curve_uses_linear_coordinate_in_hold)
+{
+    EXPECT_CALL(mock_curve, evaluate(jet_t{0.0})).WillOnce(Return(jet_t{3.0}));
+    EXPECT_EQ(apply(jet_t{0.5, 7.0}), (jet_t{3.0, 0.0}));
+}
+
+TEST_F(shaping_transforms_domain_warp_log_apply_test_t, log_native_curve_uses_linear_coordinate_at_release_end)
+{
+    EXPECT_CALL(mock_curve, evaluate(jet_t{1.0, 7.0})).WillOnce(Return(jet_t{3.0, 5.0}));
+    EXPECT_EQ(apply(jet_t{hold_width + transition_width, 7.0}), (jet_t{3.0, 5.0}));
+}
+
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, preserves_empty_nested_domain)
 {
     EXPECT_TRUE(construct_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>{}).empty());

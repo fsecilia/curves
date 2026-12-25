@@ -73,7 +73,47 @@ struct nast_t
         return {antiderivative(base_value), value(base_value) * tangent(u)};
     }
 
+    /// evaluates log(antiderivative(u)) for u in [0, 1], including where antiderivative(u) underflows
+    ///
+    ///     log J(u) = log H(u) + 2*log(u) + log Q(u)
+    ///     d(log J)/du = H(u)/J(u) = 1/(u^2*Q(u))
+    ///
+    /// H is value(), J is antiderivative(), and Q is ratio().
+    ///
+    /// The logarithm is near -1/u, so it overflows to negative infinity below about 6e-309 in binary64. The slope
+    /// overflows sooner. Both bounds of the support are included because an input inside a scaled support can round to
+    /// either.
+    template <std::floating_point scalar_t>
+    [[nodiscard]] auto log_antiderivative(jet_t<scalar_t> u) const noexcept -> jet_t<scalar_t>
+    {
+        auto const base_value = primal(u);
+        assert(base_value >= scalar_t{0} && base_value <= scalar_t{1} && "nast_t: u must be in [0, 1]");
+        if (base_value == scalar_t{0})
+        {
+            return {-std::numeric_limits<scalar_t>::infinity(), std::numeric_limits<scalar_t>::infinity()};
+        }
+
+        if (base_value <= scalar_t{0.5})
+        {
+            // u^2 can underflow where the slope is representable, so divide by each factor in turn
+            auto const q = ratio(base_value);
+            return {log_value_lower_half(base_value) + scalar_t{2} * std::log(base_value) + std::log(q),
+                tangent(u) / base_value / base_value / q};
+        }
+
+        auto const integral = antiderivative(base_value);
+        return {std::log(integral), value(base_value) / integral * tangent(u)};
+    }
+
 private:
+    /// log(value(u)) on (0, 1/2], including where value(u) underflows
+    template <std::floating_point scalar_t>
+    [[nodiscard]] static auto log_value_lower_half(scalar_t u) noexcept -> scalar_t
+    {
+        auto const log_b_over_a = scalar_t{1} / u - scalar_t{1} / (scalar_t{1} - u);
+        return -log_b_over_a - std::log1p(std::exp(-log_b_over_a));
+    }
+
     template <std::floating_point scalar_t>
     [[nodiscard]] auto integrate_lower_half(scalar_t u) const noexcept -> scalar_t
     {

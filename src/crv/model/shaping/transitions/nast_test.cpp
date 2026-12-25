@@ -5,6 +5,7 @@
 
 #include "nast.hpp"
 #include <crv/test/test.hpp>
+#include <limits>
 
 namespace crv::shaping::transitions {
 namespace {
@@ -186,6 +187,78 @@ TEST_F(nast_test_t, antiderivative_jet_on_lower_plateau_has_zero_tangent)
 TEST_F(nast_test_t, antiderivative_jet_on_upper_exterior_has_input_tangent)
 {
     EXPECT_EQ(sut.antiderivative(jet_t<scalar_t>{2.0, 3.0}), (jet_t<scalar_t>{1.5, 3.0}));
+}
+
+//
+// log antiderivative
+//
+
+struct log_antiderivative_reference_t
+{
+    scalar_t u;
+    scalar_t expected;
+    scalar_t tolerance;
+};
+
+struct nast_log_antiderivative_test_t : Test, WithParamInterface<log_antiderivative_reference_t>
+{
+    nast_t sut;
+};
+
+TEST_P(nast_log_antiderivative_test_t, matches_high_precision_reference)
+{
+    auto const [u, expected, tolerance] = GetParam();
+    EXPECT_NEAR(sut.log_antiderivative(jet_t<scalar_t>{u}).f, expected, tolerance);
+}
+
+// the antiderivative underflows below about 0.0014, and u^2 does below about 1e-162
+log_antiderivative_reference_t const log_antiderivative_references[]
+    = {{1e-200, -1e200, 1e185}, {0.001, -1012.8165065695708, 1e-12}, {0.25, -5.8924574960359020, 2e-15},
+        {0.75, -1.3753141243223897, 1e-15}, {1.0, -0.69314718055994531, 0.0}};
+INSTANTIATE_TEST_SUITE_P(
+    high_precision_reference, nast_log_antiderivative_test_t, ValuesIn(log_antiderivative_references));
+
+struct ratio_reference_t
+{
+    scalar_t u;
+    scalar_t expected;
+};
+
+/// the slope is 1/(u^2*Q), so it exposes Q, the only part that is computed by quadrature
+struct nast_ratio_test_t : Test, WithParamInterface<ratio_reference_t>
+{
+    nast_t sut;
+};
+
+TEST_P(nast_ratio_test_t, matches_high_precision_reference)
+{
+    // a tangent of u keeps the slope representable
+    auto const [u, expected] = GetParam();
+    auto const slope = sut.log_antiderivative(jet_t<scalar_t>{u, u}).df;
+    EXPECT_NEAR(1.0 / slope / u, expected, 2e-15 * expected);
+}
+
+// 40-digit adaptive quadrature, then the limit, which must hold after u^2 leaves the range of the scalar
+ratio_reference_t const ratio_references[]
+    = {{0.5, 0.55109979307570876}, {0.25, 0.67975262681958800}, {0.1, 0.83623349339133439}, {0.01, 0.98048090719858533},
+        {0.001, 0.99800498009543989}, {1e-18, 1.0}, {1e-200, 1.0}, {1e-307, 1.0}};
+INSTANTIATE_TEST_SUITE_P(high_precision_reference, nast_ratio_test_t, ValuesIn(ratio_references));
+
+TEST_F(nast_test_t, log_antiderivative_jet_above_midpoint_uses_value_over_integral)
+{
+    EXPECT_NEAR(
+        sut.log_antiderivative(jet_t<scalar_t>{0.75, 3.0}).df, 3.0 * 0.9350308308713359 / 0.25276018521109347, 1e-14);
+}
+
+TEST_F(nast_test_t, log_antiderivative_overflows_beside_support_start)
+{
+    auto constexpr limits = std::numeric_limits<scalar_t>{};
+    EXPECT_EQ(sut.log_antiderivative(jet_t<scalar_t>{limits.denorm_min()}).f, -limits.infinity());
+}
+
+TEST_F(nast_test_t, log_antiderivative_at_support_start_is_negative_infinity)
+{
+    EXPECT_EQ(sut.log_antiderivative(jet_t<scalar_t>{0.0}).f, -std::numeric_limits<scalar_t>::infinity());
 }
 
 } // namespace

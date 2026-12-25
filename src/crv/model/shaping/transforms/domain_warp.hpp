@@ -8,6 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/math/inverse.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/transitions/concepts.hpp>
 #include <cassert>
@@ -124,17 +125,39 @@ public:
         return {output, transition_.value(u) * tangent(input)};
     }
 
-    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const -> scalar_t
+    /// whether the curve can be composed with this warp without losing values
+    ///
+    /// Some releases produce coordinates too small to represent. The curve must then evaluate from the logarithm of its
+    /// input. Other releases accept every curve. A wrapper that hides evaluate_log() is rejected. Check this before
+    /// composing a curve chosen at run time, because apply() does not accept an unsupported curve.
+    template <typename curve_t>
+    static constexpr auto supports
+        = !transitions::has_log_antiderivative<transition_t, scalar_t> || is_log_native_curve<curve_t, scalar_t>;
+
+    template <typename curve_t>
+        requires supports<curve_t>
+    [[nodiscard]] auto apply(curve_t const& curve, scalar_t input) const -> scalar_t
     {
+        if constexpr (composes_through_log)
+        {
+            if (classify(input) == region_t::transition) return primal(apply_through_log(curve, jet_t{input}));
+        }
         return curve(apply(input));
     }
 
-    template <typename curve_t> [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const -> jet_t
+    template <typename curve_t>
+        requires supports<curve_t>
+    [[nodiscard]] auto apply(curve_t const& curve, jet_t input) const -> jet_t
     {
         auto const input_value = primal(input);
         assert(std::isfinite(input_value) && "domain_warp_t: jet primal must be finite");
 
-        if (classify(input_value) == region_t::hold) return {curve(scalar_t{0}), scalar_t{0}};
+        auto const region = classify(input_value);
+        if (region == region_t::hold) return {curve(scalar_t{0}), scalar_t{0}};
+        if constexpr (composes_through_log)
+        {
+            if (region == region_t::transition) return apply_through_log(curve, input);
+        }
         return curve(apply(input));
     }
 
@@ -191,6 +214,8 @@ public:
     }
 
 private:
+    static constexpr auto composes_through_log = transitions::has_log_antiderivative<transition_t, scalar_t>;
+
     enum class region_t : uint8_t
     {
         hold,
@@ -267,6 +292,32 @@ private:
     {
         if (!geometry_) return hold_width_;
         return geometry_->lag;
+    }
+
+    /// maps an input strictly inside the release to the logarithm of its output
+    [[nodiscard]] auto apply_log(jet_t input) const -> jet_t
+    {
+        auto const u = jet_t{(primal(input) - hold_width_) / transition_width_, tangent(input) / transition_width_};
+        auto const log_integral = transition_.log_antiderivative(u);
+        return {std::log(transition_width_) + primal(log_integral), tangent(log_integral)};
+    }
+
+    /// evaluates the curve strictly inside the release without forming the warped coordinate
+    ///
+    /// The logarithm overflows when width/distance does, with distance measured from the hold. Its slope overflows
+    /// sooner, when width/distance^2 does. Whatever depends on an overflowed term is NaN. The curve cannot stand in for
+    /// it: a slope in log(x) that rounds to zero can still be material once multiplied by the overflowed term.
+    ///
+    /// A representable slope has no such gap. A factor lost to underflow is at most half the smallest subnormal scalar,
+    /// and multiplying that by the largest finite slope gives about 4e-16 in binary64, before the curve's output scale.
+    template <typename curve_t> [[nodiscard]] auto apply_through_log(curve_t const& curve, jet_t input) const -> jet_t
+    {
+        auto constexpr nan = std::numeric_limits<scalar_t>::quiet_NaN();
+
+        auto const log_output = apply_log(input);
+        if (!std::isfinite(primal(log_output))) return {nan, nan};
+        if (!std::isfinite(tangent(log_output))) return {curve.evaluate_log(primal(log_output)), nan};
+        return curve.evaluate_log(log_output);
     }
 
     [[nodiscard]] auto apply_unchecked(scalar_t input) const -> scalar_t
