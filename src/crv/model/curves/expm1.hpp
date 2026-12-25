@@ -47,7 +47,8 @@ struct expm1_t
         using scalar_t = t_scalar_t;
         using jet_t = crv::jet_t<scalar_t>;
 
-        explicit evaluator_t(params_t<scalar_t> const& params) noexcept : p_{params.speed_scale}
+        explicit evaluator_t(params_t<scalar_t> const& params) noexcept
+            : p_{params.speed_scale}, log_p_{std::log(params.speed_scale)}
         {
             assert(std::isfinite(p_) && p_ > scalar_t{0} && "expm1_t: p must be finite and positive");
         }
@@ -62,6 +63,22 @@ struct expm1_t
         {
             auto const y = operator()(primal(input));
             return {y, scale_tangent(tangent(input), y)};
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        ///
+        /// Only x/p has to be representable, not x.
+        [[nodiscard]] auto evaluate_log(scalar_t log_x) const noexcept -> scalar_t
+        {
+            return std::expm1(std::exp(log_x - log_p_));
+        }
+
+        [[nodiscard]] auto evaluate_log(jet_t log_x) const noexcept -> jet_t
+        {
+            // df/d(log x) = exp(t)*t, with t = x/p
+            auto const t = std::exp(primal(log_x) - log_p_);
+            auto const y = std::expm1(t);
+            return {y, (y + scalar_t{1}) * (t * tangent(log_x))};
         }
 
         /// finite nonnegative input coordinate
@@ -99,6 +116,7 @@ struct expm1_t
         }
 
         scalar_t p_;
+        scalar_t log_p_;
     };
 };
 

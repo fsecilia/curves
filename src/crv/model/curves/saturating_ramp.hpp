@@ -107,7 +107,8 @@ struct saturating_ramp_t
         explicit evaluator_t(params_t<real_t> const& params) noexcept
             : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
               slope_{params.slope}, rate_{params.slope / delta_}, k_{params.sharpness},
-              r_{real_t{1} / params.sharpness}, profile_{params.profile}
+              r_{real_t{1} / params.sharpness}, log_rate_{std::log(params.slope) - std::log(delta_)},
+              profile_{params.profile}
         {}
 
         template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t
@@ -157,6 +158,41 @@ struct saturating_ramp_t
             auto const [F, dF] = transition(z);
             auto const rise = delta_ * pow(F, r_);
             return result(input, rise, rise * (z * dF / F) / x);
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        ///
+        /// This has the same branches as linear evaluation, with slope*x written as delta*t. Only t has to be
+        /// representable, not x.
+        template <typename value_t> [[nodiscard]] auto evaluate_log(value_t log_x) const noexcept -> value_t
+        {
+            using std::exp;
+            using std::isinf;
+            using std::pow;
+            using std::real;
+
+            auto const log_t = primal(log_x) + log_rate_;
+            auto const z = exp(k_ * log_t);
+
+            if (real(log_t) <= real_t{0})
+            {
+                auto const tangent_line = delta_ * exp(log_t);
+
+                // use limit definition: F(z)/z = F'(z) = 1
+                if (real(z) < std::numeric_limits<real_t>::min()) return result(log_x, tangent_line, tangent_line);
+
+                auto const [F, dF] = transition(z);
+                auto const ratio = F / z;
+                auto const rise = tangent_line * pow(ratio, r_);
+                return result(log_x, rise, rise * dF / ratio);
+            }
+
+            // use limit definition: F(z) = 1, z*F'(z) = 0
+            if (isinf(real(z))) return value_t{scalar_t{limit_}};
+
+            auto const [F, dF] = transition(z);
+            auto const rise = delta_ * pow(F, r_);
+            return result(log_x, rise, rise * (z * dF / F));
         }
 
         /// finite nonnegative input coordinate
@@ -227,6 +263,7 @@ struct saturating_ramp_t
         real_t rate_; // dt/dx = slope/delta
         real_t k_; // sharpness
         real_t r_; // 1/sharpness
+        real_t log_rate_; // log(slope/delta), formed without the quotient, which can overflow
         profile_t profile_;
     };
 

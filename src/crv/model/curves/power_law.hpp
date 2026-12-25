@@ -7,6 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/math/scalar_traits.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/param.hpp>
@@ -79,6 +80,14 @@ struct power_law_t
 
             auto const y = operator()(x);
             return {y, tangent(input) * g_ * y / x};
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        template <typename value_t> [[nodiscard]] auto evaluate_log(value_t log_x) const noexcept -> value_t
+        {
+            auto const y = std::exp(g_ * (primal(log_x) - log_p_));
+            if constexpr (is_jet<value_t>) return {y, g_ * y * tangent(log_x)};
+            else return y;
         }
 
         /// finite nonnegative input coordinate

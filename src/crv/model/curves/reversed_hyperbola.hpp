@@ -7,10 +7,12 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <limits>
 #include <vector>
 
 namespace crv::model::curves {
@@ -47,7 +49,8 @@ struct reversed_hyperbola_t
         using scalar_t = t_scalar_t;
         using jet_t = crv::jet_t<scalar_t>;
 
-        explicit evaluator_t(params_t<scalar_t> const& params) noexcept : a_{params.pole_speed}, c_{params.numerator}
+        explicit evaluator_t(params_t<scalar_t> const& params) noexcept
+            : a_{params.pole_speed}, c_{params.numerator}, log_a_{std::log(params.pole_speed)}
         {
             assert(std::isfinite(a_) && a_ > scalar_t{0} && "reversed_hyperbola_t: a must be finite and positive");
             assert(std::isfinite(c_) && c_ > scalar_t{0} && "reversed_hyperbola_t: c must be finite and positive");
@@ -66,6 +69,24 @@ struct reversed_hyperbola_t
             return {operator()(x), scale_tangent(tangent(input), a_ - x)};
         }
 
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        ///
+        /// Only x/a has to be representable, not x. The result is NaN too close to the pole, where the error in log(x)
+        /// would dominate it. Elsewhere, that error costs at most sqrt(epsilon) of the value and twice that of the
+        /// slope.
+        [[nodiscard]] auto evaluate_log(scalar_t log_x) const noexcept -> scalar_t
+        {
+            return c_ / a_ / pole_distance(log_x);
+        }
+
+        [[nodiscard]] auto evaluate_log(jet_t log_x) const noexcept -> jet_t
+        {
+            // df/d(log x) = f*t/(1 - t), with t = x/a
+            auto const distance = pole_distance(primal(log_x));
+            auto const y = c_ / a_ / distance;
+            return {y, y * (std::exp(primal(log_x) - log_a_) / distance * tangent(log_x))};
+        }
+
         /// nonnegative input coordinate below the pole
         [[nodiscard]] auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
         {
@@ -76,6 +97,21 @@ struct reversed_hyperbola_t
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
     private:
+        /// distance to the pole as a fraction of a, 1 - x/a, or NaN if log(x) does not determine it
+        ///
+        /// A small relative change e in x changes the distance, and with it the value, by about e/distance relative.
+        /// The error in log(x) is such a change, and the lost digits are not in log(x), so no formula recovers them.
+        /// Accept a distance only if at least half of its digits are certain: e/distance <= sqrt(epsilon). Past the
+        /// pole, the distance is negative and is rejected too.
+        [[nodiscard]] auto pole_distance(scalar_t log_x) const noexcept -> scalar_t
+        {
+            using limits_t = std::numeric_limits<scalar_t>;
+
+            auto const distance = -std::expm1(log_x - log_a_);
+            auto const least = log_coordinate_error_bound<scalar_t> / std::sqrt(limits_t::epsilon());
+            return distance >= least ? distance : limits_t::quiet_NaN();
+        }
+
         /// multiplies the input tangent by the slope, c/distance^2
         ///
         /// The product can be representable even when f(x), the slope, or the squared distance is not. Split each
@@ -99,6 +135,7 @@ struct reversed_hyperbola_t
 
         scalar_t a_;
         scalar_t c_;
+        scalar_t log_a_;
     };
 };
 

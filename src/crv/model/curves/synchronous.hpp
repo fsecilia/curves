@@ -153,7 +153,55 @@ struct synchronous_t
                 return value_t{scalar_t{1} / m_};
             }
 
-            auto const s = log(x);
+            auto const result = calc_log_result<is_jet<value_t>>(log(x));
+
+            // convert log-space -> x-space:
+            if constexpr (is_jet<value_t>)
+            {
+                // f' = f_s1/x
+                auto const d1 = result.slope / x;
+                return {result.value, d1 * tangent(input)};
+            }
+            else return value_t{result.value};
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        template <typename value_t> [[nodiscard]] constexpr auto evaluate_log(value_t log_x) const noexcept -> value_t
+        {
+            if (unit_motivity_) return value_t{scalar_t{1}};
+
+            auto const result = calc_log_result<is_jet<value_t>>(primal(log_x));
+            if constexpr (is_jet<value_t>) return {result.value, result.slope * tangent(log_x)};
+            else return result.value;
+        }
+
+        /// every finite real input coordinate is admissible
+        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<real_t>
+        {
+            return model::input_domain_t<real_t>::full();
+        }
+
+        /// array of critical points
+        ///
+        /// This curve has one critical point, at the cusp.
+        auto critical_points() const -> std::vector<scalar_t> { return {p_}; }
+
+    private:
+        /// value and its derivative with respect to s = log(x)
+        struct log_result_t
+        {
+            scalar_t value;
+            scalar_t slope;
+        };
+
+        /// evaluates the cusp and main branches from s = log(x)
+        template <bool needs_slope> constexpr auto calc_log_result(scalar_t s) const noexcept -> log_result_t
+        {
+            using std::exp;
+            using std::pow;
+            using std::real;
+            using std::tanh;
+
             auto const s_minus_logp = s - P_;
             auto const u = G_ * s_minus_logp;
 
@@ -171,7 +219,7 @@ struct synchronous_t
                 //     f_s1 = g f
                 //
                 f = exp(g_ * s_minus_logp); // (x/p)^g
-                if constexpr (is_jet<value_t>) f_s1 = g_ * f;
+                if constexpr (needs_slope) f_s1 = g_ * f;
             }
             else
             {
@@ -202,28 +250,9 @@ struct synchronous_t
                 f_s1 = f * E1; // f_s1 = f E'
             }
 
-            // convert log-space -> x-space:
-            if constexpr (is_jet<value_t>)
-            {
-                // f' = f_s1/x
-                auto const d1 = f_s1 / x;
-                return {f, d1 * tangent(input)};
-            }
-            else return value_t{f};
+            return {f, f_s1};
         }
 
-        /// every finite real input coordinate is admissible
-        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<real_t>
-        {
-            return model::input_domain_t<real_t>::full();
-        }
-
-        /// array of critical points
-        ///
-        /// This curve has one critical point, at the cusp.
-        auto critical_points() const -> std::vector<scalar_t> { return {p_}; }
-
-    private:
         scalar_t m_; // motivity
         scalar_t p_; // sync_speed
         scalar_t g_; // gamma

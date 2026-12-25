@@ -299,6 +299,7 @@ set(regression_test_files
     model/curves/concepts_test.cpp
     model/curves/expm1_test.cpp
     model/curves/log_normal_test.cpp
+    model/curves/evaluate_log_integration_test.cpp
     model/curves/smooth_gain_test.cpp
     model/curves/power_law_test.cpp
     model/curves/reversed_hyperbola_test.cpp

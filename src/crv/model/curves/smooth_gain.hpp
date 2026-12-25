@@ -119,7 +119,7 @@ struct smooth_gain_t
 
             if (x == scalar_t{0}) return value_t{g_t_};
 
-            auto const transition = transition_value(x);
+            auto const transition = transition_value(std::log(x));
             auto const gain = exp(log_g_t_ + log_gain_delta_ * transition);
 
             if constexpr (is_jet<value_t>)
@@ -128,6 +128,19 @@ struct smooth_gain_t
                 return {gain, gain * gain_elasticity / x * tangent(input)};
             }
             else return value_t{gain};
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        template <typename value_t> [[nodiscard]] auto evaluate_log(value_t log_x) const noexcept -> value_t
+        {
+            auto const transition = transition_value(primal(log_x));
+            auto const gain = std::exp(log_g_t_ + log_gain_delta_ * transition);
+            if constexpr (is_jet<value_t>)
+            {
+                auto const gain_elasticity = scalar_t{4} * elasticity_ * transition * (scalar_t{1} - transition);
+                return {gain, gain * gain_elasticity * tangent(log_x)};
+            }
+            else return gain;
         }
 
         /// finite nonnegative input coordinate
@@ -141,12 +154,11 @@ struct smooth_gain_t
 
     private:
         /// evaluates the Hill/Naka-Rushton transition without forming z^k
-        [[nodiscard]] auto transition_value(scalar_t input) const noexcept -> scalar_t
+        [[nodiscard]] auto transition_value(scalar_t log_input) const noexcept -> scalar_t
         {
             using std::exp;
-            using std::log;
 
-            auto const logit = k_ * (log(input) - log_v_50_);
+            auto const logit = k_ * (log_input - log_v_50_);
             if (logit >= scalar_t{0})
             {
                 auto const exp_negative = exp(-logit);

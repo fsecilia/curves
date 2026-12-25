@@ -75,7 +75,7 @@ struct log_normal_t
 
         template <typename value_t> constexpr auto operator()(value_t input) const noexcept -> value_t
         {
-            using std::exp;
+            using std::log;
             using std::real;
 
             auto const x = primal(input);
@@ -83,21 +83,22 @@ struct log_normal_t
             // origin branch
             if (real(x) < x_origin_saturation_threshold) return value_t{baseline_};
 
-            // linear in dz_dx
-            auto const z = (log(x) - mu_) * dz_ds;
-            auto const f = scalar_t{0.5} + scalar_t{0.5} * complex_step_erf(z);
-
-            // affine transform
-            auto const scaled_f = scale_ * f + baseline_;
-
+            auto const z = calc_z(log(x));
             if constexpr (is_jet<value_t>)
             {
-                auto const f_s1 = scale_ * dz_ds * rsqrt_pi_ * exp(-(z * z));
                 auto const inv_x = scalar_t{1} / x;
-                auto const d1 = f_s1 * inv_x;
-                return {scaled_f, d1 * tangent(input)};
+                auto const d1 = calc_log_slope(z) * inv_x;
+                return {calc_value(z), d1 * tangent(input)};
             }
-            else return value_t{scaled_f};
+            else return value_t{calc_value(z)};
+        }
+
+        /// evaluates from log(x); a jet carries log(x) and d(log x)
+        template <typename value_t> [[nodiscard]] constexpr auto evaluate_log(value_t log_x) const noexcept -> value_t
+        {
+            auto const z = calc_z(primal(log_x));
+            if constexpr (is_jet<value_t>) return {calc_value(z), calc_log_slope(z) * tangent(log_x)};
+            else return calc_value(z);
         }
 
         /// every finite real input coordinate is admissible
@@ -110,6 +111,22 @@ struct log_normal_t
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
     private:
+        // linear in log(x)
+        constexpr auto calc_z(scalar_t s) const noexcept -> scalar_t { return (s - mu_) * dz_ds; }
+
+        constexpr auto calc_value(scalar_t z) const noexcept -> scalar_t
+        {
+            auto const f = scalar_t{0.5} + scalar_t{0.5} * complex_step_erf(z);
+            return scale_ * f + baseline_;
+        }
+
+        /// df/d(log x)
+        constexpr auto calc_log_slope(scalar_t z) const noexcept -> scalar_t
+        {
+            using std::exp;
+            return scale_ * dz_ds * rsqrt_pi_ * exp(-(z * z));
+        }
+
         static constexpr auto sqrt2_ = std::numbers::sqrt2_v<real_t>;
         static constexpr auto rsqrt_pi_ = std::numbers::inv_sqrtpi_v<real_t>;
 
