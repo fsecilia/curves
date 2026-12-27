@@ -46,7 +46,7 @@ struct onset_fade_integration_test_t : Test
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 
-    // replaces the registered curve with a composed one
+    // replaces the configured curve with a composed one
     template <typename curve_t> struct composed_curve_builder_t
     {
         using error_t = common_output_builder_t::error_t;

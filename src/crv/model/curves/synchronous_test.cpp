@@ -323,19 +323,16 @@ INSTANTIATE_TEST_SUITE_P(
 // critical points
 //
 
-// The curve emits exactly one critical point, the cusp at the sync speed, in its own input coordinate, raw and
-// unquantized.
+// The cusp is at the sync speed, raw and unquantized.
 struct model_curves_synchronous_critical_points_test_t : Test
 {
     static constexpr auto sync_speed = 5.0;
     evaluator_t const eval{params_t{2.0, 3.0, 0.5, sync_speed}};
 };
 
-TEST_F(model_curves_synchronous_critical_points_test_t, single_point_at_sync_speed)
+TEST_F(model_curves_synchronous_critical_points_test_t, smooth_limits_leave_only_cusp)
 {
-    auto const points = eval.critical_points();
-    ASSERT_EQ(1u, points.size());
-    EXPECT_EQ(sync_speed, points.front());
+    EXPECT_EQ(std::vector<real_t>{sync_speed}, eval.critical_points());
 }
 
 //

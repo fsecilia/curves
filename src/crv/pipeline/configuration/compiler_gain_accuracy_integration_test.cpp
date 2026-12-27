@@ -61,7 +61,7 @@ struct pipeline_compiler_integration_test_t : Test
 
 // compares the runtime gain spline with the production target that the compiler fitted
 //
-// Each test compiles a registered profile with the production compiler, rebuilds the target from the same authored
+// Each test compiles an authored profile with the production compiler, rebuilds the target from the same authored
 // configuration, and measures the runtime gain against it at off-estimator coordinates: k/8 of each segment for
 // k = 1..7, and 1/pi of it. The residual estimator never samples these. Only the spline's error is measured, so the
 // target's own accuracy, such as the sensitivity quadrature's, is not tested here.

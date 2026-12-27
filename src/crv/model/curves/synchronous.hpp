@@ -62,7 +62,6 @@ struct synchronous_t
     // evaluator
     //
 
-    /// evaluator
     template <is_curve_scalar t_scalar_t> class evaluator_t
     {
     public:
@@ -181,9 +180,9 @@ struct synchronous_t
             return model::input_domain_t<real_t>::full();
         }
 
-        /// array of critical points
+        /// critical points, in this curve's own input coordinate
         ///
-        /// This curve has one critical point, at the cusp.
+        /// The only one is the cusp at the sync speed, because the curve approaches both of its limits smoothly.
         auto critical_points() const -> std::vector<scalar_t> { return {p_}; }
 
     private:
