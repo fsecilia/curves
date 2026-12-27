@@ -474,7 +474,6 @@ enum class outcome_t
 {
     converged,
     limited,
-    exhausted,
 };
 
 constexpr auto outcome_name(outcome_t outcome) -> std::string_view
@@ -483,7 +482,6 @@ constexpr auto outcome_name(outcome_t outcome) -> std::string_view
     {
         case outcome_t::converged: return "converged";
         case outcome_t::limited: return "limited";
-        case outcome_t::exhausted: return "exhausted";
     }
     std::unreachable();
 }
@@ -555,37 +553,28 @@ auto measure(profile_t const& profile, bool compare_reference) -> measurement_t
 {
     auto cells = std::vector<cell_t>{};
     auto evaluations = int_t{};
-    try
-    {
-        auto const result = make_target_builder(cells)(
-            integrand_t{&profile.value, &evaluations}, domain_end, profile.critical_points);
-        auto const partition_count = std::ssize(profile.critical_points) + 1;
-        auto measurement = measurement_t{
-            .outcome = result.refinement_limited ? outcome_t::limited : outcome_t::converged,
-            .evaluations = evaluations,
-            .cells = std::move(cells),
-            .assessments = 0,
-        };
-        measurement.assessments = 2 * std::ssize(measurement.cells) - partition_count;
-        if (!compare_reference || measurement.outcome != outcome_t::converged) return measurement;
+    auto const result
+        = make_target_builder(cells)(integrand_t{&profile.value, &evaluations}, domain_end, profile.critical_points);
+    auto const partition_count = std::ssize(profile.critical_points) + 1;
+    auto measurement = measurement_t{
+        .outcome = result.refinement_limited ? outcome_t::limited : outcome_t::converged,
+        .evaluations = evaluations,
+        .cells = std::move(cells),
+        .assessments = 0,
+    };
+    measurement.assessments = 2 * std::ssize(measurement.cells) - partition_count;
+    if (!compare_reference || measurement.outcome != outcome_t::converged) return measurement;
 
-        auto const reference = reference_t{&profile};
-        for (auto const x : select_queries(profile, measurement.cells))
-        {
-            auto const error = static_cast<scalar_t>(fabsq(result.target.gain(x) - reference.mean(x)));
-            if (!std::isfinite(error)) throw std::runtime_error(profile.name + ": error is not finite");
-            measurement.worst.keep_worse({.x = x, .error = error, .relative = error / allowed_error(profile, x)});
-        }
-        measurement.reference_change
-            = reference.step_change(measurement.worst.x) / allowed_error(profile, measurement.worst.x);
-        return measurement;
-    }
-    catch (quadrature::adaptive_exception_t<scalar_t> const& exception)
+    auto const reference = reference_t{&profile};
+    for (auto const x : select_queries(profile, measurement.cells))
     {
-        if (exception.diagnostic().reason != quadrature::adaptive_error_reason_t::assessment_budget_exhausted) throw;
-        return {
-            .outcome = outcome_t::exhausted, .evaluations = evaluations, .cells = std::move(cells), .assessments = 0};
+        auto const error = static_cast<scalar_t>(fabsq(result.target.gain(x) - reference.mean(x)));
+        if (!std::isfinite(error)) throw std::runtime_error(profile.name + ": error is not finite");
+        measurement.worst.keep_worse({.x = x, .error = error, .relative = error / allowed_error(profile, x)});
     }
+    measurement.reference_change
+        = reference.step_change(measurement.worst.x) / allowed_error(profile, measurement.worst.x);
+    return measurement;
 }
 
 // accumulates a population and remembers its worst members
@@ -618,8 +607,8 @@ public:
     auto print(std::string_view population) const -> void
     {
         std::cout << population << " converged=" << count(outcome_t::converged)
-                  << " limited=" << count(outcome_t::limited) << " exhausted=" << count(outcome_t::exhausted)
-                  << " max_assessments=" << max_assessments_ << " max_evaluations=" << max_evaluations_ << '\n'
+                  << " limited=" << count(outcome_t::limited) << " max_assessments=" << max_assessments_
+                  << " max_evaluations=" << max_evaluations_ << '\n'
                   << "  compared=" << compared_ << " above_allowed=" << above_allowed_
                   << " worst_error_over_allowed=" << worst_.relative << " error=" << worst_.error << " x=" << worst_.x
                   << " profile=\"" << worst_name_ << "\"\n"
@@ -635,7 +624,7 @@ private:
 
     auto count(outcome_t outcome) const -> int_t { return outcomes_[static_cast<std::size_t>(outcome)]; }
 
-    std::array<int_t, 3> outcomes_{};
+    std::array<int_t, 2> outcomes_{};
     std::vector<std::string> unresolved_;
     int_t max_assessments_{};
     int_t max_evaluations_{};
@@ -769,21 +758,9 @@ auto run_hidden_features() -> void
                 };
 
                 if (misses(generic_factory(integrand, domain_end, domain_end * tolerance))) ++generic_missed;
-                try
-                {
-                    auto const result = monotone_factory(integrand, domain_end, domain_end * tolerance, tolerance);
-                    if (result.receipt.refinement_limited) ++monotone_failed;
-                    if (misses(result)) ++monotone_missed;
-                }
-                catch (quadrature::adaptive_exception_t<scalar_t> const& exception)
-                {
-                    if (exception.diagnostic().reason
-                        != quadrature::adaptive_error_reason_t::assessment_budget_exhausted)
-                    {
-                        throw;
-                    }
-                    ++monotone_failed;
-                }
+                auto const result = monotone_factory(integrand, domain_end, domain_end * tolerance, tolerance);
+                if (result.receipt.refinement_limited) ++monotone_failed;
+                if (misses(result)) ++monotone_missed;
             }
             std::cout << "hidden_features background=" << background.name << " relative_height=" << relative_height
                       << " count=" << count << " quadrature_missed=" << generic_missed

@@ -181,7 +181,9 @@ struct assessment_budget_integration_test_t : Test
     quadrature::monotone_antiderivative_factory_t<scalar_t> factory;
 
     // the seed and both children of each assessment sample 15 nodes, and no segment here gets as far as an audit
-    static constexpr auto budgeted_evaluations = int_t{15 + 4096 * 2 * 15};
+    static constexpr auto evaluations_per_rule = int_t{15};
+    static constexpr auto assessment_limit = int_t{4096};
+    static constexpr auto depth_limit = int_t{64};
 
     // alternates between adjacent representable coordinates
     int_t evaluations = 0;
@@ -192,12 +194,19 @@ struct assessment_budget_integration_test_t : Test
     }
 };
 
-TEST_F(assessment_budget_integration_test_t, fails_explicitly_when_refinement_never_settles)
+TEST_F(assessment_budget_integration_test_t, stops_and_reports_when_refinement_never_settles)
 {
-    EXPECT_THAT([&] { static_cast<void>(factory([this](scalar_t x) { return integrand(x); }, 256.0, 256e-10, 1e-10)); },
-        throws_diagnostic<adaptive_error_t<scalar_t>>(
-            Field(&adaptive_error_t<scalar_t>::reason, adaptive_error_reason_t::assessment_budget_exhausted)));
-    EXPECT_EQ(evaluations, budgeted_evaluations);
+    auto const [antiderivative, receipt]
+        = factory([this](scalar_t x) { return integrand(x); }, 256.0, 256e-10, 1e-10, depth_limit);
+
+    EXPECT_TRUE(receipt.refinement_limited);
+
+    // at most one segment is left at each depth
+    EXPECT_GT(evaluations, evaluations_per_rule * 2 * assessment_limit);
+    EXPECT_LE(evaluations, evaluations_per_rule * (1 + 2 * (assessment_limit + depth_limit + 1)));
+
+    // every sample is within this distance of 1, so whatever was accepted is too
+    EXPECT_NEAR(antiderivative.mean_integrand(256.0), 1.0005, 0.0005);
 }
 
 // Small powers of x approach the origin so slowly that the interval touching 0 cannot meet a tolerance proportional to

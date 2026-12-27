@@ -676,20 +676,27 @@ TEST_F(quadrature_subdivider_interaction_test_t, completes_with_exactly_the_perm
     EXPECT_TRUE(stack.empty());
 }
 
-// the strict mocks prove that the reported segment is not assessed
-TEST_F(quadrature_subdivider_interaction_test_t, exhausted_assessment_limit_reports_the_next_segment)
+// Every segment left is still judged on its own refined estimate. The strict mocks prove that none of them is split.
+TEST_F(quadrature_subdivider_interaction_test_t, segments_after_assessment_limit_are_accepted_without_splitting)
 {
     auto const sequence = InSequence{};
-    expect_accepted(first, 4.0, 0.0, false);
+    auto const split = refinement(first, 4.0, 3.0);
+    auto const request_split = refinement_decision_t{.refine = true, .refinement_limited = false};
+    EXPECT_CALL(mock_bisector, call(first)).WillOnce(Return(split));
+    EXPECT_CALL(mock_predicate, call(first, 4.0, 3.0, depth_limit, true)).WillOnce(Return(request_split));
+
+    // the last permitted assessment has now been used
+    EXPECT_CALL(mock_bisector, call(split.left)).WillOnce(Return(refinement(split.left, 2.0, 0.25)));
+    EXPECT_CALL(mock_predicate, call(split.left, 2.0, 0.25, depth_limit, true)).WillOnce(Return(request_split));
+    EXPECT_CALL(mock_builder, append(split.left.right, 2.0, 0.25, true));
+    expect_accepted(split.right, 2.0, 0.125, false);
+    expect_accepted(second, 5.0, 0.5, true);
 
     auto limited_sut = sut;
     limited_sut.assessment_limit = 1;
+    limited_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit);
 
-    EXPECT_THAT([&] { limited_sut.run(stack, stub_integral_t{}, mock_builder, depth_limit); },
-        throws_diagnostic<adaptive_error_t<scalar_t>>(
-            adaptive_error_t<scalar_t>{.reason = adaptive_error_reason_t::assessment_budget_exhausted,
-                .left = second.left,
-                .right = second.right}));
+    EXPECT_TRUE(stack.empty());
 }
 
 TEST_F(quadrature_subdivider_interaction_test_t, only_audits_otherwise_accepted_segments)

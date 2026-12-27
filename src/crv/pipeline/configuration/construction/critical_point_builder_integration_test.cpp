@@ -494,5 +494,43 @@ cluster_case_t const cluster_cases[] = {
 INSTANTIATE_TEST_SUITE_P(
     clusters, critical_point_builder_cluster_test_t, ValuesIn(cluster_cases), test_name_generator_t<cluster_case_t>{});
 
+// --------------------------------------------------------------------------------------------------------------------
+// unreported features
+// --------------------------------------------------------------------------------------------------------------------
+
+struct critical_point_builder_unreported_steps_test_t : critical_point_builder_integration_test_t
+{
+    // rises by 1 in many equal steps without reporting any of them
+    struct staircase_t
+    {
+        using scalar_t = critical_point_builder_integration_test_t::scalar_t;
+        using jet_t = crv::jet_t<scalar_t>;
+
+        static constexpr auto step_count = scalar_t{200};
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            return 1 + std::floor(x * step_count / domain_end) / step_count;
+        }
+        auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), scalar_t{0}}; }
+
+        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        {
+            return model::input_domain_t<scalar_t>::full();
+        }
+        auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+};
+
+// Quadrature has to search for each step, and reaches its limit on work before it has found them all. The error left
+// over is large enough to matter, so it must be reported.
+TEST_F(critical_point_builder_unreported_steps_test_t, sensitivity_compiles_and_reports_integration_excess)
+{
+    auto const report = compile(staircase_t{}, model::curve_interpretation_t::sensitivity);
+
+    ASSERT_TRUE(report);
+    EXPECT_TRUE(report->integration_excess());
+}
+
 } // namespace
 } // namespace crv::pipeline::configuration::construction

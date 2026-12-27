@@ -98,7 +98,11 @@ template <typename t_scalar_t> struct refinement_predicate_t
 /// segment. The stack then still holds the remaining segments.
 ///
 /// Depth and width limits bound each branch, but not the number of branches. The assessment limit bounds the whole
-/// construction, so refinement that never settles fails explicitly instead of running without a useful end. It is
+/// construction, so refinement that never settles still ends. Once it is reached, no more segments are split. The ones
+/// left are assessed once each and accepted as they are, which costs at most one more assessment for each seed and for
+/// each level of depth. A segment that would have been split is reported as limited.
+///
+/// Segments are refined from left to right, so the ones left are the rightmost, and they may be wide. The limit is
 /// unlimited unless the composition root supplies one.
 template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisector_t> struct subdivider_t
 {
@@ -112,7 +116,6 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
     int_t assessment_limit = std::numeric_limits<int_t>::max();
 
     /// \pre assessment_limit is nonnegative
-    /// \throws adaptive_exception_t<scalar_t> if segments remain after assessment_limit assessments
     template <is_construction_integral<scalar_t> integral_t, typename... refinement_args_t>
         requires std::same_as<segment_t, segment_for_t<integral_t, scalar_t>>
     constexpr auto run(auto& stack, integral_t const& integral, auto& builder, int_t depth_limit,
@@ -121,14 +124,8 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
         auto assessments = int_t{0};
         while (!stack.empty())
         {
-            if (assessments == assessment_limit)
-            {
-                throw adaptive_exception_t<scalar_t>{
-                    adaptive_error_t<scalar_t>{.reason = adaptive_error_reason_t::assessment_budget_exhausted,
-                        .left = stack.back().left,
-                        .right = stack.back().right}};
-            }
             ++assessments;
+            auto const splitting_permitted = assessments <= assessment_limit;
 
             auto segment = std::move(stack.back());
             stack.pop_back();
@@ -136,7 +133,7 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
             auto refinement = bisect(integral, segment);
             auto const decision = should_refine(integral, segment, refinement, depth_limit, refinement_args...);
 
-            if (decision)
+            if (decision && splitting_permitted)
             {
                 // push right then left so left pops first
                 stack.push_back(std::move(refinement.right));
@@ -145,7 +142,7 @@ template <typename t_segment_t, typename t_refinement_policy_t, typename t_bisec
             else
             {
                 builder.append(refinement.right.right, refinement.refined_integral, refinement.refined_error,
-                    decision.refinement_limited);
+                    decision.refinement_limited || decision.refine);
             }
         }
     }
