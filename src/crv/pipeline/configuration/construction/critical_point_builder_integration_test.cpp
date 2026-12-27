@@ -476,6 +476,7 @@ cluster_case_t const settled_cluster_cases[] = {
     {"apart", 100.0, 1.0, 3, 3},
     {"within_minimum_segment_width", 100.0, 0x1p20, 3, 3},
     {"coincident", 100.0, 0x1p60, 1, 1},
+    {"below_first_fixed_coordinate", 0.0, 0x1p60, 3, 0},
     {"coincident_one_step_below_domain_end", 0x1.fffffffffffffp7, 0x1p60, 0, 1},
 };
 INSTANTIATE_TEST_SUITE_P(settled, critical_point_builder_cluster_test_t, ValuesIn(settled_cluster_cases),
