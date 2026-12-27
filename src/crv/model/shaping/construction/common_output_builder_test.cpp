@@ -130,8 +130,9 @@ TEST_F(common_output_builder_test_t, positioning_leaves_jet_tangent_after_scale_
 
 TEST_F(common_output_builder_test_t, forwards_critical_points)
 {
-    auto const curve = build().value();
-    EXPECT_EQ(curve.critical_points(), (std::vector<scalar_t>{4.0}));
+    auto const points = std::vector<scalar_t>{4.0, 2.0, 4.0, 7.0};
+    auto const curve = build(curve_t{.points = points}).value();
+    EXPECT_EQ(curve.critical_points(), points);
 }
 
 TEST_F(common_output_builder_test_t, forwards_nested_domain)
