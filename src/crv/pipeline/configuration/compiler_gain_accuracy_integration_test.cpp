@@ -73,8 +73,9 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     using gain_t = pipeline_t::gain_t;
     using target_gain_t = std::function<scalar_t(scalar_t)>;
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
-    using critical_point_builder_t = construction::critical_point_builder_t<scalar_t, x_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    using critical_point_builder_t
+        = construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};

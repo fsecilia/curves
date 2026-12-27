@@ -17,6 +17,7 @@
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_cache_error.hpp>
 #include <crv/quadrature/antiderivative_error.hpp>
+#include <crv/quadrature/integral.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
@@ -88,10 +89,24 @@ auto diagnostic_message(domain_end_error_t<scalar_t> const& diagnostic) -> std::
 // The domain end must be finite and positive and must round to a positive representable fixed value. It need not lie on
 // the fixed grid: the scalar partition uses it as given and the fixed partition uses its nearest fixed value. It is
 // checked before the curve is asked for points.
-template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_builder_t
+//
+// Shaping can move distinct points so close together that the quadrature rule cannot place separate samples between
+// them. Two points that coincide on paper can also land one rounding step apart. Adaptive quadrature rejects such an
+// interval, so the integration partition leaves out any point that the rule cannot resolve from the previous admitted
+// point, or from the domain end. Every interval of the result is therefore resolved, including the first and last.
+//
+// Leaving a point out says nothing about the feature there. The curve is unchanged, so quadrature still samples that
+// feature and must converge on it or report that it could not. The spline partition is not restricted. It keeps every
+// point that has its own fixed coordinate, because spline construction accepts intervals one quantum wide.
+//
+// The rule must be the one that integrates the partition.
+template <std::floating_point t_scalar_t, is_fixed t_x_t, typename t_rule_t>
+    requires quadrature::classifies_geometry<t_rule_t, t_scalar_t>
+struct critical_point_builder_t
 {
     using scalar_t = t_scalar_t;
     using x_t = t_x_t;
+    using rule_t = t_rule_t;
 
     struct result_t
     {
@@ -99,33 +114,57 @@ template <std::floating_point t_scalar_t, is_fixed t_x_t> struct critical_point_
         std::vector<x_t> spline;
     };
 
+    [[no_unique_address]] rule_t rule;
+
     template <typename curve_t> auto operator()(curve_t const& curve, scalar_t domain_end) const -> result_t
     {
         auto const fixed_domain_end = admit_domain_end(domain_end);
 
-        auto integration = curve.critical_points();
-        shaping::require_finite_critical_points(integration, shaping::critical_point_origin_t::curve);
-        std::erase_if(integration, [&](auto value) { return !(scalar_t{0} < value && value < domain_end); });
-        std::ranges::sort(integration);
-        auto const integration_duplicates = std::ranges::unique(integration);
-        integration.erase(integration_duplicates.begin(), integration_duplicates.end());
+        auto points = curve.critical_points();
+        shaping::require_finite_critical_points(points, shaping::critical_point_origin_t::curve);
+        std::erase_if(points, [&](auto value) { return !(scalar_t{0} < value && value < domain_end); });
+        std::ranges::sort(points);
 
-        auto spline = std::vector<x_t>{};
-        spline.reserve(integration.size());
-        for (auto const value : integration)
-        {
-            // rounding is monotonic, so a point inside the admitted domain is representable too
-            auto const fixed_value = to_fixed<x_t>(value);
-            if (x_t{} < fixed_value && fixed_value < fixed_domain_end) spline.push_back(fixed_value);
-        }
-        std::ranges::sort(spline);
-        auto const spline_duplicates = std::ranges::unique(spline);
-        spline.erase(spline_duplicates.begin(), spline_duplicates.end());
-
-        return {.integration = std::move(integration), .spline = std::move(spline)};
+        return {
+            .integration = build_integration_partition(points, domain_end),
+            .spline = build_spline_partition(points, fixed_domain_end),
+        };
     }
 
 private:
+    // admits sorted interior points that the rule resolves from their admitted neighbors
+    auto build_integration_partition(std::vector<scalar_t> const& points, scalar_t domain_end) const
+        -> std::vector<scalar_t>
+    {
+        auto result = std::vector<scalar_t>{};
+        result.reserve(points.size());
+        auto previous = scalar_t{0};
+        for (auto const point : points)
+        {
+            // compare with the last admitted point, so a chain of close points cannot remove more than it has to
+            if (!rule.resolves(previous, point) || !rule.resolves(point, domain_end)) continue;
+            result.push_back(point);
+            previous = point;
+        }
+        return result;
+    }
+
+    // rounds sorted interior points to distinct fixed coordinates inside the fixed domain
+    static auto build_spline_partition(std::vector<scalar_t> const& points, x_t fixed_domain_end) -> std::vector<x_t>
+    {
+        auto result = std::vector<x_t>{};
+        result.reserve(points.size());
+        for (auto const point : points)
+        {
+            // rounding is monotonic, so a point inside the admitted domain is representable too
+            auto const fixed_point = to_fixed<x_t>(point);
+            if (x_t{} < fixed_point && fixed_point < fixed_domain_end) result.push_back(fixed_point);
+        }
+        auto const duplicates = std::ranges::unique(result);
+        result.erase(duplicates.begin(), duplicates.end());
+        return result;
+    }
+
     // converts a valid domain end or throws before any unsafe conversion
     static auto admit_domain_end(scalar_t domain_end) -> x_t
     {

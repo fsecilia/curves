@@ -32,9 +32,10 @@ class compiler_t
     using config_builder_t = construction::config_builder_t<construction::velocity_scale_builder_t,
         construction::half_life_builder_t, output_transform_builder_t>;
     using authored_validator_t = construction::authored_validator_t<construction::half_life_builder_t>;
-    using critical_point_builder_t
-        = construction::critical_point_builder_t<typename spline_policy_t::scalar_t, typename spline_policy_t::x_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<spline_policy_t::scalar_t>;
+    using quadrature_rule_t = antiderivative_factory_t::default_rule_t;
+    using critical_point_builder_t
+        = construction::critical_point_builder_t<spline_policy_t::scalar_t, spline_policy_t::x_t, quadrature_rule_t>;
     using gain_target_builder_t = spline::gain_curve_target_builder_t;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
@@ -84,7 +85,7 @@ private:
             .shape_curve = common_output_builder_t{
                 .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
             },
-            .build_critical_points = critical_point_builder_t{},
+            .build_critical_points = critical_point_builder_t{.rule = quadrature_rule_t{}},
             .build_gain_target = gain_target_builder_t{},
             .build_sensitivity_target = sensitivity_target_builder_t{
                 .build_antiderivative = antiderivative_factory_t{},

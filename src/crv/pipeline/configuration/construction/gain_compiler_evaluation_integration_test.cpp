@@ -85,6 +85,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using point_builder_t = critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
     using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
 
@@ -102,7 +103,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
         }
     };
 
-    using sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
+    using sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, point_builder_t,
         spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
     using error_t = sut_t::error_t;
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
@@ -347,55 +348,8 @@ TEST_F(gain_compiler_synthetic_curve_test_t, real_adaptive_failure_preserves_pub
     EXPECT_EQ(gain, published);
 }
 
-// The production partition builder keeps both adjacent knots. The partition is valid, but the interval between them
-// cannot be split. The interval before them is accepted first, so the failure interrupts a partly built result.
-TEST_F(gain_compiler_synthetic_curve_test_t, adjacent_knots_preserve_published_gain_and_recover)
-{
-    ASSERT_TRUE(compile(interpretation_t::sensitivity));
-    auto const published = gain;
-
-    auto const left = scalar_t{64};
-    auto const right = std::nextafter(left, domain_end);
-    evaluator.knots = {left, right};
-    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
-                                      .reason = quadrature::adaptive_error_reason_t::no_interior_midpoint,
-                                      .left = left,
-                                      .right = right,
-                                  }};
-    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
-    EXPECT_EQ(gain, published);
-
-    evaluator = {};
-    EXPECT_TRUE(compile(interpretation_t::sensitivity));
-    EXPECT_EQ(gain, published);
-}
-
-// Two steps apart, the knots leave an interval that can be split but whose samples are unresolved. It is rejected
-// before it is sampled, after the interval before it was accepted.
-TEST_F(gain_compiler_synthetic_curve_test_t, unresolved_knots_preserve_published_gain_and_recover)
-{
-    ASSERT_TRUE(compile(interpretation_t::sensitivity));
-    auto const published = gain;
-
-    auto const left = scalar_t{64};
-    auto const right = std::nextafter(std::nextafter(left, domain_end), domain_end);
-    evaluator.knots = {left, right};
-    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
-                                      .reason = quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
-                                      .left = left,
-                                      .right = right,
-                                  }};
-    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
-    EXPECT_EQ(gain, published);
-
-    evaluator = {};
-    EXPECT_TRUE(compile(interpretation_t::sensitivity));
-    EXPECT_EQ(gain, published);
-}
-
-// The knots snap to adjacent fixed coordinates, so the gain spline seeds a valid one-quantum interval between them.
-// Their hosted scalars are only two steps apart, so the same knots leave sensitivity quadrature an interval whose
-// samples are unresolved. No registered curve can author two knots this close.
+// The knots snap to adjacent fixed coordinates, so the spline seeds a valid one-quantum interval between them. Their
+// hosted scalars are only two steps apart, which quadrature cannot resolve, so it partitions at the first one alone.
 struct gain_compiler_one_quantum_knot_test_t : gain_compiler_synthetic_curve_test_t
 {
     static constexpr auto left = scalar_t{0.5};
@@ -419,21 +373,18 @@ TEST_F(gain_compiler_one_quantum_knot_test_t, knots_snap_to_adjacent_fixed_coord
     EXPECT_EQ(to_fixed<x_t>(right) - to_fixed<x_t>(left), x_t::literal(1));
 }
 
-TEST_F(gain_compiler_one_quantum_knot_test_t, gain_publishes_one_quantum_segment)
+struct gain_compiler_one_quantum_segment_test_t : gain_compiler_one_quantum_knot_test_t,
+                                                  WithParamInterface<interpretation_t>
+{};
+
+TEST_P(gain_compiler_one_quantum_segment_test_t, publishes_one_quantum_segment)
 {
-    ASSERT_TRUE(compile(interpretation_t::gain));
+    ASSERT_TRUE(compile(GetParam()));
     EXPECT_TRUE(has_segment(to_fixed<x_t>(left), to_fixed<x_t>(right)));
 }
 
-TEST_F(gain_compiler_one_quantum_knot_test_t, sensitivity_reports_unresolved_interval)
-{
-    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
-                                      .reason = quadrature::adaptive_error_reason_t::unresolved_parent_geometry,
-                                      .left = left,
-                                      .right = right,
-                                  }};
-    EXPECT_EQ(compile(interpretation_t::sensitivity), (sut_t::result_t{std::unexpected{expected}}));
-}
+INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_one_quantum_segment_test_t,
+    Values(interpretation_t::gain, interpretation_t::sensitivity));
 
 // Each half of the domain has an area of 0.9 of the largest scalar. The rule and refinement accept both, so only adding
 // the second to the first can report this.
@@ -531,9 +482,8 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
         }
     };
 
-    using unvalidated_sut_t
-        = gain_compiler_t<spline_policy_t, unvalidated_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
-            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using unvalidated_sut_t = gain_compiler_t<spline_policy_t, unvalidated_curve_builder_t, point_builder_t,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
 
     unvalidated_sut_t const unvalidated_sut{
         .shape_curve = {.evaluator = &evaluator},
@@ -733,9 +683,8 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
     };
     using zero_tolerance_factory_t = spline::spline_factory_t<zero_tolerance_policy_t,
         spline::spline_generator_factory_t<zero_tolerance_policy_t>>;
-    using zero_tolerance_sut_t
-        = gain_compiler_t<zero_tolerance_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
-            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, zero_tolerance_factory_t>;
+    using zero_tolerance_sut_t = gain_compiler_t<zero_tolerance_policy_t, synthetic_curve_builder_t, point_builder_t,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, zero_tolerance_factory_t>;
 
     zero_tolerance_sut_t const zero_tolerance_sut{
         .shape_curve = {.evaluator = &evaluator},
@@ -788,7 +737,7 @@ struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_te
 {
     struct unchecked_point_builder_t
     {
-        using result_t = critical_point_builder_t<scalar_t, x_t>::result_t;
+        using result_t = point_builder_t::result_t;
 
         std::vector<scalar_t> const* integration;
 
@@ -827,6 +776,49 @@ TEST_F(gain_compiler_invalid_partition_test_t, real_quadrature_failure_preserves
     EXPECT_TRUE(unchecked_sut(gain, curves));
     EXPECT_EQ(gain, published);
 }
+
+// The production point builder never leaves an interval that quadrature cannot assess, so these partitions are
+// injected.
+struct unassessable_partition_case_t
+{
+    char const* name;
+    scalar_t right;
+    quadrature::adaptive_error_reason_t reason;
+};
+
+struct gain_compiler_unassessable_partition_test_t : gain_compiler_invalid_partition_test_t,
+                                                     WithParamInterface<unassessable_partition_case_t>
+{
+    static constexpr auto left = scalar_t{64};
+};
+
+// the interval before the knots is accepted first, so the failure interrupts a partly built result
+TEST_P(gain_compiler_unassessable_partition_test_t, preserves_published_gain_and_recovers)
+{
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+    ASSERT_TRUE(unchecked_sut(gain, curves));
+    auto const published = gain;
+
+    integration = {left, GetParam().right};
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = GetParam().reason,
+                                      .left = left,
+                                      .right = GetParam().right,
+                                  }};
+    EXPECT_EQ(unchecked_sut(gain, curves), (unchecked_sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    integration = {};
+    EXPECT_TRUE(unchecked_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
+
+unassessable_partition_case_t const unassessable_partition_cases[] = {
+    {"adjacent", 0x1.0000000000001p6, quadrature::adaptive_error_reason_t::no_interior_midpoint},
+    {"two_steps_apart", 0x1.0000000000002p6, quadrature::adaptive_error_reason_t::unresolved_parent_geometry},
+};
+INSTANTIATE_TEST_SUITE_P(knots, gain_compiler_unassessable_partition_test_t, ValuesIn(unassessable_partition_cases),
+    test_name_generator_t<unassessable_partition_case_t>{});
 
 struct target_failure_case_t
 {
@@ -1071,9 +1063,8 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
         }
     };
 
-    using cached_sut_t
-        = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, critical_point_builder_t<scalar_t, x_t>,
-            spline::gain_curve_target_builder_t, cached_target_builder_t, spline_factory_t>;
+    using cached_sut_t = gain_compiler_t<spline_policy_t, synthetic_curve_builder_t, point_builder_t,
+        spline::gain_curve_target_builder_t, cached_target_builder_t, spline_factory_t>;
 
     scalar_t total_at_knot = knot;
     cached_sut_t const cached_sut{
@@ -1223,9 +1214,8 @@ struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_t
     };
 
     template <typename curve_t>
-    using curve_sut_t
-        = gain_compiler_t<spline_policy_t, curve_builder_t<curve_t>, critical_point_builder_t<scalar_t, x_t>,
-            spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using curve_sut_t = gain_compiler_t<spline_policy_t, curve_builder_t<curve_t>, point_builder_t,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
 
     template <typename curve_t>
     auto expect_failure(interpretation_t interpretation, curve_t const& curve, std::vector<scalar_t> const& knots,

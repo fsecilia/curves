@@ -8,6 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
+#include <crv/quadrature/rules.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/test/test.hpp>
@@ -24,7 +25,7 @@ struct gain_compiler_fixture_t : Test
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
-    using points_builder_t = critical_point_builder_t<scalar_t, x_t>;
+    using points_builder_t = critical_point_builder_t<scalar_t, x_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
     using critical_points_t = points_builder_t::result_t;
     using quality_report_t = spline_policy_t::refinement_report_t;
     using spline_result_t = std::expected<quality_report_t, spline::spline_construction_error_t<x_t>>;

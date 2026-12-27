@@ -337,6 +337,7 @@ set(regression_test_files
     pipeline/configuration/construction/authored_validator_test.cpp
     pipeline/configuration/construction/compiler_test.cpp
     pipeline/configuration/construction/config_builder_test.cpp
+    pipeline/configuration/construction/critical_point_builder_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_evaluation_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_test.cpp
