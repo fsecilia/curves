@@ -68,11 +68,8 @@ template <std::floating_point t_scalar_t> struct origin_allowance_t
         return left < *first_query ? right / 2 : right;
     }
 
-    /// true if an interval starting at left uses depth_limit and has no minimum width
-    ///
-    /// A minimum width guards against intervals too narrow to resolve distinct samples, but next to 0 coordinates stay
-    /// resolvable at any width that matters. Unresolved child geometry still stops refinement there.
-    constexpr auto extends_limits(scalar_t left) const noexcept -> bool { return first_query && left == scalar_t{0}; }
+    /// true if an interval starting at left uses depth_limit
+    constexpr auto extends_depth(scalar_t left) const noexcept -> bool { return first_query && left == scalar_t{0}; }
 
     constexpr auto operator==(origin_allowance_t const&) const noexcept -> bool = default;
 };

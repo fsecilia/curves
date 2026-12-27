@@ -264,7 +264,11 @@ TEST_P(origin_allowance_power_integration_test_t, resolves_means_from_first_quer
     }
 }
 
-TEST_P(origin_allowance_power_integration_test_t, remains_limited_without_first_query)
+// approaches the origin too slowly to settle before the ordinary depth limit
+struct origin_allowance_slow_power_integration_test_t : origin_allowance_power_integration_test_t
+{};
+
+TEST_P(origin_allowance_slow_power_integration_test_t, remains_limited_without_first_query)
 {
     auto const [antiderivative, receipt]
         = factory(power, domain_end, area_tolerance, mean_tolerance, no_critical_points, depth_limit);
@@ -273,6 +277,7 @@ TEST_P(origin_allowance_power_integration_test_t, remains_limited_without_first_
 }
 
 INSTANTIATE_TEST_SUITE_P(exponents, origin_allowance_power_integration_test_t, Values(0.5, 0.1, 0.01));
+INSTANTIATE_TEST_SUITE_P(exponents, origin_allowance_slow_power_integration_test_t, Values(0.1, 0.01));
 
 TEST_F(origin_allowance_integration_test_t, onset_converges_within_origin_depth_limit)
 {

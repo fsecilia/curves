@@ -28,15 +28,6 @@ struct refinement_decision_t
     constexpr auto operator==(refinement_decision_t const&) const noexcept -> bool = default;
 };
 
-/// structural limits on further refinement
-template <typename scalar_t> struct refinement_limits_t
-{
-    int_t depth;
-    scalar_t min_width;
-
-    constexpr auto operator==(refinement_limits_t const&) const noexcept -> bool = default;
-};
-
 /// decides whether a segment should be refined further
 ///
 /// This cannot fail when its inputs meet the contracts of segment_t and refinement_t. The noise margin is below one, so
@@ -45,28 +36,29 @@ template <typename scalar_t> struct refinement_limits_t
 ///
 /// A refined error within the local tolerance converges unless an independent audit has requested refinement,
 /// including when the children's geometry is unresolved. If either the area comparison or the audit requests
-/// subdivision, refinement is structurally limited at the depth limit, at the minimum width, or when
-/// either child is unresolved. Unresolved children cannot serve as baselines for another level, so the refined area is
-/// accepted with its error and the limit is reported.
+/// subdivision, refinement is structurally limited at the depth limit or when either child is unresolved. Unresolved
+/// children cannot serve as baselines for another level, so the refined area is accepted with its error and the limit
+/// is reported.
+///
+/// There is no separate minimum width. Children are resolved if the rule can tell its samples apart, which it decides
+/// from their actual coordinates. A fixed width can only approximate that, because representable scalars are closer
+/// together near 0. One suited to the far end of the domain would stop refinement near 0 while plenty of coordinates
+/// remain.
 template <typename t_scalar_t> struct refinement_predicate_t
 {
     using scalar_t = t_scalar_t;
 
     static constexpr auto epsilon = std::numeric_limits<scalar_t>::epsilon();
-    static constexpr auto min_width = epsilon * scalar_t{1024};
     static constexpr auto relative_noise_margin = epsilon * scalar_t{64};
 
-    /// applies an error allowance and limits supplied by the caller
+    /// applies an error allowance supplied by the caller
     ///
     /// \pre allowance is finite and nonnegative
-    constexpr auto decide(auto const& segment, scalar_t allowance, scalar_t error,
-        refinement_limits_t<scalar_t> const& limits, bool children_resolved,
-        bool audit_requests_refinement) const noexcept -> refinement_decision_t
+    constexpr auto decide(auto const& segment, scalar_t allowance, scalar_t error, int_t depth_limit,
+        bool children_resolved, bool audit_requests_refinement) const noexcept -> refinement_decision_t
     {
-        auto const current_width = segment.right - segment.left;
         auto const converged = !audit_requests_refinement && error <= allowance;
-        auto const structurally_limited
-            = !converged && (segment.depth >= limits.depth || current_width <= limits.min_width || !children_resolved);
+        auto const structurally_limited = !converged && (segment.depth >= depth_limit || !children_resolved);
 
         return {
             .refine = !converged && !structurally_limited,
@@ -74,12 +66,12 @@ template <typename t_scalar_t> struct refinement_predicate_t
         };
     }
 
-    /// applies the ordinary limits, allowing the segment's tolerance or noise relative to its area
+    /// allows the segment's tolerance or noise relative to its area
     constexpr auto operator()(auto const& segment, scalar_t area, scalar_t error, int_t depth_limit,
         bool children_resolved) const noexcept -> refinement_decision_t
     {
         auto const allowance = max(segment.tolerance, abs(area) * relative_noise_margin);
-        return decide(segment, allowance, error, {depth_limit, min_width}, children_resolved, false);
+        return decide(segment, allowance, error, depth_limit, children_resolved, false);
     }
 
     // supplies the refinement predicate to the subdivision loop
@@ -97,7 +89,7 @@ template <typename t_scalar_t> struct refinement_predicate_t
 /// estimate is what gets accepted. A refinement failure propagates before anything is queued or appended for that
 /// segment. The stack then still holds the remaining segments.
 ///
-/// Depth and width limits bound each branch, but not the number of branches. The assessment limit bounds the whole
+/// The depth limit bounds each branch, but not the number of branches. The assessment limit bounds the whole
 /// construction, so refinement that never settles still ends. Once it is reached, no more segments are split. The ones
 /// left are assessed once each and accepted as they are, which costs at most one more assessment for each seed and for
 /// each level of depth. A segment that would have been split is reported as limited.

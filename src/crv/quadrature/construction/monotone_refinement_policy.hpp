@@ -29,7 +29,7 @@ struct monotone_refinement_policy_t
     [[no_unique_address]] noise_allowance_t allow_noise;
     [[no_unique_address]] residual_audit_t audit_residual;
 
-    /// The origin allowance adjusts the tolerance share and the structural limits near 0, for the rule comparison and
+    /// The origin allowance adjusts the tolerance share and the depth limit near 0, for the rule comparison and
     /// the audit alike. A requested depth limit above its own is kept.
     ///
     /// \pre mean_tolerance is finite and positive, and the integrand is monotone on the parent interval
@@ -39,19 +39,19 @@ struct monotone_refinement_policy_t
     {
         auto const tolerance = segment.tolerance * origin_allowance.tolerance_scale(segment.left, segment.right);
         auto const allowance = max(tolerance, allow_noise.area(segment, refinement));
-        auto const limits = origin_allowance.extends_limits(segment.left)
-            ? refinement_limits_t<scalar_t>{.depth = max(depth_limit, origin_allowance.depth_limit), .min_width = 0}
-            : refinement_limits_t<scalar_t>{.depth = depth_limit, .min_width = refinement_predicate_t::min_width};
+        auto const effective_depth_limit = origin_allowance.extends_depth(segment.left)
+            ? max(depth_limit, origin_allowance.depth_limit)
+            : depth_limit;
         auto decision = should_refine.decide(
-            segment, allowance, refinement.refined_error, limits, refinement.children_resolved, false);
+            segment, allowance, refinement.refined_error, effective_depth_limit, refinement.children_resolved, false);
 
-        // Only audit an interval that the rule comparison would otherwise accept. Reuse the same structural limits
+        // Only audit an interval that the rule comparison would otherwise accept. Reuse the same depth limit
         // on an audit request, without changing the measured quadrature error.
         if (!decision.refine && !decision.refinement_limited
             && audit_residual(integral, segment, refinement, mean_tolerance, origin_allowance))
         {
-            decision = should_refine.decide(
-                segment, allowance, refinement.refined_error, limits, refinement.children_resolved, true);
+            decision = should_refine.decide(segment, allowance, refinement.refined_error, effective_depth_limit,
+                refinement.children_resolved, true);
         }
         return decision;
     }

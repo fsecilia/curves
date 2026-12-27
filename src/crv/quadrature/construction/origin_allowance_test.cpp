@@ -25,7 +25,7 @@ static_assert(unknown.tolerance_scale(0, 0x1p-80) == 1);
 static_assert(unknown.tolerance_scale(1, 2) == 1);
 static_assert(unknown.mean_divisor(0, 0x1p-80) == 0x1p-80);
 static_assert(unknown.mean_divisor(1, 2) == 2);
-static_assert(!unknown.extends_limits(0));
+static_assert(!unknown.extends_depth(0));
 
 // --------------------------------------------------------------------------------------------------------------------
 // known first query
@@ -53,8 +53,8 @@ static_assert(sut.tolerance_scale(8, 16) == 1);
 static_assert(sut.mean_divisor(8, 16) == 16);
 
 // only the interval touching 0 is exempt
-static_assert(sut.extends_limits(0));
-static_assert(!sut.extends_limits(limits_t::denorm_min()));
+static_assert(sut.extends_depth(0));
+static_assert(!sut.extends_depth(limits_t::denorm_min()));
 
 // the ratio stays finite, since an infinite tolerance would accept anything
 static_assert(sut.tolerance_scale(0, 0x1p-1000) == 0x1p1002);

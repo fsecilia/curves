@@ -49,12 +49,11 @@ constexpr auto base_limit = 10;
 constexpr auto resolved = true; // both children can serve as baselines
 constexpr auto base_area = 1.0;
 constexpr auto base_error = 100.0; // huge error demands refinement
-constexpr auto base_min_width = sut_t::min_width;
 constexpr auto base_noise = base_area * sut_t::relative_noise_margin;
 
 constexpr auto base_segment = segment_t{
     .left = 0.0,
-    .right = base_min_width * 10.0, // plenty of width
+    .right = 1.0,
     .coarse_integral = 0.0,
     .tolerance = base_noise * 2.0, // segment tolerance dominates noise floor
     .depth = 5, // safely below limit
@@ -73,14 +72,13 @@ static_assert(sut(base_segment, base_area, base_error, base_limit, resolved));
 static_assert(!sut(base_segment, base_area, base_error, 5, resolved));
 static_assert(sut(base_segment, base_area, base_error, 5, resolved).refinement_limited);
 
-// width dominates
+// width never matters by itself, however narrow the segment is
 constexpr auto narrow_segment = [] {
     auto segment = base_segment;
-    segment.right = segment.left + (base_min_width / 2.0);
+    segment.right = std::numeric_limits<scalar_t>::denorm_min();
     return segment;
 }();
-static_assert(!sut(narrow_segment, base_area, base_error, base_limit, resolved));
-static_assert(sut(narrow_segment, base_area, base_error, base_limit, resolved).refinement_limited);
+static_assert(sut(narrow_segment, base_area, base_error, base_limit, resolved));
 
 // error dominates, falling below tolerance, but above noise floor
 //
@@ -130,15 +128,6 @@ static_assert(!sut(zero_area_segment, 0.0, 0.5, base_limit, resolved));
 constexpr auto negative_area = -base_area;
 static_assert(!sut(base_segment, negative_area, low_error, base_limit, resolved));
 
-// inverted segment has negative width and must stop refinement
-constexpr auto inverted_segment = [] {
-    auto s = base_segment;
-    s.left = 100.0;
-    s.right = 0.0; // width is now -100.0
-    return s;
-}();
-static_assert(!sut(inverted_segment, base_area, base_error, base_limit, resolved));
-
 // negative error is below any valid positive tolerance
 static_assert(!sut(base_segment, base_area, -1.0, base_limit, resolved));
 
@@ -184,35 +173,29 @@ static_assert(!sut(low_tolerance_segment, base_area, noise_dominated_error, base
 // a valid zero tolerance still converges on a zero error
 static_assert(!sut(zero_tolerance_segment, 0.0, 0.0, base_limit, unresolved).refinement_limited);
 
-// the limit coincides with the other structural limits without changing them
+// the limit coincides with the depth limit without changing it
 static_assert(sut(base_segment, base_area, base_error, 5, unresolved).refinement_limited);
-static_assert(sut(narrow_segment, base_area, base_error, base_limit, unresolved).refinement_limited);
 
 // --------------------------------------------------------------------------------------------------------------------
-// supplied allowance and limits
+// supplied allowance
 // --------------------------------------------------------------------------------------------------------------------
-
-using limits_t = refinement_limits_t<scalar_t>;
-constexpr auto base_limits = limits_t{.depth = base_limit, .min_width = base_min_width};
 
 // a supplied allowance replaces both the segment's tolerance and noise relative to its area, and accepts equality
-static_assert(!sut.decide(base_segment, base_error, base_error, base_limits, resolved, false));
-static_assert(!sut.decide(base_segment, base_error, base_error, base_limits, resolved, false).refinement_limited);
-static_assert(sut.decide(base_segment, base_error, base_error * 2.0, base_limits, resolved, false));
-static_assert(sut.decide(base_segment, 0.0, base_segment.tolerance, base_limits, resolved, false));
+static_assert(!sut.decide(base_segment, base_error, base_error, base_limit, resolved, false));
+static_assert(!sut.decide(base_segment, base_error, base_error, base_limit, resolved, false).refinement_limited);
+static_assert(sut.decide(base_segment, base_error, base_error * 2.0, base_limit, resolved, false));
+static_assert(sut.decide(base_segment, 0.0, base_segment.tolerance, base_limit, resolved, false));
 
-// supplied limits replace the ordinary ones
-static_assert(sut.decide(base_segment, 0.0, base_error, {5, base_min_width}, resolved, false).refinement_limited);
-static_assert(sut.decide(base_segment, 0.0, base_error, {6, base_min_width}, resolved, false).refine);
-static_assert(sut.decide(narrow_segment, 0.0, base_error, {base_limit, 0.0}, resolved, false).refine);
-static_assert(sut.decide(narrow_segment, 0.0, base_error, {base_limit, 0.0}, unresolved, false).refinement_limited);
+// the structural limits still apply
+static_assert(sut.decide(base_segment, 0.0, base_error, 5, resolved, false).refinement_limited);
+static_assert(sut.decide(base_segment, 0.0, base_error, 6, resolved, false).refine);
+static_assert(sut.decide(base_segment, 0.0, base_error, base_limit, unresolved, false).refinement_limited);
 
 // Audits can request subdivision even when the quadrature error is allowed, but cannot waive any limit.
-static_assert(sut.decide(base_segment, base_error, 0.0, base_limits, resolved, true).refine);
-static_assert(sut.decide(base_segment, base_error, 0.0, {5, base_min_width}, resolved, true).refinement_limited);
-static_assert(sut.decide(narrow_segment, base_error, 0.0, base_limits, resolved, true).refinement_limited);
-static_assert(sut.decide(base_segment, base_error, 0.0, base_limits, unresolved, true).refinement_limited);
-static_assert(!sut.decide(base_segment, base_error, 0.0, {5, base_min_width}, resolved, true).refine);
+static_assert(sut.decide(base_segment, base_error, 0.0, base_limit, resolved, true).refine);
+static_assert(sut.decide(base_segment, base_error, 0.0, 5, resolved, true).refinement_limited);
+static_assert(sut.decide(base_segment, base_error, 0.0, base_limit, unresolved, true).refinement_limited);
+static_assert(!sut.decide(base_segment, base_error, 0.0, 5, resolved, true).refine);
 
 } // namespace refinement_predicate_test
 
@@ -481,22 +464,17 @@ struct quadrature_subdivider_interaction_test_t : Test
         }
     };
 
-    using limits_t = refinement_limits_t<scalar_t>;
-    static constexpr auto min_width = scalar_t{0x1p-20};
-
     struct mock_predicate_t
     {
         virtual ~mock_predicate_t() = default;
         MOCK_METHOD(refinement_decision_t, call, (segment_t const&, scalar_t, scalar_t, int_t, bool), (const));
-        MOCK_METHOD(refinement_decision_t, decide, (segment_t const&, scalar_t, scalar_t, limits_t const&, bool, bool),
-            (const));
+        MOCK_METHOD(refinement_decision_t, decide, (segment_t const&, scalar_t, scalar_t, int_t, bool, bool), (const));
     };
     StrictMock<mock_predicate_t> mock_predicate;
 
     struct predicate_t
     {
         using scalar_t = float_t;
-        static constexpr auto min_width = quadrature_subdivider_interaction_test_t::min_width;
         mock_predicate_t* mock;
         auto operator()(stub_integral_t const&, segment_t const& parent, refinement_t const& refinement,
             int_t depth) const -> refinement_decision_t
@@ -504,10 +482,10 @@ struct quadrature_subdivider_interaction_test_t : Test
             return mock->call(
                 parent, refinement.refined_integral, refinement.refined_error, depth, refinement.children_resolved);
         }
-        auto decide(segment_t const& segment, scalar_t allowance, scalar_t error, limits_t const& limits,
+        auto decide(segment_t const& segment, scalar_t allowance, scalar_t error, int_t depth_limit,
             bool children_resolved, bool audit_requests_refinement) const -> refinement_decision_t
         {
-            return mock->decide(segment, allowance, error, limits, children_resolved, audit_requests_refinement);
+            return mock->decide(segment, allowance, error, depth_limit, children_resolved, audit_requests_refinement);
         }
     };
 
@@ -595,18 +573,18 @@ struct quadrature_subdivider_interaction_test_t : Test
     // exceeds every segment's tolerance and differs from every area and error in these tests
     static constexpr auto noise_allowance = scalar_t{0.75};
     static constexpr auto mean_tolerance = scalar_t{0.25};
-    static constexpr auto ordinary_limits = limits_t{.depth = depth_limit, .min_width = min_width};
     static constexpr auto no_first_query = origin_allowance_t<scalar_t>{};
 
     // expects one bisection and the rule comparison that precedes any audit
     auto expect_monotone_decision(segment_t const& parent, refinement_t const& refinement,
         refinement_decision_t decision, scalar_t noise = noise_allowance, scalar_t allowance = noise_allowance,
-        limits_t limits = ordinary_limits) -> void
+        int_t expected_depth_limit = depth_limit) -> void
     {
         EXPECT_CALL(mock_bisector, call(parent)).WillOnce(Return(refinement));
         EXPECT_CALL(mock_noise_allowance, area(parent, refinement)).WillOnce(Return(noise));
         EXPECT_CALL(mock_predicate,
-            decide(parent, allowance, refinement.refined_error, limits, refinement.children_resolved, false))
+            decide(
+                parent, allowance, refinement.refined_error, expected_depth_limit, refinement.children_resolved, false))
             .WillOnce(Return(decision));
     }
 
@@ -720,7 +698,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, audit_requests_subdivision_with
     auto const split = refinement(first, 4.0, 0.125);
     expect_monotone_decision(first, split, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(first, split, mean_tolerance, no_first_query)).WillOnce(Return(true));
-    EXPECT_CALL(mock_predicate, decide(first, noise_allowance, 0.125, ordinary_limits, true, true))
+    EXPECT_CALL(mock_predicate, decide(first, noise_allowance, 0.125, depth_limit, true, true))
         .WillOnce(Return(refinement_decision_t{.refine = true, .refinement_limited = false}));
     expect_monotone_limited(split.left, 2.0, 0.25);
     expect_monotone_limited(split.right, 2.0, 0.25);
@@ -735,7 +713,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, limited_audit_appends_measured_
     auto const split = refinement(first, 4.0, 0.125, false);
     expect_monotone_decision(first, split, {.refine = false, .refinement_limited = false});
     EXPECT_CALL(mock_audit, call(first, split, mean_tolerance, no_first_query)).WillOnce(Return(true));
-    EXPECT_CALL(mock_predicate, decide(first, noise_allowance, 0.125, ordinary_limits, false, true))
+    EXPECT_CALL(mock_predicate, decide(first, noise_allowance, 0.125, depth_limit, false, true))
         .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = true}));
     EXPECT_CALL(mock_builder, append(first.right, 4.0, 0.125, true));
     expect_monotone_limited(second, 5.0, 0.125);
@@ -756,17 +734,17 @@ TEST_F(quadrature_subdivider_interaction_test_t, allows_segment_tolerance_above_
 
 // The first query doubles the tolerance over [0, 4] and halves it over [4, 8]. Only the segment that touches 0 is
 // exempt from the ordinary limits, and its audit request keeps them exempt.
-TEST_F(quadrature_subdivider_interaction_test_t, first_query_adjusts_tolerances_and_origin_limits)
+TEST_F(quadrature_subdivider_interaction_test_t, first_query_adjusts_tolerances_and_origin_depth_limit)
 {
     static constexpr auto origin_allowance = origin_allowance_t<scalar_t>{.first_query = 16.0};
-    static constexpr auto origin_limits = limits_t{.depth = origin_allowance.depth_limit, .min_width = 0.0};
+    static constexpr auto origin_depth_limit = origin_allowance.depth_limit;
     auto const accept = refinement_decision_t{.refine = false, .refinement_limited = false};
 
     auto const sequence = InSequence{};
     auto const split = refinement(first, 4.0, 0.125);
-    expect_monotone_decision(first, split, accept, 0.0, 2.0 * first.tolerance, origin_limits);
+    expect_monotone_decision(first, split, accept, 0.0, 2.0 * first.tolerance, origin_depth_limit);
     EXPECT_CALL(mock_audit, call(first, split, mean_tolerance, origin_allowance)).WillOnce(Return(true));
-    EXPECT_CALL(mock_predicate, decide(first, 2.0 * first.tolerance, 0.125, origin_limits, true, true))
+    EXPECT_CALL(mock_predicate, decide(first, 2.0 * first.tolerance, 0.125, origin_depth_limit, true, true))
         .WillOnce(Return(refinement_decision_t{.refine = false, .refinement_limited = true}));
     EXPECT_CALL(mock_builder, append(first.right, 4.0, 0.125, true));
 
