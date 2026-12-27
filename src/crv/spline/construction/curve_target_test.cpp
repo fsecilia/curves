@@ -770,6 +770,7 @@ TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_limited_receip
         .max_error = gain_tolerance,
         .segment_count = 9,
         .refinement_limited = true,
+        .limited_mean_error = quadrature::mean_error_t<scalar_t>{.error = gain_tolerance * 3.0, .coordinate = 5.0},
     };
     EXPECT_CALL(mock_antiderivative_factory,
         call(_, domain_end, integral_tolerance, gain_tolerance, first_query, _, depth_limit))
@@ -780,6 +781,7 @@ TEST_F(monotone_sensitivity_curve_target_builder_test_t, forwards_limited_receip
     EXPECT_EQ(result.achieved_error, receipt.achieved_error);
     EXPECT_EQ(result.max_error, receipt.max_error);
     EXPECT_EQ(result.refinement_limited, receipt.refinement_limited);
+    EXPECT_EQ(result.limited_gain_error, receipt.limited_mean_error);
     EXPECT_EQ(result.target.gain(1.0), 2.0);
 }
 

@@ -9,6 +9,8 @@
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
+#include <optional>
+#include <vector>
 
 namespace crv::quadrature::construction {
 namespace {
@@ -75,6 +77,13 @@ TEST_F(quadrature_antiderivative_cache_builder_test_t, retains_refinement_limit_
     EXPECT_TRUE(std::move(sut).finalize().refinement_limited);
 }
 
+TEST_F(quadrature_antiderivative_cache_builder_test_t, settled_segments_have_no_limited_mean_error)
+{
+    sut.append(1.0, 2.0, 3.0);
+
+    EXPECT_EQ(std::move(sut).finalize().limited_mean_error, std::nullopt);
+}
+
 TEST_F(quadrature_antiderivative_cache_builder_test_t, retains_signed_and_zero_areas)
 {
     sut.append(1.0, -2.0, 0.0);
@@ -83,6 +92,58 @@ TEST_F(quadrature_antiderivative_cache_builder_test_t, retains_signed_and_zero_a
 
     EXPECT_EQ(std::move(sut).finalize().cache, (cache_t{{0.0, 1.0, 2.0, 3.0}, {0.0, -2.0, -2.0, 3.0}}));
 }
+
+// --------------------------------------------------------------------------------------------------------------------
+// limited mean error
+//
+// A mean over [0, x] divides the errors of every limited segment before x by x.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct limited_segment_t
+{
+    float_t right_bound;
+    float_t error;
+    bool limited;
+};
+
+struct limited_mean_error_case_t
+{
+    char const* name;
+    float_t first_query;
+    std::vector<limited_segment_t> segments;
+    mean_error_t<float_t> expected;
+};
+
+struct quadrature_antiderivative_cache_builder_limited_mean_error_test_t
+    : quadrature_antiderivative_cache_builder_test_t,
+      WithParamInterface<limited_mean_error_case_t>
+{};
+
+TEST_P(quadrature_antiderivative_cache_builder_limited_mean_error_test_t, finds_largest_and_its_coordinate)
+{
+    auto builder = sut_t{GetParam().first_query};
+    for (auto const& segment : GetParam().segments)
+    {
+        builder.append(segment.right_bound, 1.0, segment.error, segment.limited);
+    }
+
+    EXPECT_EQ(std::move(builder).finalize().limited_mean_error, GetParam().expected);
+}
+
+limited_mean_error_case_t const limited_mean_error_cases[] = {
+    {"one", 0.0, {{2.0, 3.0, true}}, {.error = 1.5, .coordinate = 2.0}},
+    {"without_measured_error", 0.0, {{2.0, 0.0, true}}, {.error = 0.0, .coordinate = 2.0}},
+    {"settled_segments_do_not_contribute", 0.0, {{1.0, 8.0, false}, {2.0, 3.0, true}, {4.0, 8.0, false}},
+        {.error = 1.5, .coordinate = 2.0}},
+    {"earlier_error_dilutes", 0.0, {{1.0, 3.0, true}, {4.0, 1.0, true}}, {.error = 3.0, .coordinate = 1.0}},
+    {"later_error_accumulates", 0.0, {{1.0, 1.0, true}, {4.0, 7.0, true}}, {.error = 2.0, .coordinate = 4.0}},
+    // means are never used at 1/4, so its error is first seen at 2
+    {"before_first_query", 2.0, {{0.25, 3.0, true}, {8.0, 1.0, false}}, {.error = 1.5, .coordinate = 2.0}},
+    {"errors_before_first_query_accumulate", 2.0, {{0.25, 3.0, true}, {0.5, 1.0, true}},
+        {.error = 2.0, .coordinate = 2.0}},
+};
+INSTANTIATE_TEST_SUITE_P(segments, quadrature_antiderivative_cache_builder_limited_mean_error_test_t,
+    ValuesIn(limited_mean_error_cases), test_name_generator_t<limited_mean_error_case_t>{});
 
 // --------------------------------------------------------------------------------------------------------------------
 // segment admission

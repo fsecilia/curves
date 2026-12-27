@@ -8,6 +8,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
+#include <crv/quadrature/mean_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/ranges.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
@@ -15,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <concepts>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -194,6 +196,11 @@ template <typename t_target_t> struct sensitivity_curve_target_result_t
     scalar_t achieved_error;
     scalar_t max_error;
     bool refinement_limited = false;
+
+    /// largest gain error that limited intervals are estimated to cause; present only if any interval is limited
+    ///
+    /// Gain is the mean of the sensitivity, so this is the receipt's limited mean error.
+    std::optional<quadrature::mean_error_t<scalar_t>> limited_gain_error{};
 };
 
 namespace detail {
@@ -209,6 +216,7 @@ auto make_sensitivity_target(integration_result_t&& result, typename antiderivat
         .achieved_error = result.receipt.achieved_error,
         .max_error = result.receipt.max_error,
         .refinement_limited = result.receipt.refinement_limited,
+        .limited_gain_error = result.receipt.limited_mean_error,
     };
 }
 

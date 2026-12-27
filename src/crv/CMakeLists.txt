@@ -106,6 +106,7 @@ set(lib_files
     quadrature/construction/stack_seeder.hpp
     quadrature/construction/subdivider.hpp
     quadrature/integral.hpp
+    quadrature/mean_error.hpp
     quadrature/monotone_antiderivative_factory.hpp
     quadrature/partition.hpp
     quadrature/rule_error.hpp

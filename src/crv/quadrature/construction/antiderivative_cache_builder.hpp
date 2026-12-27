@@ -10,8 +10,10 @@
 #include <crv/algorithm.hpp>
 #include <crv/quadrature/antiderivative_cache.hpp>
 #include <crv/quadrature/antiderivative_cache_error.hpp>
+#include <crv/quadrature/mean_error.hpp>
 #include <cmath>
 #include <concepts>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -81,11 +83,13 @@ public:
         scalar_t achieved_error;
         scalar_t max_error;
         bool refinement_limited = false;
+        std::optional<mean_error_t<scalar_t>> limited_mean_error{}; // see adaptive_integration_receipt_t
 
         constexpr auto operator==(result_t const&) const noexcept -> bool = default;
     };
 
-    constexpr antiderivative_cache_builder_t()
+    /// \param first_query smallest positive coordinate at which a mean will be used, or 0 if that is not known
+    explicit constexpr antiderivative_cache_builder_t(scalar_t first_query = 0) : first_query_{first_query}
     {
         boundaries_.reserve(32);
         boundaries_.push_back(scalar_t{0});
@@ -120,7 +124,7 @@ public:
         require(is_usable(running_error_, static_cast<scalar_t>(running_error_)), error_total_not_finite, right_bound);
 
         max_error_ = max(max_error_, error);
-        refinement_limited_ |= refinement_limited;
+        if (refinement_limited) record_limited_error(right_bound, error);
 
         boundaries_.push_back(right_bound);
         cumulative_sums_.push_back(cumulative_sum);
@@ -135,11 +139,28 @@ public:
             .cache = cache_t{std::move(boundaries_), std::move(cumulative_sums_)},
             .achieved_error = static_cast<scalar_t>(running_error_),
             .max_error = max_error_,
-            .refinement_limited = refinement_limited_,
+            .refinement_limited = limited_mean_error_.has_value(),
+            .limited_mean_error = limited_mean_error_,
         };
     }
 
 private:
+    // adds a limited interval's error to every mean that includes it
+    //
+    // Between limited intervals, the same total is divided by an increasing coordinate. The error of the mean is
+    // therefore largest where such an interval has just ended, or at the first query if that is later.
+    constexpr auto record_limited_error(scalar_t right_bound, scalar_t error) -> void
+    {
+        running_limited_error_ += error;
+
+        auto const coordinate = max(right_bound, first_query_);
+        auto const mean_error = static_cast<scalar_t>(running_limited_error_) / coordinate;
+        if (!limited_mean_error_ || mean_error > limited_mean_error_->error)
+        {
+            limited_mean_error_ = {.error = mean_error, .coordinate = coordinate};
+        }
+    }
+
     // tests both the state of a running total and the value it publishes
     static constexpr auto is_usable(accumulator_t const& accumulator, scalar_t total) noexcept -> bool
     {
@@ -158,16 +179,20 @@ private:
     accumulator_t running_area_{};
     accumulator_t running_error_{};
     scalar_t max_error_{};
-    bool refinement_limited_{};
+
+    scalar_t first_query_;
+    accumulator_t running_limited_error_{};
+    std::optional<mean_error_t<scalar_t>> limited_mean_error_{};
 };
 
 /// creates fresh one-shot antiderivative cache builders
 template <std::floating_point t_scalar_t, detail::cache_accumulator<t_scalar_t> t_accumulator_t>
 struct antiderivative_cache_builder_factory_t
 {
-    using builder_t = antiderivative_cache_builder_t<t_scalar_t, t_accumulator_t>;
+    using scalar_t = t_scalar_t;
+    using builder_t = antiderivative_cache_builder_t<scalar_t, t_accumulator_t>;
 
-    constexpr auto operator()() const -> builder_t { return {}; }
+    constexpr auto operator()(scalar_t first_query) const -> builder_t { return builder_t{first_query}; }
 };
 
 } // namespace crv::quadrature::construction

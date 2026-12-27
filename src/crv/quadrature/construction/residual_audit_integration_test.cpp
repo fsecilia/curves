@@ -274,6 +274,15 @@ TEST_F(origin_allowance_integration_test_t, onset_converges_within_origin_depth_
     EXPECT_NEAR(antiderivative.mean_integrand(first_query), 1e6, 1e6 * 0x1p-46);
 }
 
+// The interval that touches 0 stops far below the first query, so no mean ever divides by its own right bound.
+TEST_F(origin_allowance_integration_test_t, limited_mean_error_is_no_earlier_than_first_query)
+{
+    auto const [antiderivative, receipt] = build(onset_t{1e12});
+
+    ASSERT_TRUE(receipt.limited_mean_error);
+    EXPECT_EQ(receipt.limited_mean_error->coordinate, first_query);
+}
+
 TEST_F(origin_allowance_integration_test_t, onset_past_origin_depth_limit_is_reported)
 {
     auto const [antiderivative, receipt] = build(onset_t{1e12});
@@ -298,14 +307,14 @@ struct antiderivative_factory_cache_builder_integration_test_t : Test
     struct mock_cache_builder_factory_t
     {
         virtual ~mock_cache_builder_factory_t() = default;
-        MOCK_METHOD(builder_t, create, (), (const));
+        MOCK_METHOD(builder_t, create, (scalar_t), (const));
     };
     StrictMock<mock_cache_builder_factory_t> mock_cache_builder_factory;
 
     struct cache_builder_factory_t
     {
         mock_cache_builder_factory_t& mock;
-        auto operator()() const -> builder_t { return mock.create(); }
+        auto operator()(scalar_t first_query) const -> builder_t { return mock.create(first_query); }
     };
 
     using factory_t = quadrature::antiderivative_factory_t<scalar_t, cache_builder_factory_t>;
@@ -317,7 +326,7 @@ struct antiderivative_factory_cache_builder_integration_test_t : Test
 TEST_F(antiderivative_factory_cache_builder_integration_test_t, uses_supplied_cache_builder_factory)
 {
     auto const factory = factory_t{cache_builder_factory_t{mock_cache_builder_factory}};
-    EXPECT_CALL(mock_cache_builder_factory, create()).WillOnce([] { return builder_t{}; });
+    EXPECT_CALL(mock_cache_builder_factory, create(0.0)).WillOnce(Return(builder_t{}));
 
     auto const result = factory([](scalar_t) { return scalar_t{3}; }, 4.0, 1e-10);
 
@@ -327,7 +336,7 @@ TEST_F(antiderivative_factory_cache_builder_integration_test_t, uses_supplied_ca
 TEST_F(antiderivative_factory_cache_builder_integration_test_t, monotone_factory_uses_supplied_cache_builder_factory)
 {
     auto const factory = monotone_factory_t{cache_builder_factory_t{mock_cache_builder_factory}};
-    EXPECT_CALL(mock_cache_builder_factory, create()).WillOnce([] { return builder_t{}; });
+    EXPECT_CALL(mock_cache_builder_factory, create(0.0)).WillOnce(Return(builder_t{}));
 
     auto const result = factory([](scalar_t) { return scalar_t{3}; }, 4.0, 1e-10, 1e-10);
 

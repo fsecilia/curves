@@ -73,7 +73,7 @@ public:
         stack_.clear();
         admit_arguments(domain_end, tolerance, depth_limit, refinement_args...);
 
-        auto cache_builder = cache_builder_factory_();
+        auto cache_builder = cache_builder_factory_(first_query(refinement_args...));
 
         stack_seeder_.seed(stack_, integral, domain_end, tolerance, critical_points);
         subdivider_.run(stack_, integral, cache_builder, depth_limit, refinement_args...);
@@ -85,6 +85,7 @@ public:
             .max_error = cache_result.max_error,
             .segment_count = cache_result.cache.segment_count(),
             .refinement_limited = cache_result.refinement_limited,
+            .limited_mean_error = cache_result.limited_mean_error,
         };
 
         return {.cache = std::move(cache_result.cache), .receipt = receipt};
@@ -93,6 +94,14 @@ public:
 private:
     using segment_t = subdivider_t::segment_t;
     using stack_t = std::vector<segment_t>;
+
+    // means can be used anywhere unless the origin allowance says otherwise
+    static constexpr auto first_query() noexcept -> scalar_t { return 0; }
+    static constexpr auto first_query(scalar_t, origin_allowance_t<scalar_t> const& origin_allowance) noexcept
+        -> scalar_t
+    {
+        return origin_allowance.first_query.value_or(scalar_t{0});
+    }
 
     // validates the common limits without inspecting any audit parameters
     static constexpr auto admit_common_arguments(scalar_t tolerance, int_t depth_limit, auto const& reject) -> void

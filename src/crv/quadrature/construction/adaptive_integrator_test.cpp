@@ -46,6 +46,7 @@ struct quadrature_adaptive_integrator_test_t : Test
         scalar_t achieved_error;
         scalar_t max_error;
         bool refinement_limited;
+        std::optional<mean_error_t<scalar_t>> limited_mean_error;
     };
 
     struct mock_cache_builder_t
@@ -69,7 +70,7 @@ struct quadrature_adaptive_integrator_test_t : Test
     {
         virtual ~mock_cache_builder_factory_t() = default;
 
-        MOCK_METHOD(void, call, (), (const));
+        MOCK_METHOD(void, call, (scalar_t first_query), (const));
     };
     StrictMock<mock_cache_builder_factory_t> mock_cache_builder_factory;
 
@@ -78,9 +79,9 @@ struct quadrature_adaptive_integrator_test_t : Test
         mock_cache_builder_factory_t* factory = nullptr;
         mock_cache_builder_t* builder = nullptr;
 
-        auto operator()() const -> cache_builder_t
+        auto operator()(scalar_t first_query) const -> cache_builder_t
         {
-            factory->call();
+            factory->call(first_query);
             return {.mock = builder};
         }
     };
@@ -145,6 +146,7 @@ struct quadrature_adaptive_integrator_test_t : Test
     static constexpr auto integral = integral_t{integrand, rule_t{}};
     static constexpr auto achieved_error = scalar_t{1e-13};
     static constexpr auto max_error = scalar_t{5e-14};
+    static constexpr auto limited_mean_error = mean_error_t<scalar_t>{.error = 2e-14, .coordinate = 7};
     static constexpr auto origin_allowance = origin_allowance_t<scalar_t>{.first_query = 0x1p-52};
 
     using sut_t = adaptive_integrator_t<scalar_t, cache_builder_factory_t, subdivider_t, stack_seeder_t>;
@@ -155,7 +157,7 @@ struct quadrature_adaptive_integrator_test_t : Test
         std::optional<scalar_t> mean_tolerance = std::nullopt) -> void
     {
         auto const seq = InSequence{};
-        EXPECT_CALL(mock_cache_builder_factory, call());
+        EXPECT_CALL(mock_cache_builder_factory, call(mean_tolerance ? *origin_allowance.first_query : scalar_t{0}));
         EXPECT_CALL(mock_stack_seeder,
             seed(AllOf(IsEmpty(),
                      ResultOf([](stack_t const& stack) { return stack.capacity(); }, Ge(min_stack_capacity))),
@@ -172,6 +174,7 @@ struct quadrature_adaptive_integrator_test_t : Test
                 .achieved_error = achieved_error,
                 .max_error = max_error,
                 .refinement_limited = false,
+                .limited_mean_error = limited_mean_error,
             }));
     }
 };
@@ -208,6 +211,16 @@ TEST_F(quadrature_adaptive_integrator_test_t, receipt_retains_requested_toleranc
     EXPECT_EQ(result.receipt.requested_tolerance, tolerance);
 }
 
+TEST_F(quadrature_adaptive_integrator_test_t, receipt_retains_limited_mean_error)
+{
+    auto const critical_points = critical_points_t{0.25, 0.33, 1.0};
+    expect_integration(critical_points);
+
+    auto const result = sut(integral, domain_end, tolerance, depth_limit, critical_points);
+
+    EXPECT_EQ(result.receipt.limited_mean_error, limited_mean_error);
+}
+
 TEST_F(quadrature_adaptive_integrator_test_t, receipt_retains_segment_count)
 {
     auto const critical_points = critical_points_t{0.25, 0.33, 1.0};
@@ -223,7 +236,7 @@ TEST_F(quadrature_adaptive_integrator_test_t, rejected_partition_stops_before_su
     using error_t = partition_error_t<scalar_t>;
     auto const error = error_t{
         .reason = partition_error_reason_t::critical_point_outside_domain, .index = 1, .coordinate = scalar_t{512}};
-    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_cache_builder_factory, call(0.0));
     EXPECT_CALL(mock_stack_seeder, seed).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_THAT(
@@ -239,7 +252,7 @@ TEST_F(quadrature_adaptive_integrator_test_t, rejected_segment_publishes_nothing
     auto const error = error_t{
         .reason = antiderivative_cache_error_reason_t::area_total_not_finite, .left = scalar_t{1}, .right = domain_end};
     constexpr auto grown_capacity = std::size_t{128};
-    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_cache_builder_factory, call(0.0));
     EXPECT_CALL(mock_stack_seeder, seed(IsEmpty(), integral, domain_end, tolerance, critical_points))
         .WillOnce([](stack_t& stack, auto const&, scalar_t, scalar_t, auto const&) {
             stack.reserve(grown_capacity);
@@ -328,14 +341,15 @@ TEST_P(quadrature_adaptive_integrator_valid_argument_test_t, forwards_arguments_
 {
     auto const& param = GetParam();
     auto const seq = InSequence{};
-    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_cache_builder_factory, call(0.0));
     EXPECT_CALL(mock_stack_seeder, seed(_, integral, domain_end, param.tolerance, critical_points_t{}));
     EXPECT_CALL(mock_subdivider, run(_, integral, Ref(mock_cache_builder), param.depth_limit));
     EXPECT_CALL(mock_cache_builder, finalize())
         .WillOnce(Return(cache_builder_result_t{.cache = cache_t{{scalar_t{0}, domain_end}, {scalar_t{0}, scalar_t{1}}},
             .achieved_error = achieved_error,
             .max_error = max_error,
-            .refinement_limited = false}));
+            .refinement_limited = false,
+            .limited_mean_error = std::nullopt}));
 
     static_cast<void>(sut(integral, domain_end, param.tolerance, param.depth_limit, critical_points_t{}));
 }
@@ -432,7 +446,7 @@ INSTANTIATE_TEST_SUITE_P(arguments, quadrature_invalid_first_query_test_t, Value
 TEST_F(quadrature_adaptive_integrator_test_t, leaves_invalid_domain_end_to_partition_admission)
 {
     auto const seq = InSequence{};
-    EXPECT_CALL(mock_cache_builder_factory, call());
+    EXPECT_CALL(mock_cache_builder_factory, call(*origin_allowance.first_query));
     EXPECT_CALL(mock_stack_seeder, seed(_, integral, 0.0, tolerance, critical_points_t{}))
         .WillOnce(Throw(std::runtime_error{"invalid partition"}));
 

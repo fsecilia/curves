@@ -149,7 +149,7 @@ struct recording_builder_factory_t
     cache_builder_factory_t inner;
     std::vector<cell_t>& cells;
 
-    auto operator()() const -> recording_builder_t { return {inner(), cells}; }
+    auto operator()(scalar_t first_query) const -> recording_builder_t { return {inner(first_query), cells}; }
 };
 
 using factory_t = quadrature::antiderivative_factory_t<scalar_t, recording_builder_factory_t>;
