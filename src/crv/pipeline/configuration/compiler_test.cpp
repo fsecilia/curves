@@ -48,6 +48,9 @@ INSTANTIATE_TEST_SUITE_P(supported_curves, pipeline_compiler_curve_test_t, Value
 
 struct pipeline_compiler_test_t : Test
 {
+    static constexpr auto gain_tolerance
+        = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>::spline_gain_tolerance;
+
     model::device_t device;
     model::profile_t profile;
     compiler_t sut;
@@ -113,7 +116,7 @@ TEST_F(pipeline_compiler_test_t, common_output_scale_reaches_runtime_gain)
     auto const scaled = sut(device, profile);
     ASSERT_TRUE(scaled);
 
-    EXPECT_NEAR(gain_at(*scaled, 0.0), 2.0 * gain_at(*baseline, 0.0), 2e-6);
+    EXPECT_NEAR(gain_at(*scaled, 0.0), 2.0 * gain_at(*baseline, 0.0), gain_tolerance);
 }
 
 TEST_F(pipeline_compiler_test_t, relative_positioning_is_applied_after_common_output_scale)
@@ -126,7 +129,7 @@ TEST_F(pipeline_compiler_test_t, relative_positioning_is_applied_after_common_ou
     ASSERT_TRUE(result);
 
     auto const raw_origin = 1.0 / synchronous.specific.motivity.value();
-    EXPECT_NEAR(gain_at(*result, 0.0), 2.0 * raw_origin + 0.5, 2e-6);
+    EXPECT_NEAR(gain_at(*result, 0.0), 2.0 * raw_origin + 0.5, gain_tolerance);
 }
 
 TEST_F(pipeline_compiler_test_t, fixed_anchor_is_unchanged_by_common_output_scale)
@@ -143,8 +146,8 @@ TEST_F(pipeline_compiler_test_t, fixed_anchor_is_unchanged_by_common_output_scal
     auto const scale_four = sut(device, profile);
     ASSERT_TRUE(scale_four);
 
-    EXPECT_NEAR(gain_at(*scale_two, 0.0), 1.25, 2e-6);
-    EXPECT_NEAR(gain_at(*scale_four, 0.0), 1.25, 2e-6);
+    EXPECT_NEAR(gain_at(*scale_two, 0.0), 1.25, gain_tolerance);
+    EXPECT_NEAR(gain_at(*scale_four, 0.0), 1.25, gain_tolerance);
 }
 
 // This floor rounds slightly below the origin value, so anchoring the curve at zero makes the floor slightly negative.
@@ -167,7 +170,7 @@ TEST_F(pipeline_compiler_test_t, smooth_gain_compiles_with_gain_semantics)
     ASSERT_TRUE(result);
 
     auto const& smooth_gain = std::get<2>(profile.curves.configs).specific;
-    EXPECT_NEAR(gain_at(*result, smooth_gain.v_50.value()), 1.0, 2e-6);
+    EXPECT_NEAR(gain_at(*result, smooth_gain.v_50.value()), 1.0, gain_tolerance);
 }
 
 TEST_F(pipeline_compiler_test_t, runtime_spline_keeps_quantized_critical_point_as_knot)

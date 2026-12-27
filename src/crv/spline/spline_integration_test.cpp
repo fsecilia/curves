@@ -228,7 +228,7 @@ TEST(spline_factory_integration_test, gain_authored_fractional_power_returns_gai
     auto const target = gain_curve_target_t{fractional_power_t{.alpha = 0.5}};
     auto const spline = build_spline(target);
 
-    expect_gain_matches_target(spline, target, scalar_t{3e-6});
+    expect_gain_matches_target(spline, target, scalar_t{1.5} * policy_t::spline_gain_tolerance);
 }
 
 TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_returns_conditioned_induced_gain)
@@ -243,7 +243,7 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
     ASSERT_FALSE(built_target.refinement_limited);
 
     auto const spline = build_spline(built_target.target);
-    expect_gain_matches_target(spline, built_target.target, scalar_t{3e-6});
+    expect_gain_matches_target(spline, built_target.target, scalar_t{1.5} * policy_t::spline_gain_tolerance);
 
     // conditioned target has analytic mean gain x^alpha/(alpha+1)
     for (auto const x :
@@ -1493,6 +1493,11 @@ struct spline_optional_floor_integration_test_t : Test
     static constexpr auto domain_end = scalar_t{base_policy_t::domain_end};
     static_assert(1 + slope * (domain_end - kink) + slope * domain_end < base_policy_t::y_limit);
 
+    // Small enough that the kink misses it at either floor, so that only the floor can stop refinement. The production
+    // tolerance does not guarantee that.
+    static constexpr auto tolerance
+        = slope * from_fixed<scalar_t>(prospective_policy_t::subdivision_geometry_classifier_t::min_width) / 16;
+
     struct target_t
     {
         auto gain(scalar_t x) const noexcept -> scalar_t { return 1 + slope * std::abs(x - kink); }
@@ -1509,7 +1514,7 @@ struct spline_optional_floor_integration_test_t : Test
 
     template <typename policy_t> auto build(critical_points_t points) -> bool
     {
-        auto generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
+        auto generator = spline_generator_factory_t<policy_t>{}(tolerance);
         return generator(spline, target_t{}, std::move(points)).has_value();
     }
 
@@ -1576,7 +1581,7 @@ TEST_F(spline_optional_floor_narrow_seed_test_t, is_published_above_tolerance)
     auto const x = to_fixed<x_t>(kink);
     auto const error
         = std::abs(from_fixed<scalar_t>(evaluate_spline(spline, x)) - target_t{}.gain(from_fixed<scalar_t>(x)));
-    EXPECT_GT(error, prospective_policy_t::spline_gain_tolerance);
+    EXPECT_GT(error, tolerance);
 }
 
 struct near_origin_power_case_t
@@ -1599,8 +1604,8 @@ struct spline_near_origin_power_integration_test_t : TestWithParam<near_origin_p
     using generator_t = policy_t::spline_generator_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
 
-    // Production splines measure up to about 2.1e-6 off the estimator.
-    static constexpr auto error_bound = scalar_t{2.5e-6};
+    // Production splines can slightly exceed the gain tolerance off the estimator.
+    static constexpr auto error_bound = scalar_t{1.25} * policy_t::spline_gain_tolerance;
 
     scalar_t const alpha = GetParam().alpha;
     spline_t spline;
@@ -1879,9 +1884,9 @@ struct spline_steep_linear_gain_integration_test_t : Test
     static_assert(1 + slope * (domain_end - kink) < base_policy_t::y_limit);
     static_assert(1 + slope * (domain_end - kink) + slope * domain_end > from_fixed<scalar_t>(max<y_t>()));
 
-    // a few output units of the gain tolerance: ordinary production splines measure up to about 2.1e-6 off the
-    // estimator, and the saturated spline measured 1.2
-    static constexpr auto ordinary_bound = scalar_t{1e-5};
+    // leaves room for ordinary production splines, which can slightly exceed the gain tolerance off the estimator; the
+    // saturated spline measured 1.2
+    static constexpr auto ordinary_bound = 5 * base_policy_t::spline_gain_tolerance;
 
     struct target_t
     {

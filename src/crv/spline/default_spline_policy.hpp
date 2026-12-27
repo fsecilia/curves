@@ -80,10 +80,15 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     static constexpr auto domain_end_fixed = x_t{1} << log2_domain_end;
     static constexpr auto y_limit_fixed = y_t{y_limit_value};
 
-    // provisional production error budgets in gain space
+    // Largest gain error to publish without a warning. Refinement stops once a segment is within it.
     //
-    // These values still need to be tuned.
+    // This is a tuning parameter, and its value is provisional. It was chosen for a much earlier spline fitting a
+    // single curve, and has not been tuned since. Expect it to change. Nothing else may assume or repeat its value.
+    // Use this constant, or a multiple of it, for anything meant to follow it.
     static constexpr auto spline_gain_tolerance = scalar_t{2e-6};
+
+    // Gain error that quadrature refines toward, which is also provisional. It is far enough below the spline's
+    // tolerance that the spline has an accurate target to fit.
     static constexpr auto sensitivity_gain_tolerance = scalar_t{1e-10};
     static constexpr auto sensitivity_depth_limit = int_t{64};
     static_assert(sensitivity_gain_tolerance < spline_gain_tolerance);

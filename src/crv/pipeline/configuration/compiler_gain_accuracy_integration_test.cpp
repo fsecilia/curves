@@ -82,9 +82,8 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     static constexpr auto off_estimator_fractions = std::array{scalar_t{1} / 8, scalar_t{2} / 8, scalar_t{3} / 8,
         scalar_t{4} / 8, scalar_t{5} / 8, scalar_t{6} / 8, scalar_t{7} / 8, std::numbers::inv_pi_v<scalar_t>};
 
-    // a few output units of the gain tolerance: ordinary production splines measure up to about 2.1e-6 off the
-    // estimator
-    static constexpr auto ordinary_bound = scalar_t{1e-5};
+    // leaves room for ordinary production splines, which can slightly exceed the gain tolerance off the estimator
+    static constexpr auto ordinary_bound = 5 * spline_policy_t::spline_gain_tolerance;
 
     // rebuilds the target gain that the compiler fits
     template <typename curve_config_t> static auto build_target_gain(curve_config_t const& config) -> target_gain_t
@@ -392,8 +391,8 @@ INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accu
 struct pipeline_compiler_near_origin_accuracy_test_t : pipeline_compiler_gain_accuracy_test_t,
                                                        WithParamInterface<model::curve_interpretation_t>
 {
-    // Production splines measure up to about 2.1e-6 off the estimator.
-    static constexpr auto near_origin_bound = scalar_t{2.5e-6};
+    // Production splines can slightly exceed the gain tolerance off the estimator.
+    static constexpr auto near_origin_bound = scalar_t{1.25} * spline_policy_t::spline_gain_tolerance;
 
     // requires every segment to meet the tolerance on the estimator, and the runtime gain to stay near it elsewhere
     auto expect_resolved_runtime(auto const& curve) const -> void
