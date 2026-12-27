@@ -89,7 +89,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
     using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
 
-    // replaces the registered curve, then shapes the synthetic one as production does
+    // replaces the configured curve, then shapes the synthetic one as production does
     struct synthetic_curve_builder_t
     {
         using error_t = common_output_builder_t::error_t;
@@ -418,9 +418,9 @@ TEST_F(gain_compiler_cache_failure_test_t, real_failure_preserves_published_gain
     EXPECT_EQ(gain, published);
 }
 
-// A unit step away from any knot leaves quadrature nothing smooth to converge on. Refinement narrows the intervals
-// around it until it reaches a structural limit, so the real receipt is limited. Every sample is finite and valid. The
-// curve is synthetic; every registered curve is continuous.
+// Quadrature splits at critical points, so it only sees smooth pieces of a curve that reports its steps. A unit step
+// that is not reported leaves nothing smooth to converge on. Refinement narrows the intervals around it until it
+// reaches a structural limit, so the real receipt is limited. Every sample is finite and valid.
 struct gain_compiler_refinement_limit_test_t : gain_compiler_synthetic_curve_test_t
 {
     using refinement_error_t = sensitivity_refinement_error_t<scalar_t>;
@@ -451,6 +451,15 @@ TEST_F(gain_compiler_refinement_limit_test_t, reports_real_receipt)
         (sut_t::result_t{std::unexpected{error_t{.detail = limited_receipt()}}}));
 }
 
+// reporting the same step splits the integral there, which leaves both sides smooth
+TEST_F(gain_compiler_refinement_limit_test_t, reported_step_compiles)
+{
+    author_step();
+    evaluator.knots = {step_input};
+
+    EXPECT_TRUE(compile(interpretation_t::sensitivity));
+}
+
 TEST_F(gain_compiler_refinement_limit_test_t, preserves_published_gain_and_recovers)
 {
     ASSERT_TRUE(compile(interpretation_t::sensitivity));
@@ -466,7 +475,7 @@ TEST_F(gain_compiler_refinement_limit_test_t, preserves_published_gain_and_recov
 }
 
 // The production curve evaluator checks every sample itself, and a nonnegative curve cannot overflow a blended mean.
-// The retained antiderivative is therefore never the first to find a defect in a supported curve. This omits the
+// The retained antiderivative is therefore never the first to find a defect in a validated curve. This omits the
 // evaluator and output validation so that it is. Everything from quadrature onward is still the production graph.
 struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_test_t
 {
@@ -693,8 +702,8 @@ TEST_F(gain_compiler_session_test_t, retained_evaluation_failure_sends_nothing_a
 
 // Follows the report of a real spline through the real compilers and session.
 //
-// The production tolerance is larger than any rounding-noise allowance, so no production curve can need the allowance.
-// A zero tolerance leaves nothing else, and changes only how closely the spline is refined.
+// The production tolerance is larger than any rounding-noise allowance, so no curve can need the allowance under it. A
+// zero tolerance leaves nothing else, and changes only how closely the spline is refined.
 struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, WithParamInterface<interpretation_t>
 {
     using quality_report_t = sut_t::quality_report_t;
@@ -850,7 +859,7 @@ struct target_failure_case_t
 };
 
 // Every sample of these curves is finite and passes shaped-output validation. Only multiplying by the coordinate can
-// fail. The curves are synthetic; registered curves with parameters inside their declared limits stay far below this.
+// fail.
 struct gain_compiler_transfer_overflow_test_t : gain_compiler_synthetic_curve_test_t,
                                                 WithParamInterface<target_failure_case_t>
 {
@@ -931,8 +940,7 @@ TEST_F(gain_compiler_synthetic_curve_test_t, wrong_gain_at_residual_node_is_refi
 // seed intervals' endpoints and midpoints miss that node, so the transfer samples, the Hermite cubic, and the packed
 // segment stay ordinary, and shaped-output validation accepts the finite positive spike. The metric error at the node
 // is finite, but the knots keep the interval near the origin, where the production weight 1/(x + 1/2) exceeds one, so
-// the weighted error overflows. A real curve with an isolated spike like this violates its own continuity contract; no
-// registered curve is claimed to do this.
+// the weighted error overflows. The spike rises and falls, so it breaks the invariant that a curve never decreases.
 struct gain_compiler_weighted_overflow_test_t : gain_compiler_synthetic_curve_test_t
 {
     using residual_error_t = spline::residual_error_t<scalar_t, x_t>;
@@ -1200,9 +1208,10 @@ TEST_F(gain_compiler_session_test_t, polynomial_overflow_sends_nothing_and_corre
         });
 }
 
-// Compiles curves that exist in the library but are not registered, so no configuration can select them. Only the curve
-// and its knots are injected. Shaping, quadrature, and spline construction are the production ones.
-struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_test_t
+// Compiles real curves that are steep enough near the domain end to overflow the cubic fitted to them. The curve is
+// injected so that a test can choose its knots as well as its parameters. Shaping, quadrature, and spline construction
+// are the production ones.
+struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 {
     using expm1_t = model::curves::expm1_t::evaluator_t<scalar_t>;
     using reversed_hyperbola_t = model::curves::reversed_hyperbola_t::evaluator_t<scalar_t>;
@@ -1290,12 +1299,12 @@ struct gain_compiler_unregistered_curve_test_t : gain_compiler_synthetic_curve_t
 };
 
 // the scaled slope exceeds the largest scalar by about 40%, which is far more than exp can be wrong by
-TEST_F(gain_compiler_unregistered_curve_test_t, expm1_gain_overflows_scaled_tangent)
+TEST_F(gain_compiler_steep_curve_test_t, expm1_gain_overflows_scaled_tangent)
 {
     expect_failure(interpretation_t::gain, expm1_t{{.speed_scale = 0.3667}}, {}, right_tangent_over_domain);
 }
 
-TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflows_scaled_tangent)
+TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_gain_overflows_scaled_tangent)
 {
     expect_failure(interpretation_t::gain,
         reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 1024}}, {},
@@ -1303,19 +1312,19 @@ TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflow
 }
 
 // As a sensitivity, the same curve needs a larger numerator. Quadrature still integrates it to a finite transfer.
-TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_overflows_scaled_tangent)
+TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_sensitivity_overflows_scaled_tangent)
 {
     expect_failure(interpretation_t::sensitivity,
         reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 128}}, {},
         right_tangent_over_domain);
 }
 
-TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_gain_overflows_local_coefficient)
+TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_gain_overflows_local_coefficient)
 {
     expect_narrow_hyperbola_failure(interpretation_t::gain, pole_distance_fixed, std::ldexp(max_value, -64));
 }
 
-TEST_F(gain_compiler_unregistered_curve_test_t, reversed_hyperbola_sensitivity_overflows_local_coefficient)
+TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_sensitivity_overflows_local_coefficient)
 {
     expect_narrow_hyperbola_failure(
         interpretation_t::sensitivity, sensitivity_pole_distance_fixed, std::ldexp(max_value, -19));
