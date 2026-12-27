@@ -8,6 +8,7 @@
 #include <crv/quadrature/rules.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>
+#include <crv/tuple.hpp>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -169,11 +170,12 @@ TEST_F(pipeline_compiler_test_t, smooth_gain_compiles_with_gain_semantics)
     EXPECT_NEAR(gain_at(*result, smooth_gain.v_50.value()), 1.0, 2e-6);
 }
 
-TEST_F(pipeline_compiler_test_t, synchronous_runtime_spline_keeps_quantized_sync_speed_as_knot)
+TEST_F(pipeline_compiler_test_t, runtime_spline_keeps_quantized_critical_point_as_knot)
 {
     auto const result = sut(device, profile);
     ASSERT_TRUE(result);
 
+    // synchronous reports a critical point at its sync speed
     auto const& synchronous = std::get<0>(profile.curves.configs).specific;
     auto const sync_speed = to_fixed<typename decltype(result->runtime.gain)::x_t>(synchronous.sync_speed.value());
     EXPECT_EQ(result->runtime.gain.segment_locator.locate(sync_speed).origin, sync_speed);
@@ -244,61 +246,84 @@ INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_quality_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 // Valid sensitivity curves whose integration once failed or never finished. Their spline accuracy is not asserted.
-struct pipeline_compiler_synchronous_sensitivity_test_t : pipeline_compiler_test_t
+struct difficult_sensitivity_case_t
 {
-    model::curve_config_t<model::curves::synchronous_t::config_t>& curve = std::get<0>(profile.curves.configs);
+    char const* name;
+    void (*author)(model::curves_t& curves); // selects and configures a curve
+};
 
-    pipeline_compiler_synchronous_sensitivity_test_t()
+struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t,
+                                                        WithParamInterface<difficult_sensitivity_case_t>
+{
+    using synchronous_t = model::curves::synchronous_t;
+    using smooth_gain_t = model::curves::smooth_gain_t;
+
+    // selects a curve as a sensitivity, and returns its configuration for further authoring
+    template <typename curve_t>
+    static auto activate(model::curves_t& curves) -> model::curves_t::extract_config_t<curve_t>&
     {
-        profile.curves.active.value(model::curves::curve_id_t::synchronous);
-        curve.interpretation.value(model::curve_interpretation_t::sensitivity);
+        static constexpr auto index = tuple::index_v<curve_t, model::curves::curves_t>;
+        curves.active.value(static_cast<model::curves::curve_id_t>(index));
+        auto& result = std::get<index>(curves.configs);
+        result.interpretation.value(model::curve_interpretation_t::sensitivity);
+        return result;
     }
 };
 
-// Rounding on the steep transition exceeds the integration tolerance, which refinement cannot fix.
-TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, steep_transition_compiles)
+TEST_P(pipeline_compiler_difficult_sensitivity_test_t, compiles)
 {
-    curve.common.scale.output.value(3.0);
-    curve.specific.motivity.value(1000.0);
-    curve.specific.gamma.value(1000.0);
-    curve.specific.smooth.value(0.0625);
-    curve.specific.sync_speed.value(200.0);
-
+    GetParam().author(profile.curves);
     EXPECT_TRUE(sut(device, profile));
 }
 
-// The remaining curves approach the origin too slowly for refinement there to meet a tolerance proportional to width.
-
-TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, large_motivity_compiles)
+// rounding on this transition exceeds the integration tolerance, which refinement cannot fix
+auto steep_transition_cases() -> std::vector<difficult_sensitivity_case_t>
 {
-    curve.specific.motivity.value(1000.0);
-    EXPECT_TRUE(sut(device, profile));
+    using fixture_t = pipeline_compiler_difficult_sensitivity_test_t;
+    return {
+        {"synchronous",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::synchronous_t>(curves);
+                curve.common.scale.output.value(3.0);
+                curve.specific.motivity.value(1000.0);
+                curve.specific.gamma.value(1000.0);
+                curve.specific.smooth.value(0.0625);
+                curve.specific.sync_speed.value(200.0);
+            }},
+    };
 }
+INSTANTIATE_TEST_SUITE_P(steep_transition, pipeline_compiler_difficult_sensitivity_test_t,
+    ValuesIn(steep_transition_cases()), test_name_generator_t<difficult_sensitivity_case_t>{});
 
-TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, small_gamma_compiles)
+// these approach the origin too slowly for refinement there to meet a tolerance proportional to width
+auto slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
 {
-    curve.specific.gamma.value(0.001);
-    EXPECT_TRUE(sut(device, profile));
+    using fixture_t = pipeline_compiler_difficult_sensitivity_test_t;
+    return {
+        {"synchronous_large_motivity",
+            [](model::curves_t& curves) {
+                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.motivity.value(1000.0);
+            }},
+        {"synchronous_small_gamma",
+            [](model::curves_t& curves) {
+                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.gamma.value(0.001);
+            }},
+        {"synchronous_large_smooth",
+            [](model::curves_t& curves) {
+                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.smooth.value(1.0);
+            }},
+        {"smooth_gain_low_elasticity",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::smooth_gain_t>(curves);
+                curve.specific.g_t.value(0.2);
+                curve.specific.g_f.value(5.0);
+                curve.specific.v_50.value(0.5);
+                curve.specific.elasticity.value(0.5);
+            }},
+    };
 }
-
-TEST_F(pipeline_compiler_synchronous_sensitivity_test_t, large_smooth_compiles)
-{
-    curve.specific.smooth.value(1.0);
-    EXPECT_TRUE(sut(device, profile));
-}
-
-TEST_F(pipeline_compiler_test_t, smooth_gain_sensitivity_with_low_elasticity_compiles)
-{
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-    auto& curve = std::get<2>(profile.curves.configs);
-    curve.interpretation.value(model::curve_interpretation_t::sensitivity);
-    curve.specific.g_t.value(0.2);
-    curve.specific.g_f.value(5.0);
-    curve.specific.v_50.value(0.5);
-    curve.specific.elasticity.value(0.5);
-
-    EXPECT_TRUE(sut(device, profile));
-}
+INSTANTIATE_TEST_SUITE_P(slow_origin, pipeline_compiler_difficult_sensitivity_test_t, ValuesIn(slow_origin_cases()),
+    test_name_generator_t<difficult_sensitivity_case_t>{});
 
 // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
 // case puts that midpoint on a different kind of production sample.
@@ -370,8 +395,10 @@ TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recov
 INSTANTIATE_TEST_SUITE_P(samples, pipeline_compiler_smooth_gain_nan_test_t, ValuesIn(smooth_gain_nan_cases()),
     test_name_generator_t<smooth_gain_nan_case_t>{});
 
-// Synchronous has one critical point, at its sync speed. Just below the domain end, it leaves a final interval that
-// quadrature cannot resolve, so the integration partition omits it.
+// Places a critical point just below the domain end, which leaves a very narrow final interval. Where quadrature cannot
+// resolve that interval, the integration partition omits the point. Synchronous is only a convenient way to do this,
+// because it reports its sync speed as a critical point. The tests do not depend on what else it reports. The critical
+// point builder's integration tests cover clusters of points.
 struct pipeline_compiler_adjacent_knot_test_t : pipeline_compiler_test_t
 {
     static constexpr auto domain_end
