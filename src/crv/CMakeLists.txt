@@ -57,7 +57,9 @@ set(lib_files
     model/shaping/input_affine_curve.hpp
     model/shaping/transforms/input_affine.hpp
     model/shaping/domain_warp_curve.hpp
+    model/shaping/onset_fade_curve.hpp
     model/shaping/transforms/domain_warp.hpp
+    model/shaping/transforms/onset_fade.hpp
     model/shaping/limited_curve.hpp
     model/shaping/shaped_curve.hpp
     model/shaping/transforms/limiter.hpp
@@ -320,7 +322,10 @@ set(regression_test_files
     model/shaping/construction/common_output_builder_test.cpp
     model/shaping/domain_warp_curve_test.cpp
     model/shaping/domain_warp_curve_integration_test.cpp
+    model/shaping/onset_fade_curve_test.cpp
+    model/shaping/onset_fade_curve_integration_test.cpp
     model/shaping/transforms/domain_warp_test.cpp
+    model/shaping/transforms/onset_fade_test.cpp
     model/shaping/limited_curve_integration_test.cpp
     model/shaping/limited_curve_test.cpp
     model/shaping/transforms/limiter_test.cpp
@@ -341,6 +346,7 @@ set(regression_test_files
     pipeline/configuration/construction/gain_compiler_evaluation_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_test.cpp
+    pipeline/configuration/construction/onset_fade_integration_test.cpp
     pipeline/configuration/construction/output_transform_builder_test.cpp
     pipeline/configuration/transaction_test.cpp
     pipeline/control/client_test.cpp
