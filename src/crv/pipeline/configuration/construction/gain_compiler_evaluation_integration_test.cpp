@@ -19,7 +19,7 @@
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
-#include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
@@ -83,8 +83,8 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using spline_policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
     using x_t = spline_policy_t::x_t;
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
-    using antiderivative_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
-    using sensitivity_target_builder_t = spline::sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using point_builder_t = critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
     using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
@@ -143,6 +143,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
         .build_sensitivity_target = {
             .build_antiderivative = {},
             .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
+            .first_query = spline_policy_t::sensitivity_first_query,
             .depth_limit = spline_policy_t::sensitivity_depth_limit,
         },
         .build_spline = {.create_generator = {}},
@@ -539,8 +540,6 @@ auto target_evaluation_failure_cases() -> std::vector<target_evaluation_failure_
     auto const residual = fixture_t::residual_node();
 
     return {
-        {"gain_at_origin", 0.0,
-            antiderivative_error_t{.reason = integrand_not_finite, .operation = mean, .coordinate = 0.0}},
         {"transfer_derivative_at_domain_end", end,
             antiderivative_error_t{.reason = integrand_not_finite, .operation = derivative, .coordinate = end}},
         // the rule finds this one, so its own diagnostic must survive
@@ -555,6 +554,29 @@ auto target_evaluation_failure_cases() -> std::vector<target_evaluation_failure_
 }
 INSTANTIATE_TEST_SUITE_P(samples, gain_compiler_target_evaluation_failure_test_t,
     ValuesIn(target_evaluation_failure_cases()), test_name_generator_t<target_evaluation_failure_case_t>{});
+
+// The residual audit samples the origin itself, but stays one step inside every other bound. A defect at the origin is
+// therefore found during construction, before the retained antiderivative is used.
+TEST_F(gain_compiler_unvalidated_curve_test_t, audit_failure_at_origin_preserves_published_gain_and_recovers)
+{
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+    ASSERT_TRUE(unvalidated_sut(gain, curves));
+    auto const published = gain;
+
+    evaluator.scalar_defect_input = 0.0;
+    evaluator.scalar_defect = inf_value;
+    auto const expected = error_t{.detail = quadrature::adaptive_error_t<scalar_t>{
+                                      .reason = quadrature::adaptive_error_reason_t::audit_sample_invalid,
+                                      .left = 0.0,
+                                      .right = domain_end,
+                                  }};
+    EXPECT_EQ(unvalidated_sut(gain, curves), (unvalidated_sut_t::result_t{std::unexpected{expected}}));
+    EXPECT_EQ(gain, published);
+
+    evaluator = {};
+    EXPECT_TRUE(unvalidated_sut(gain, curves));
+    EXPECT_EQ(gain, published);
+}
 
 // Connects the compilers above to the production configuration compiler and session. StrictMock rejects the apply
 // request that a failed compilation must never send.
