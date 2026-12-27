@@ -423,8 +423,6 @@ TEST_F(gain_compiler_cache_failure_test_t, real_failure_preserves_published_gain
 // reaches a structural limit, so the real receipt is limited. Every sample is finite and valid.
 struct gain_compiler_refinement_limit_test_t : gain_compiler_synthetic_curve_test_t
 {
-    using refinement_error_t = sensitivity_refinement_error_t<scalar_t>;
-
     static constexpr auto step_input = scalar_t{100.3};
     static constexpr auto step = scalar_t{1};
 
@@ -433,22 +431,18 @@ struct gain_compiler_refinement_limit_test_t : gain_compiler_synthetic_curve_tes
         evaluator.step_input = step_input;
         evaluator.step = step;
     }
-
-    // reports the receipt the production target builder publishes for the same curve, which has no knots
-    auto limited_receipt() const -> refinement_error_t
-    {
-        auto const target = sut.build_sensitivity_target(evaluator, domain_end, std::vector<scalar_t>{});
-        EXPECT_TRUE(target.refinement_limited);
-        return {.achieved_error = target.achieved_error, .max_error = target.max_error};
-    }
 };
 
-TEST_F(gain_compiler_refinement_limit_test_t, reports_real_receipt)
+// The interval around the step is too narrow to affect the gain by the time that refinement stops.
+TEST_F(gain_compiler_refinement_limit_test_t, unreported_step_compiles_and_reports_harmless_error)
 {
     author_step();
 
-    EXPECT_EQ(compile(interpretation_t::sensitivity),
-        (sut_t::result_t{std::unexpected{error_t{.detail = limited_receipt()}}}));
+    auto const report = compile(interpretation_t::sensitivity);
+
+    ASSERT_TRUE(report);
+    EXPECT_TRUE(report->integration_error);
+    EXPECT_FALSE(report->integration_excess());
 }
 
 // reporting the same step splits the integral there, which leaves both sides smooth
@@ -457,21 +451,10 @@ TEST_F(gain_compiler_refinement_limit_test_t, reported_step_compiles)
     author_step();
     evaluator.knots = {step_input};
 
-    EXPECT_TRUE(compile(interpretation_t::sensitivity));
-}
+    auto const report = compile(interpretation_t::sensitivity);
 
-TEST_F(gain_compiler_refinement_limit_test_t, preserves_published_gain_and_recovers)
-{
-    ASSERT_TRUE(compile(interpretation_t::sensitivity));
-    auto const published = gain;
-
-    author_step();
-    ASSERT_FALSE(compile(interpretation_t::sensitivity));
-    EXPECT_EQ(gain, published);
-
-    evaluator = {};
-    EXPECT_TRUE(compile(interpretation_t::sensitivity));
-    EXPECT_EQ(gain, published);
+    ASSERT_TRUE(report);
+    EXPECT_FALSE(report->integration_error);
 }
 
 // The production curve evaluator checks every sample itself, and a nonnegative curve cannot overflow a blended mean.
@@ -674,17 +657,17 @@ TEST_F(gain_compiler_session_test_t, cache_failure_sends_nothing_and_corrected_c
     expect_failure_then_recovery(make_session(sut), gain_compiler_cache_failure_test_t::expected);
 }
 
-TEST_F(gain_compiler_session_test_t, refinement_limit_sends_nothing_and_corrected_curve_applies)
+TEST_F(gain_compiler_session_test_t, limited_integration_is_applied_and_reported)
 {
     using fixture_t = gain_compiler_refinement_limit_test_t;
     evaluator.step_input = fixture_t::step_input;
     evaluator.step = fixture_t::step;
-    auto const target = sut.build_sensitivity_target(evaluator, domain_end, std::vector<scalar_t>{});
-    ASSERT_TRUE(target.refinement_limited);
+    EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
 
-    expect_failure_then_recovery(make_session(sut),
-        sensitivity_refinement_error_t<scalar_t>{
-            .achieved_error = target.achieved_error, .max_error = target.max_error});
+    auto const report = make_session(sut).apply(device, profile, attachment);
+
+    ASSERT_TRUE(report);
+    EXPECT_TRUE(report->integration_error);
 }
 
 TEST_F(gain_compiler_session_test_t, retained_evaluation_failure_sends_nothing_and_corrected_curve_applies)
@@ -744,7 +727,7 @@ TEST_P(gain_compiler_quality_session_test_t, converged_curve_applies_without_exc
     auto const result = make_session(sut).apply(device, profile, attachment);
 
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->counts.total(), result->counts.meets_requested_tolerance);
+    EXPECT_EQ(result->spline.counts.total(), result->spline.counts.meets_requested_tolerance);
 }
 
 TEST_P(gain_compiler_quality_session_test_t, curve_within_rounding_noise_applies_without_excess)
@@ -756,8 +739,8 @@ TEST_P(gain_compiler_quality_session_test_t, curve_within_rounding_noise_applies
     auto const result = make_session(zero_tolerance_sut).apply(device, profile, attachment);
 
     ASSERT_TRUE(result);
-    EXPECT_GT(result->counts.meets_effective_tolerance, 0);
-    EXPECT_EQ(result->counts.above_effective_tolerance(), 0);
+    EXPECT_GT(result->spline.counts.meets_effective_tolerance, 0);
+    EXPECT_EQ(result->spline.counts.above_effective_tolerance(), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_quality_session_test_t,

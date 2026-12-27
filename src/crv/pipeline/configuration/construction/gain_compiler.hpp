@@ -14,6 +14,7 @@
 #include <crv/model/shaping/critical_point_error.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
+#include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_cache_error.hpp>
 #include <crv/quadrature/antiderivative_error.hpp>
@@ -184,23 +185,14 @@ private:
     }
 };
 
-template <std::floating_point scalar_t> struct sensitivity_refinement_error_t
-{
-    scalar_t achieved_error{};
-    scalar_t max_error{};
-
-    constexpr auto operator==(sensitivity_refinement_error_t const&) const noexcept -> bool = default;
-};
-
 template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> struct gain_compilation_error_t
 {
-    using detail_t = std::variant<shaping_error_t, sensitivity_refinement_error_t<scalar_t>,
-        spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
-        shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
-        quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
-        quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>,
-        spline::curve_target_error_t<scalar_t>, spline::segment_polynomial_error_t<scalar_t, x_t>,
-        spline::residual_error_t<scalar_t, x_t>>;
+    using detail_t = std::variant<shaping_error_t, spline::spline_construction_error_t<x_t>,
+        shaping::critical_point_error_t, shaping::curve_evaluation_diagnostic_t<scalar_t>,
+        quadrature::partition_error_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
+        quadrature::adaptive_error_t<scalar_t>, quadrature::antiderivative_cache_error_t<scalar_t>,
+        quadrature::antiderivative_error_t<scalar_t>, spline::curve_target_error_t<scalar_t>,
+        spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>>;
 
     detail_t detail;
 
@@ -222,7 +214,8 @@ struct gain_compiler_t
     using x_t = spline_policy_t::x_t;
     using shaping_error_t = shaped_curve_builder_t::error_t;
     using error_t = gain_compilation_error_t<scalar_t, x_t, shaping_error_t>;
-    using quality_report_t = spline_policy_t::refinement_report_t;
+    using spline_report_t = spline_policy_t::refinement_report_t;
+    using quality_report_t = gain_quality_report_t<spline_report_t>;
     using result_t = std::expected<quality_report_t, error_t>;
 
     static_assert(std::same_as<typename spline_policy_t::spline_t, pipeline_t::gain_t>);
@@ -243,7 +236,8 @@ struct gain_compiler_t
 
     // compiles the authored curve into the runtime gain spline
     //
-    // Success returns how well the spline fits the curve. A spline above its tolerance is valid and is not an error.
+    // Success returns how well the spline fits the curve. Compilation is best effort, so missing a tolerance is
+    // reported there and is not an error. An error means that the curve is invalid or cannot be represented at all.
     auto operator()(pipeline_t::gain_t& gain, model::curves_t const& curves) const -> result_t
     {
         auto const curve_index = static_cast<std::size_t>(curves.active.value());
@@ -334,24 +328,19 @@ private:
         critical_points_t critical_points) const -> result_t
     {
         auto target = build_sensitivity_target(std::move(curve), domain_end, critical_points.integration);
-        if (target.refinement_limited)
-        {
-            return std::unexpected{error_t{.detail = sensitivity_refinement_error_t<scalar_t>{
-                                               .achieved_error = target.achieved_error,
-                                               .max_error = target.max_error,
-                                           }}};
-        }
-
-        return compile_target(gain, std::move(target.target), std::move(critical_points.spline));
+        return compile_target(
+            gain, std::move(target.target), std::move(critical_points.spline), target.limited_gain_error);
     }
 
     template <typename target_t>
-    auto compile_target(pipeline_t::gain_t& gain, target_t target, std::vector<x_t> spline_points) const -> result_t
+    auto compile_target(pipeline_t::gain_t& gain, target_t target, std::vector<x_t> spline_points,
+        std::optional<typename quality_report_t::integration_error_t> integration_error = std::nullopt) const
+        -> result_t
     {
         auto spline_result
             = build_spline(gain, std::move(target), spline_policy_t::spline_gain_tolerance, std::move(spline_points));
         if (!spline_result) return std::unexpected{error_t{.detail = spline_result.error()}};
-        return *std::move(spline_result);
+        return quality_report_t{.spline = *std::move(spline_result), .integration_error = integration_error};
     }
 };
 

@@ -212,7 +212,7 @@ TEST_P(pipeline_compiler_quality_test_t, converged_curve_has_only_segments_withi
     auto const result = sut(device, profile);
 
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->quality.counts,
+    EXPECT_EQ(result->quality.spline.counts,
         (spline::interval_outcome_counts_t{
             .meets_requested_tolerance = result->runtime.gain.segment_locator.segment_count()}));
 }
@@ -225,7 +225,7 @@ TEST_P(pipeline_compiler_quality_test_t, near_origin_curve_has_only_segments_wit
     auto const result = sut(device, profile);
 
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->quality.counts,
+    EXPECT_EQ(result->quality.spline.counts,
         (spline::interval_outcome_counts_t{
             .meets_requested_tolerance = result->runtime.gain.segment_locator.segment_count()}));
 }
@@ -237,7 +237,7 @@ TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_exce
     auto const result = sut(device, profile);
 
     ASSERT_TRUE(result);
-    auto const& quality = result->quality;
+    auto const& quality = result->quality.spline;
     EXPECT_EQ(quality.counts.total(), result->runtime.gain.segment_locator.segment_count());
     EXPECT_GT(quality.counts.children_below_min_width, 0);
     EXPECT_EQ(quality.counts.above_effective_tolerance(), quality.counts.children_below_min_width);

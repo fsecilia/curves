@@ -112,7 +112,7 @@ struct session_view_seed_message_test_t : TestWithParam<seed_message_case_t>
 {
     using compiler_error_t = pipeline::configuration::compiler_t::error_t;
     using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
-    using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
+    using spline_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
 
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
@@ -433,7 +433,7 @@ struct session_view_polynomial_message_test_t : TestWithParam<polynomial_message
 {
     using compiler_error_t = pipeline::configuration::compiler_t::error_t;
     using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
-    using polynomial_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
+    using polynomial_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
     using x_t = polynomial_error_t::x_t;
 
     i18n::identity_provider_t provider;
@@ -494,7 +494,7 @@ struct session_view_residual_message_test_t : TestWithParam<residual_message_cas
 {
     using compiler_error_t = pipeline::configuration::compiler_t::error_t;
     using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
-    using residual_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
+    using residual_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
     using x_t = residual_error_t::x_t;
 
     i18n::identity_provider_t provider;

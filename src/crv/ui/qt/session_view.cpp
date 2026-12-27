@@ -36,18 +36,17 @@ using authored_error_t = std::variant_alternative_t<0, compiler_error_t>;
 using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
 using runtime_error_t = std::variant_alternative_t<2, compiler_error_t>;
 using shaping_error_t = std::variant_alternative_t<0, gain_error_t::detail_t>;
-using sensitivity_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
-using spline_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
-using critical_point_error_t = std::variant_alternative_t<3, gain_error_t::detail_t>;
-using evaluation_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
-using partition_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
-using rule_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
-using adaptive_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
-using cache_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
-using antiderivative_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
-using target_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
-using polynomial_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
-using residual_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
+using spline_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
+using critical_point_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
+using evaluation_error_t = std::variant_alternative_t<3, gain_error_t::detail_t>;
+using partition_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
+using rule_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
+using adaptive_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
+using cache_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
+using antiderivative_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
+using target_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
+using polynomial_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
+using residual_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -518,11 +517,6 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 }
                 assert(false && "unexpected common output construction failure");
                 return QString::fromStdString(CRV_TR("Could not apply common output shaping."));
-            },
-            [](sensitivity_error_t const& detail) {
-                return QString::fromStdString(
-                    CRV_TR("Could not refine the sensitivity curve accurately enough (error {}, limit {}).",
-                        detail.achieved_error, detail.max_error));
             },
             [](critical_point_error_t const& detail) { return critical_point_error_message(detail); },
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },

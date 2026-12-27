@@ -266,7 +266,7 @@ TEST_P(gain_compiler_evaluation_integration_test_t, session_model_returns_report
     EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
     EXPECT_CALL(mock_client, apply(attachment, _)).WillOnce(Return(apply_result_t{}));
 
-    EXPECT_EQ(sut.apply(device, profile), session_t::apply_result_t{limited_report()});
+    EXPECT_EQ(sut.apply(device, profile), (session_t::apply_result_t{quality_report_t{.spline = limited_report()}}));
 }
 
 TEST_P(gain_compiler_evaluation_integration_test_t, runtime_rejection_replaces_report_without_client_apply)

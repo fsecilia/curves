@@ -8,13 +8,15 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/spline/construction/spline/amr/refinement_report.hpp>
 #include <string>
+#include <utility>
 
 namespace crv::qt {
 namespace {
 
 using quality_report_t = pipeline::configuration::compiler_t::quality_report_t;
+using spline_report_t = quality_report_t::spline_report_t;
 using scalar_t = quality_report_t::scalar_t;
-using x_t = quality_report_t::x_t;
+using x_t = spline_report_t::x_t;
 
 // lists only the reasons that apply, each with its number of segments
 auto limiting_reasons(spline::interval_outcome_counts_t const& counts) -> std::string
@@ -47,7 +49,7 @@ auto affected_range(x_t fixed_left, x_t fixed_right) -> std::string
 }
 
 // The report has no range that encloses the segments within the allowance, so this locates only the largest error.
-auto error_location(quality_report_t::interval_error_t const& error) -> std::string
+auto error_location(spline_report_t::interval_error_t const& error) -> std::string
 {
     auto const left = from_fixed<scalar_t>(error.left);
     auto const right = from_fixed<scalar_t>(error.right);
@@ -55,7 +57,7 @@ auto error_location(quality_report_t::interval_error_t const& error) -> std::str
     return CRV_TR("Its segment covers velocities {} to {}.", left, right);
 }
 
-auto effective_tolerance_message(quality_report_t const& report) -> std::string
+auto effective_tolerance_message(spline_report_t const& report) -> std::string
 {
     // Without an excess, the largest error belongs to a segment that needed the allowance, because every other
     // segment's error is within the smaller requested tolerance.
@@ -73,7 +75,7 @@ auto effective_tolerance_message(quality_report_t const& report) -> std::string
     return result;
 }
 
-auto excess_message(quality_report_t const& report) -> std::string
+auto excess_message(spline_report_t const& report) -> std::string
 {
     auto const& excess = report.excess.value();
     auto const& counts = report.counts;
@@ -95,9 +97,8 @@ auto excess_message(quality_report_t const& report) -> std::string
     return result;
 }
 
-} // namespace
-
-auto quality_report_message(quality_report_t const& report) -> std::optional<status_message_t>
+// describes how well the spline fits the gain, if there is anything to say about it
+auto spline_message(spline_report_t const& report) -> std::optional<status_message_t>
 {
     if (report.excess)
     {
@@ -110,6 +111,29 @@ auto quality_report_message(quality_report_t const& report) -> std::optional<sta
             .text = QString::fromStdString(effective_tolerance_message(report)), .severity = status_severity_t::info};
     }
     return std::nullopt;
+}
+
+// describes an integration that may have missed the tolerance before the spline was fitted
+auto integration_message(quality_report_t::integration_error_t const& error, scalar_t tolerance) -> QString
+{
+    auto result = CRV_TR("Warning: the sensitivity curve could not be integrated accurately enough.");
+    result += '\n';
+    result += CRV_TR("Largest estimated gain error: {:.6g}, near velocity {} (tolerance {:.6g}).", error.error,
+        error.coordinate, tolerance);
+    return QString::fromStdString(result);
+}
+
+} // namespace
+
+auto quality_report_message(quality_report_t const& report) -> std::optional<status_message_t>
+{
+    auto const spline = spline_message(report.spline);
+    auto const integration_excess = report.integration_excess();
+    if (!integration_excess) return spline;
+
+    auto text = integration_message(*integration_excess, report.spline.requested_tolerance);
+    if (spline) text += "\n\n" + spline->text;
+    return status_message_t{.text = std::move(text), .severity = status_severity_t::warning};
 }
 
 } // namespace crv::qt

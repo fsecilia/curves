@@ -399,7 +399,7 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_sensitivity_construction)
         mock_spline_factory, call(Ref(gain), _, scalar_t{spline_policy_t::spline_gain_tolerance}, spline_points))
         .WillOnce(Return(limited_report()));
 
-    EXPECT_EQ(sut(gain, curves), sut_t::result_t{limited_report()});
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{quality_report_t{.spline = limited_report()}}));
 }
 
 TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
@@ -416,7 +416,7 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
         mock_spline_factory, call(Ref(gain), _, scalar_t{spline_policy_t::spline_gain_tolerance}, spline_points))
         .WillOnce(Return(limited_report()));
 
-    EXPECT_EQ(sut(gain, curves), sut_t::result_t{limited_report()});
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{quality_report_t{.spline = limited_report()}}));
 }
 
 TEST_F(gain_compiler_test_t, shaping_failure_is_preserved)
@@ -430,19 +430,19 @@ TEST_F(gain_compiler_test_t, shaping_failure_is_preserved)
     EXPECT_EQ(std::get<shaping_error_t>(result.error().detail), failure);
 }
 
-TEST_F(gain_compiler_test_t, refinement_limit_is_preserved)
+// Compilation is best effort, so the spline is still fitted. The compiler reports the error without judging it.
+TEST_F(gain_compiler_test_t, limited_integration_is_published_with_its_error)
 {
-    auto const target_result = target_result_t{
-        .target = {}, .achieved_error = scalar_t{3}, .max_error = scalar_t{2}, .refinement_limited = true};
+    auto const integration_error = quality_report_t::integration_error_t{.error = 3, .coordinate = 2};
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
     EXPECT_CALL(mock_shaped_curve_builder, call(_, scalar_t{spline_policy_t::domain_end}))
         .WillOnce(Return(shaping_result_t{}));
-    EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result));
+    EXPECT_CALL(mock_sensitivity_target_builder, call)
+        .WillOnce(Return(target_result_t{.target = {}, .limited_gain_error = integration_error}));
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
 
-    auto const result = sut(gain, curves);
-
-    EXPECT_EQ(std::get<sensitivity_refinement_error_t<scalar_t>>(result.error().detail),
-        (sensitivity_refinement_error_t<scalar_t>{.achieved_error = 3, .max_error = 2}));
+    EXPECT_EQ(sut(gain, curves),
+        (sut_t::result_t{quality_report_t{.spline = limited_report(), .integration_error = integration_error}}));
 }
 
 TEST_F(gain_compiler_test_t, spline_failure_is_preserved)

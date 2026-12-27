@@ -14,7 +14,7 @@ namespace {
 struct session_status_test_t : Test
 {
     using report_t = session_status_t::quality_report_t;
-    using x_t = report_t::x_t;
+    using x_t = report_t::spline_report_t::x_t;
     using outcome_t = spline::interval_outcome_t;
 
     i18n::identity_provider_t provider;
@@ -22,8 +22,8 @@ struct session_status_test_t : Test
 
     static auto make_report(outcome_t outcome, report_t::scalar_t metric_error) -> report_t
     {
-        auto result = report_t{.requested_tolerance = 0.25};
-        result.record(
+        auto result = report_t{.spline = {.requested_tolerance = 0.25}};
+        result.spline.record(
             outcome, {.left = x_t{2}, .right = x_t{4}, .metric_error = metric_error, .effective_tolerance = 0.375});
         return result;
     }

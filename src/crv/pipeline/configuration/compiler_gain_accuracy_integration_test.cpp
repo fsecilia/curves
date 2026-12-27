@@ -399,7 +399,7 @@ struct pipeline_compiler_near_origin_accuracy_test_t : pipeline_compiler_gain_ac
     {
         auto const compiled = compile(device, profile);
         ASSERT_TRUE(compiled);
-        EXPECT_EQ(compiled->quality.counts.above_effective_tolerance(), 0);
+        EXPECT_EQ(compiled->quality.spline.counts.above_effective_tolerance(), 0);
 
         auto const target_gain = build_target_gain(curve);
         ASSERT_TRUE(target_gain);

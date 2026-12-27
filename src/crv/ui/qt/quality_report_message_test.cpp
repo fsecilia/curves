@@ -15,20 +15,21 @@ namespace {
 struct quality_report_message_test_t : Test
 {
     using report_t = pipeline::configuration::compiler_t::quality_report_t;
-    using error_t = report_t::interval_error_t;
-    using x_t = report_t::x_t;
+    using spline_report_t = report_t::spline_report_t;
+    using error_t = spline_report_t::interval_error_t;
+    using x_t = spline_report_t::x_t;
     using outcome_t = spline::interval_outcome_t;
 
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
 
-    report_t report{.requested_tolerance = 0.25};
+    report_t report{.spline = {.requested_tolerance = 0.25}};
 
     // records a segment two units wide
     auto record(outcome_t outcome, int_t left, report_t::scalar_t metric_error,
         report_t::scalar_t effective_tolerance = 0.25) -> void
     {
-        report.record(outcome,
+        report.spline.record(outcome,
             error_t{.left = x_t{left},
                 .right = x_t{left + 2},
                 .metric_error = metric_error,
@@ -119,7 +120,7 @@ struct quality_report_narrow_segment_test_t : quality_report_message_test_t
 {
     auto record_narrow(outcome_t outcome) -> void
     {
-        report.record(outcome,
+        report.spline.record(outcome,
             error_t{
                 .left = x_t{2}, .right = x_t{2} + x_t::literal(1), .metric_error = 0.5, .effective_tolerance = 0.375});
     }
@@ -135,6 +136,57 @@ TEST_F(quality_report_narrow_segment_test_t, effective_error_is_near_one_velocit
 {
     record_narrow(outcome_t::meets_effective_tolerance);
     EXPECT_THAT(text(), EndsWith("\nIts segment is near velocity 2."));
+}
+
+//
+// integration
+//
+
+struct quality_report_integration_message_test_t : quality_report_message_test_t
+{
+    static constexpr auto expected = "Warning: the sensitivity curve could not be integrated accurately enough.\n"
+                                     "Largest estimated gain error: 0.5, near velocity 3 (tolerance 0.25).";
+
+    auto author_error(report_t::scalar_t error) -> void
+    {
+        report.integration_error = report_t::integration_error_t{.error = error, .coordinate = 3.0};
+    }
+};
+
+TEST_F(quality_report_integration_message_test_t, error_within_tolerance_has_no_message)
+{
+    author_error(0.25);
+    EXPECT_EQ(quality_report_message(report), std::nullopt);
+}
+
+TEST_F(quality_report_integration_message_test_t, excess_is_warning)
+{
+    author_error(0.5);
+    EXPECT_EQ(quality_report_message(report).value().severity, status_severity_t::warning);
+}
+
+TEST_F(quality_report_integration_message_test_t, excess_describes_error_and_location)
+{
+    author_error(0.5);
+    EXPECT_EQ(text(), expected);
+}
+
+// the spline's own message is only information here, but the integration still needs a warning
+TEST_F(quality_report_integration_message_test_t, excess_precedes_spline_message)
+{
+    record(outcome_t::meets_effective_tolerance, 2, 0.5, 0.75);
+    auto const spline_text = text();
+
+    author_error(0.5);
+
+    EXPECT_EQ(text(), std::string{expected} + "\n\n" + spline_text);
+}
+
+TEST_F(quality_report_integration_message_test_t, excess_raises_severity_of_spline_message)
+{
+    record(outcome_t::meets_effective_tolerance, 2, 0.5, 0.75);
+    author_error(0.5);
+    EXPECT_EQ(quality_report_message(report).value().severity, status_severity_t::warning);
 }
 
 struct limiting_reason_case_t

@@ -341,7 +341,7 @@ TEST_P(critical_point_builder_composed_curve_test_t, fits_within_tolerance)
 {
     auto const report = compile(compose(), GetParam());
     ASSERT_TRUE(report);
-    EXPECT_EQ(report->counts.above_effective_tolerance(), 0);
+    EXPECT_EQ(report->spline.counts.above_effective_tolerance(), 0);
 }
 
 TEST_P(critical_point_builder_composed_curve_test_t, follows_authored_gain)
@@ -372,6 +372,7 @@ struct cluster_case_t
     scalar_t scale;
     int_t integration_count;
     int_t spline_count;
+    bool settles; // quadrature has enough representable coordinates to resolve the rise
 };
 
 struct critical_point_builder_cluster_test_t : critical_point_builder_integration_test_t,
@@ -464,53 +465,34 @@ TEST_P(critical_point_builder_cluster_test_t, gain_follows_curve)
     expect_authored_gain(interpretation_t::gain);
 }
 
-struct critical_point_builder_settled_cluster_test_t : critical_point_builder_cluster_test_t
-{};
-
-TEST_P(critical_point_builder_settled_cluster_test_t, sensitivity_follows_curve)
+TEST_P(critical_point_builder_cluster_test_t, sensitivity_follows_curve)
 {
     expect_authored_gain(interpretation_t::sensitivity);
 }
 
-cluster_case_t const settled_cluster_cases[] = {
-    {"apart", 100.0, 1.0, 3, 3},
-    {"within_minimum_segment_width", 100.0, 0x1p20, 3, 3},
-    {"coincident", 100.0, 0x1p60, 1, 1},
-    {"below_first_fixed_coordinate", 0.0, 0x1p60, 3, 0},
-    {"coincident_one_step_below_domain_end", 0x1.fffffffffffffp7, 0x1p60, 0, 1},
-};
-INSTANTIATE_TEST_SUITE_P(settled, critical_point_builder_cluster_test_t, ValuesIn(settled_cluster_cases),
-    test_name_generator_t<cluster_case_t>{});
-INSTANTIATE_TEST_SUITE_P(settled, critical_point_builder_settled_cluster_test_t, ValuesIn(settled_cluster_cases),
-    test_name_generator_t<cluster_case_t>{});
-
-// The rise spans few enough representable steps that quadrature runs out of coordinates before it settles. It reports
-// every interval that it could not refine, even when the total error is far below its tolerance, so the compiler
-// refuses these curves.
-struct critical_point_builder_unsettled_cluster_test_t : critical_point_builder_cluster_test_t
+// If the rise spans only a few representable steps, quadrature runs out of coordinates before it settles. What it could
+// not resolve is then too narrow to affect the gain, so there is nothing to warn about.
+TEST_P(critical_point_builder_cluster_test_t, sensitivity_reports_unsettled_integration_without_excess)
 {
-    using refinement_error_t = sensitivity_refinement_error_t<scalar_t>;
-};
+    auto const report = compile(curve, interpretation_t::sensitivity);
 
-TEST_P(critical_point_builder_unsettled_cluster_test_t, sensitivity_reports_refinement_limit)
-{
-    auto const result = compile(curve, interpretation_t::sensitivity);
-
-    ASSERT_FALSE(result);
-    ASSERT_TRUE(std::holds_alternative<refinement_error_t>(result.error().detail));
-    EXPECT_LT(std::get<refinement_error_t>(result.error().detail).achieved_error,
-        spline_policy_t::sensitivity_gain_tolerance * domain_end);
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->integration_error.has_value(), !GetParam().settles);
+    EXPECT_EQ(report->integration_excess(), std::nullopt);
 }
 
-cluster_case_t const unsettled_cluster_cases[] = {
-    {"all_points_resolved", 100.0, 0x1p36, 3, 3},
-    {"some_points_resolved", 100.0, 0x1p41, 2, 3},
-    {"no_points_resolved", 100.0, 0x1p44, 1, 3},
+cluster_case_t const cluster_cases[] = {
+    {"apart", 100.0, 1.0, 3, 3, true},
+    {"within_minimum_segment_width", 100.0, 0x1p20, 3, 3, true},
+    {"few_steps_apart", 100.0, 0x1p36, 3, 3, false},
+    {"partly_resolved", 100.0, 0x1p41, 2, 3, false},
+    {"unresolved", 100.0, 0x1p44, 1, 3, false},
+    {"coincident", 100.0, 0x1p60, 1, 1, true},
+    {"below_first_fixed_coordinate", 0.0, 0x1p60, 3, 0, true},
+    {"coincident_one_step_below_domain_end", 0x1.fffffffffffffp7, 0x1p60, 0, 1, true},
 };
-INSTANTIATE_TEST_SUITE_P(unsettled, critical_point_builder_cluster_test_t, ValuesIn(unsettled_cluster_cases),
-    test_name_generator_t<cluster_case_t>{});
-INSTANTIATE_TEST_SUITE_P(unsettled, critical_point_builder_unsettled_cluster_test_t, ValuesIn(unsettled_cluster_cases),
-    test_name_generator_t<cluster_case_t>{});
+INSTANTIATE_TEST_SUITE_P(
+    clusters, critical_point_builder_cluster_test_t, ValuesIn(cluster_cases), test_name_generator_t<cluster_case_t>{});
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

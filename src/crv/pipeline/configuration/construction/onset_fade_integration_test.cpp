@@ -61,7 +61,7 @@ struct onset_fade_integration_test_t : Test
         }
     };
 
-    // compiles the curve and reports whether every interval met the spline tolerance
+    // compiles the curve and reports whether both the integration and every spline interval met the gain tolerance
     template <typename curve_t> static auto fits(curve_t curve, interpretation_t interpretation) -> bool
     {
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, composed_curve_builder_t<curve_t>,
@@ -87,7 +87,7 @@ struct onset_fade_integration_test_t : Test
         std::get<0>(curves.configs).interpretation.value(interpretation);
         auto gain = pipeline_t::gain_t{};
         auto const report = compile(gain, curves);
-        return report && report->counts.above_effective_tolerance() == 0;
+        return report && report->spline.counts.above_effective_tolerance() == 0 && !report->integration_excess();
     }
 
     template <typename curve_t> static auto offset(curve_t curve, scalar_t begin, scalar_t width, scalar_t scale = 1.0)
@@ -139,11 +139,6 @@ struct onset_fade_steep_integration_test_t : onset_fade_integration_test_t, With
     auto literal() const { return offset(power_law(GetParam().power), begin, GetParam().width); }
 };
 
-TEST_P(onset_fade_steep_integration_test_t, literal_onset_does_not_fit)
-{
-    EXPECT_FALSE(fits(literal(), GetParam().interpretation));
-}
-
 TEST_P(onset_fade_steep_integration_test_t, faded_onset_fits)
 {
     EXPECT_TRUE(fits(fade(literal(), begin), GetParam().interpretation));
@@ -158,6 +153,24 @@ onset_fade_steep_case_t const onset_fade_steep_cases[] = {
     {"wide_release_sensitivity", 0.05, 1.0, 1.0, model::curve_interpretation_t::sensitivity},
 };
 INSTANTIATE_TEST_SUITE_P(cases, onset_fade_steep_integration_test_t, ValuesIn(onset_fade_steep_cases),
+    test_name_generator_t<onset_fade_steep_case_t>{});
+
+// Without the fade, no gain curve here fits. Integration smooths a sensitivity before the spline sees it, so whether
+// that fits depends on how tight the spline tolerance is.
+struct onset_fade_steep_gain_integration_test_t : onset_fade_steep_integration_test_t
+{};
+
+TEST_P(onset_fade_steep_gain_integration_test_t, literal_onset_does_not_fit)
+{
+    EXPECT_FALSE(fits(literal(), GetParam().interpretation));
+}
+
+onset_fade_steep_case_t const onset_fade_steep_gain_cases[] = {
+    {"hard", 0.1, 16.0, 0.0, model::curve_interpretation_t::gain},
+    {"narrow_release", 0.25, 0.1, 0.001, model::curve_interpretation_t::gain},
+    {"wide_release", 0.1, 1.0, 1.0, model::curve_interpretation_t::gain},
+};
+INSTANTIATE_TEST_SUITE_P(cases, onset_fade_steep_gain_integration_test_t, ValuesIn(onset_fade_steep_gain_cases),
     test_name_generator_t<onset_fade_steep_case_t>{});
 
 // --------------------------------------------------------------------------------------------------------------------
