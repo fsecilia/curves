@@ -306,6 +306,11 @@ TEST_P(model_curves_log_normal_adapter_test_t, baseline_passes_through_to_origin
     EXPECT_EQ(baseline, sut(0.0));
 }
 
+TEST_P(model_curves_log_normal_adapter_test_t, has_no_interior_critical_points)
+{
+    EXPECT_TRUE(sut.critical_points().empty());
+}
+
 TEST_P(model_curves_log_normal_adapter_test_t, limit_passes_through_to_asymptote)
 {
     // z = (log(1e6) - sigma^2)/(sigma*sqrt2) >= 14 for every row: saturated far below value_tolerance

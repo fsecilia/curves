@@ -4,8 +4,6 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
-#include <crv/model/curves/log_normal.hpp>
-#include <crv/model/curves/synchronous.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler_test_fixture.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
@@ -32,40 +30,6 @@ struct distinct_rule_t
     constexpr auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return left < right; }
 };
 
-struct critical_point_builder_test_t : Test
-{
-    static constexpr auto sync_speed = scalar_t{5.123456789012345};
-    model::curves::synchronous_t::evaluator_t<scalar_t> curve{
-        model::curves::synchronous_t::params_t<scalar_t>{2.0, 3.0, 0.5, sync_speed}};
-    critical_point_builder_t<scalar_t, x_t, distinct_rule_t> const sut{};
-};
-
-TEST_F(critical_point_builder_test_t, preserves_authored_point_for_integration)
-{
-    auto const points = sut(curve, scalar_t{spline_policy_t::domain_end});
-    EXPECT_EQ(points.integration, std::vector<scalar_t>{sync_speed});
-}
-
-TEST_F(critical_point_builder_test_t, quantizes_independently_for_spline_geometry)
-{
-    auto const points = sut(curve, scalar_t{spline_policy_t::domain_end});
-    EXPECT_EQ(points.spline, std::vector<x_t>{to_fixed<x_t>(sync_speed)});
-}
-
-TEST_F(critical_point_builder_test_t, omits_points_outside_runtime_domain)
-{
-    auto curve = model::curves::synchronous_t::evaluator_t<scalar_t>{
-        model::curves::synchronous_t::params_t<scalar_t>{2.0, 3.0, 0.5, 300.0}};
-    EXPECT_TRUE(sut(curve, scalar_t{spline_policy_t::domain_end}).integration.empty());
-}
-
-TEST_F(critical_point_builder_test_t, log_normal_has_no_mandatory_points)
-{
-    auto const curve = model::curves::log_normal_t::evaluator_t<scalar_t>{
-        model::curves::log_normal_t::params_t<scalar_t>{2.0 / 3.0, 1.5, 1.0, 0.5}};
-    EXPECT_TRUE(sut(curve, scalar_t{spline_policy_t::domain_end}).integration.empty());
-}
-
 struct critical_point_sequence_test_t : Test
 {
     using scalar_t = spline_policy_t::scalar_t;
@@ -80,6 +44,37 @@ struct critical_point_sequence_test_t : Test
     critical_point_builder_t<scalar_t, x_t, distinct_rule_t> const sut{};
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 };
+
+TEST_F(critical_point_sequence_test_t, curve_without_points_has_empty_partitions)
+{
+    EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(std::vector<scalar_t>{}));
+
+    auto const points = sut(mock_curve, domain_end);
+
+    EXPECT_TRUE(points.integration.empty());
+    EXPECT_TRUE(points.spline.empty());
+}
+
+// none of these is on the fixed grid
+TEST_F(critical_point_sequence_test_t, sorts_scalars_exactly_and_rounds_only_spline_points)
+{
+    EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(std::vector<scalar_t>{0.3, 0.1, 0.2}));
+
+    auto const points = sut(mock_curve, domain_end);
+
+    EXPECT_EQ(points.integration, (std::vector<scalar_t>{0.1, 0.2, 0.3}));
+    EXPECT_EQ(points.spline, (std::vector<x_t>{to_fixed<x_t>(0.1), to_fixed<x_t>(0.2), to_fixed<x_t>(0.3)}));
+}
+
+TEST_F(critical_point_sequence_test_t, omits_points_outside_open_domain)
+{
+    EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(std::vector<scalar_t>{300, domain_end, 2, 1, 0, -1}));
+
+    auto const points = sut(mock_curve, domain_end);
+
+    EXPECT_EQ(points.integration, (std::vector<scalar_t>{1, 2}));
+    EXPECT_EQ(points.spline, (std::vector<x_t>{x_t{1}, x_t{2}}));
+}
 
 struct invalid_point_case_t
 {
@@ -221,6 +216,27 @@ TEST_F(critical_point_admission_test_t, keeps_earlier_of_two_unresolved_points)
     expect_admitted(0, first);
     expect_resolved(first, second, false);
     EXPECT_EQ(sut(mock_curve, domain_end).integration, (std::vector<scalar_t>{first}));
+}
+
+// every point of a cluster is compared with the one that was kept
+TEST_F(critical_point_admission_test_t, keeps_earliest_of_unresolved_cluster)
+{
+    expect_points({third, first, second});
+    expect_admitted(0, first);
+    expect_resolved(first, second, false);
+    expect_resolved(first, third, false);
+    EXPECT_EQ(sut(mock_curve, domain_end).integration, (std::vector<scalar_t>{first}));
+}
+
+TEST_F(critical_point_admission_test_t, omits_whole_cluster_unresolved_from_domain_end)
+{
+    expect_points({first, second, third});
+    for (auto const point : {first, second, third})
+    {
+        expect_resolved(0, point, true);
+        expect_resolved(point, domain_end, false);
+    }
+    EXPECT_TRUE(sut(mock_curve, domain_end).integration.empty());
 }
 
 // the omitted point is never the left neighbor, so a chain is not merged as a whole
