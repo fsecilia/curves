@@ -288,6 +288,17 @@ TEST_F(origin_allowance_integration_test_t, onset_converges_within_origin_depth_
     EXPECT_NEAR(antiderivative.mean_integrand(first_query), 1e6, 1e6 * 0x1p-46);
 }
 
+// Bisection only reaches a rise this close to 0 after the ordinary depth limit, so it must be allowed to go on from
+// there. The rise ends away from any bisection boundary, or it would settle at once.
+TEST_F(origin_allowance_integration_test_t, rise_before_first_query_settles)
+{
+    static constexpr auto rise_end = first_query / 25;
+    auto const [antiderivative, receipt] = build([](scalar_t x) { return std::min(x / rise_end, scalar_t{1}); });
+
+    EXPECT_FALSE(receipt.refinement_limited);
+    EXPECT_NEAR(antiderivative.mean_integrand(first_query), 1 - scalar_t{1} / 50, mean_tolerance);
+}
+
 // The interval that touches 0 stops far below the first query, so no mean ever divides by its own right bound.
 TEST_F(origin_allowance_integration_test_t, limited_mean_error_is_no_earlier_than_first_query)
 {
@@ -305,7 +316,7 @@ TEST_F(origin_allowance_integration_test_t, onset_past_origin_depth_limit_is_rep
     EXPECT_EQ(receipt.segment_count, construction::origin_allowance_t<scalar_t>::depth_limit + 1);
 }
 
-// the exemption covers one interval at each depth, so an unbounded integrand still cannot branch without limit
+// intervals away from 0 meet their tolerance, so only the chain that touches 0 uses up its depth
 TEST_F(origin_allowance_integration_test_t, unbounded_onset_is_reported)
 {
     auto const [antiderivative, receipt] = build([](scalar_t x) { return x > 0 ? -1 / std::sqrt(x) : -0x1p600; });

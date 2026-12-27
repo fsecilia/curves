@@ -34,13 +34,19 @@ template <std::floating_point t_scalar_t> struct origin_allowance_t
 {
     using scalar_t = t_scalar_t;
 
-    /// depth limit of the interval touching 0 when the first query is known
+    /// depth limit of the intervals before the first query, when it is known
     ///
-    /// Only one interval touches 0 at each depth, so this chain cannot branch, and its fixed share makes it end. If
+    /// Depth counts halvings from the seed, so an interval near 0 is already deep when it is first created. The
+    /// ordinary limit can leave it no halvings of its own, and then a curve that changes quickly there never settles.
+    ///
+    /// Only one interval touches 0 at each depth, so that chain cannot branch, and its fixed share makes it end. If
     /// samples of a monotone integrand span V over the interval, its error estimates are at most about 2.9 * V per unit
     /// width: the parent model can amplify half the span by 1 plus its Lebesgue constant, 4.7 for the default rule.
     /// Each halving then approaches a share that no longer shrinks. From 256, with e = 1e-10 and q = 2^-52, 128 levels
     /// suffice for V up to 5e9.
+    ///
+    /// The other intervals can branch, like any interval after the first query. They end by meeting their tolerance, or
+    /// by running out of depth, coordinates, or assessments.
     static constexpr auto depth_limit = int_t{128};
 
     /// smallest positive coordinate that will be queried, if known; finite, positive, and inside the domain
@@ -69,7 +75,7 @@ template <std::floating_point t_scalar_t> struct origin_allowance_t
     }
 
     /// true if an interval starting at left uses depth_limit
-    constexpr auto extends_depth(scalar_t left) const noexcept -> bool { return first_query && left == scalar_t{0}; }
+    constexpr auto extends_depth(scalar_t left) const noexcept -> bool { return first_query && left < *first_query; }
 
     constexpr auto operator==(origin_allowance_t const&) const noexcept -> bool = default;
 };

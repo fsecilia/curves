@@ -52,9 +52,11 @@ static_assert(sut.mean_divisor(4, 256) == 128);
 static_assert(sut.tolerance_scale(8, 16) == 1);
 static_assert(sut.mean_divisor(8, 16) == 16);
 
-// only the interval touching 0 is exempt
+// every interval that starts before the first query uses the extended depth
 static_assert(sut.extends_depth(0));
-static_assert(!sut.extends_depth(limits_t::denorm_min()));
+static_assert(sut.extends_depth(limits_t::denorm_min()));
+static_assert(sut.extends_depth(7));
+static_assert(!sut.extends_depth(8));
 
 // the ratio stays finite, since an infinite tolerance would accept anything
 static_assert(sut.tolerance_scale(0, 0x1p-1000) == 0x1p1002);

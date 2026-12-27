@@ -732,9 +732,9 @@ TEST_F(quadrature_subdivider_interaction_test_t, allows_segment_tolerance_above_
     run_monotone();
 }
 
-// The first query doubles the tolerance over [0, 4] and halves it over [4, 8]. Only the segment that touches 0 is
-// exempt from the ordinary limits, and its audit request keeps them exempt.
-TEST_F(quadrature_subdivider_interaction_test_t, first_query_adjusts_tolerances_and_origin_depth_limit)
+// The first query doubles the tolerance over [0, 4] and halves it over [4, 8]. Both start before it, so both use the
+// extended depth limit, and an audit request keeps it.
+TEST_F(quadrature_subdivider_interaction_test_t, first_query_adjusts_tolerances_and_depth_limit_before_it)
 {
     static constexpr auto origin_allowance = origin_allowance_t<scalar_t>{.first_query = 16.0};
     static constexpr auto origin_depth_limit = origin_allowance.depth_limit;
@@ -749,7 +749,7 @@ TEST_F(quadrature_subdivider_interaction_test_t, first_query_adjusts_tolerances_
     EXPECT_CALL(mock_builder, append(first.right, 4.0, 0.125, true));
 
     auto const second_split = refinement(second, 5.0, 0.125);
-    expect_monotone_decision(second, second_split, accept, 0.0, second.tolerance / 2.0);
+    expect_monotone_decision(second, second_split, accept, 0.0, second.tolerance / 2.0, origin_depth_limit);
     EXPECT_CALL(mock_audit, call(second, second_split, mean_tolerance, origin_allowance)).WillOnce(Return(false));
     EXPECT_CALL(mock_builder, append(second.right, 5.0, 0.125, false));
 

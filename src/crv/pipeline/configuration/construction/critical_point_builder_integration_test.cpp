@@ -532,5 +532,88 @@ TEST_F(critical_point_builder_unreported_steps_test_t, sensitivity_compiles_and_
     EXPECT_TRUE(report->integration_excess());
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// low corners
+//
+// A small power of x changes by as much over each octave, all the way down. If it is clamped from below, its corner can
+// land at any distance from 0, however small. The slow rise just above a corner before the first query still needs the
+// extra depth that quadrature allows there.
+// --------------------------------------------------------------------------------------------------------------------
+
+struct low_corner_case_t
+{
+    using scalar_t = critical_point_builder_integration_test_t::scalar_t;
+
+    char const* name;
+    scalar_t corner;
+    scalar_t power;
+    bool settles; // the extra depth is enough to resolve the curve just above the corner
+};
+
+struct critical_point_builder_low_corner_test_t : critical_point_builder_integration_test_t,
+                                                  WithParamInterface<low_corner_case_t>
+{
+    // power of x that is held below its corner
+    struct clamped_power_t
+    {
+        using scalar_t = critical_point_builder_integration_test_t::scalar_t;
+        using jet_t = crv::jet_t<scalar_t>;
+
+        scalar_t corner;
+        scalar_t power;
+
+        auto operator()(scalar_t x) const -> scalar_t { return std::pow(std::max(x, corner), power); }
+        auto operator()(jet_t x) const -> jet_t
+        {
+            auto const f = (*this)(primal(x));
+            return {f, primal(x) < corner ? scalar_t{0} : power * f / primal(x) * tangent(x)};
+        }
+
+        // average from 0 to an x at or above the corner
+        auto mean(scalar_t x) const -> scalar_t
+        {
+            auto const held = corner / x * std::pow(corner, power);
+            return (std::pow(x, power) + power * held) / (power + 1);
+        }
+
+        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        {
+            return model::input_domain_t<scalar_t>::full();
+        }
+        auto critical_points() const -> std::vector<scalar_t> { return {corner}; }
+    };
+
+    clamped_power_t const curve{.corner = GetParam().corner, .power = GetParam().power};
+};
+
+// If the corner is out of reach even with the extra depth, what is left is too narrow to affect the gain.
+TEST_P(critical_point_builder_low_corner_test_t, sensitivity_reports_unsettled_integration_without_excess)
+{
+    auto const report = compile(curve, model::curve_interpretation_t::sensitivity);
+
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->integration_error.has_value(), !GetParam().settles);
+    EXPECT_EQ(report->integration_excess(), std::nullopt);
+}
+
+TEST_P(critical_point_builder_low_corner_test_t, sensitivity_follows_curve)
+{
+    ASSERT_TRUE(compile(curve, model::curve_interpretation_t::sensitivity));
+
+    auto const error = max_gain_error(
+        {0x1p-44, 0x1p-40, 0x1p-20, 1e-3, 1.0, 100.0, 255.0}, [this](scalar_t x) { return curve.mean(x); });
+    EXPECT_LE(error, scalar_t{1.05} * spline_policy_t::spline_gain_tolerance);
+}
+
+low_corner_case_t const low_corner_cases[] = {
+    {"far_below_first_query", 5e-30, 0.01, true},
+    {"near_smallest_scalar", 5e-300, 0.02, false},
+    {"below_first_query", 1e-20, 0.01, true},
+    {"just_above_first_query", 4.91e-16, 0.011, true},
+    {"above_first_query", 5e-15, 0.2, true},
+};
+INSTANTIATE_TEST_SUITE_P(corners, critical_point_builder_low_corner_test_t, ValuesIn(low_corner_cases),
+    test_name_generator_t<low_corner_case_t>{});
+
 } // namespace
 } // namespace crv::pipeline::configuration::construction
