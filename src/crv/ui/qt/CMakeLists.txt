@@ -17,6 +17,8 @@ set(qt_ui_files
     curve_evaluation_message.cpp
     curve_evaluation_message.hpp
     curve_preview.hpp
+    curve_preview_model.cpp
+    curve_preview_model.hpp
     graph_sample_message.cpp
     graph_sample_message.hpp
     i18n.cpp
@@ -180,6 +182,7 @@ if (BUILD_TESTING)
     add_executable(qt_ui_regression_tests
         app_test.cpp
         command/stack_adapter_test.cpp
+        curve_preview_model_test.cpp
         graph_sample_message_test.cpp
         i18n_test.cpp
         packed_curve_test.cpp
