@@ -59,8 +59,6 @@ namespace crv::model::curves {
 /// yet. Remove baseline once anchoring covers it. A baseline of 0 must stay reachable, so the ramp can start at 0.
 struct saturating_ramp_t
 {
-    static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
-
     /// chooses how the ramp approaches its limit
     ///
     /// Serialization depends on the reflected names, and the ui depends on the order. This list is append-only.
@@ -278,7 +276,10 @@ struct saturating_ramp_t
     /// a steep ramp much sharper than that is narrower than the runtime spline can resolve.
     struct config_t
     {
-        using curve_t = saturating_ramp_t;
+        /// curve that this config authors, evaluated with scalar_t
+        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+
+        static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
 
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, 1e3>> baseline{"baseline", 1.0};
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, 1e3>> limit{"limit", 1.5};

@@ -37,8 +37,6 @@ namespace crv::model::curves {
 ///
 struct log_normal_t
 {
-    static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
-
     //
     // implementation params
     //
@@ -142,7 +140,10 @@ struct log_normal_t
 
     struct config_t
     {
-        using curve_t = log_normal_t;
+        /// curve that this config authors, evaluated with scalar_t
+        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+
+        static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
 
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, 1e3>> baseline{
             "baseline", 2.0 / 3.0};

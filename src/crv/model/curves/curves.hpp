@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 /// \file
-/// \brief list of curves and curve names
+/// \brief list of authored curve configs and curve names
 ///
-/// This file is the source of truth of supported curves. When adding a new curve, add an entry for it to curve_type_t,
-/// add its type to curves_t, and name it in the map. All 3 of these must be in the same order.
+/// This file is the source of truth of supported curves. When adding a new curve, add an entry for it to curve_id_t,
+/// add its config to curve_configs_t, and name it in the map. All 3 of these must be in the same order.
 ///
 /// \copyright Copyright (C) 2026 Frank Secilia
 
@@ -24,7 +24,7 @@ namespace model::curves {
 
 /// integer values to identify each curve
 ///
-/// *** Order here must match curves_t! ***
+/// *** Order here must match curve_configs_t! ***
 ///
 /// Serialization depends on these concrete values. This list is append-only; do not reorder.
 enum class curve_id_t
@@ -36,11 +36,15 @@ enum class curve_id_t
     count_
 };
 
-/// curve types, ordered by id
+/// authored curve configs, ordered by id
+///
+/// Each config names the curve it authors through its curve_t<scalar_t> alias, so concrete curves are derived from this
+/// list for whatever scalar the consumer needs.
 ///
 /// *** Order here must match curve_id_t! ***
-using curves_t = std::tuple<synchronous_t, log_normal_t, smooth_gain_t, saturating_ramp_t>;
-constexpr auto curves_count = static_cast<int_t>(std::tuple_size_v<curves_t>);
+using curve_configs_t
+    = std::tuple<synchronous_t::config_t, log_normal_t::config_t, smooth_gain_t::config_t, saturating_ramp_t::config_t>;
+constexpr auto curves_count = static_cast<int_t>(std::tuple_size_v<curve_configs_t>);
 
 } // namespace model::curves
 

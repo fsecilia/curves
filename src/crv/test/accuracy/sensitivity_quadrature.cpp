@@ -93,11 +93,11 @@ struct shaping_t
     std::optional<scalar_t> fixed_height{};
 };
 
-template <typename curve_t>
-auto make_profile(std::string name, typename curve_t::config_t const& config, shaping_t const& shaping,
+template <typename config_t>
+auto make_profile(std::string name, config_t const& config, shaping_t const& shaping,
     std::function<wide_t(wide_t)> wide_curve, wide_t log_center, wide_t log_rate) -> profile_t
 {
-    using evaluator_t = curve_t::template evaluator_t<scalar_t>;
+    using curve_t = config_t::template curve_t<scalar_t>;
     using builder_t = shaping::construction::common_output_builder_t<scalar_t>;
 
     auto common = model::common_curve_config_t{};
@@ -109,8 +109,7 @@ auto make_profile(std::string name, typename curve_t::config_t const& config, sh
     }
 
     auto shaped = builder_t{.negative_output_tolerance = policy_t::spline_gain_tolerance}(
-        shaping::curve_evaluator_t<evaluator_t>{evaluator_t{model::curves::to_params<scalar_t>(config)}}, common,
-        domain_end);
+        shaping::curve_evaluator_t<curve_t>{curve_t{model::curves::to_params<scalar_t>(config)}}, common, domain_end);
     if (!shaped) throw std::runtime_error("cannot shape " + name);
     auto const curve = std::move(*shaped);
 
@@ -120,7 +119,7 @@ auto make_profile(std::string name, typename curve_t::config_t const& config, sh
     if (shaping.fixed_height)
     {
         name += std::format(" fixed={}", *shaping.fixed_height);
-        source_level = shaping.scale * evaluator_t{model::curves::to_params<scalar_t>(config)}(scalar_t{0});
+        source_level = shaping.scale * curve_t{model::curves::to_params<scalar_t>(config)}(scalar_t{0});
         height = *shaping.fixed_height;
     }
 
@@ -165,9 +164,8 @@ auto make_synchronous(synchronous_params_t const& params, shaping_t const& shapi
         return expq(u < 0 ? -exponent : exponent);
     };
 
-    return make_profile<model::curves::synchronous_t>(
-        std::format("synchronous motivity={} gamma={} smooth={} sync={}", params.motivity, params.gamma, params.smooth,
-            params.sync_speed),
+    return make_profile(std::format("synchronous motivity={} gamma={} smooth={} sync={}", params.motivity, params.gamma,
+                            params.smooth, params.sync_speed),
         config, shaping, curve, log_center, rate);
 }
 
@@ -193,8 +191,8 @@ auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shapi
         return expq(log_gain + log_gain_delta * transition);
     };
 
-    return make_profile<model::curves::smooth_gain_t>(std::format("smooth_gain g_t={} g_f={} v_50={} elasticity={}",
-                                                          params.g_t, params.g_f, params.v_50, params.elasticity),
+    return make_profile(std::format("smooth_gain g_t={} g_f={} v_50={} elasticity={}", params.g_t, params.g_f,
+                            params.v_50, params.elasticity),
         config, shaping, curve, log_center, rate);
 }
 
@@ -211,8 +209,9 @@ struct log_normal_params_t
 
 auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    using curve_t = model::curves::log_normal_t;
-    auto config = curve_t::config_t{};
+    using config_t = model::curves::log_normal_t::config_t;
+    using curve_t = config_t::curve_t<scalar_t>;
+    auto config = config_t{};
     config.baseline.value(params.baseline);
     config.limit.value(params.limit);
     config.accel_peak.value(params.accel_peak);
@@ -223,13 +222,13 @@ auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping
     auto const rate = 1 / (derived.sigma * std::numbers::sqrt2_v<scalar_t>);
 
     auto const curve = [=](wide_t x) -> wide_t {
-        if (x < curve_t::evaluator_t<scalar_t>::x_origin_saturation_threshold) return derived.baseline;
+        if (x < curve_t::x_origin_saturation_threshold) return derived.baseline;
         wide_t const z = (logq(x) - derived.mu) * rate;
         return height * (erfcq(-z) / 2) + derived.baseline;
     };
 
-    return make_profile<curve_t>(std::format("log_normal baseline={} limit={} accel_peak={} max_accel={}",
-                                     params.baseline, params.limit, params.accel_peak, params.max_accel),
+    return make_profile(std::format("log_normal baseline={} limit={} accel_peak={} max_accel={}", params.baseline,
+                            params.limit, params.accel_peak, params.max_accel),
         config, shaping, curve, derived.mu, rate);
 }
 

@@ -295,12 +295,11 @@ private:
     auto compile_curve(pipeline_t::gain_t& gain, curve_config_t const& curve_config) const -> result_t
     {
         using config_t = curve_config_t::specific_curve_config_t;
-        using curve_t = config_t::curve_t;
-        using evaluator_t = curve_t::template evaluator_t<scalar_t>;
-        using evaluated_curve_t = shaping::curve_evaluator_t<evaluator_t>;
+        using curve_t = config_t::template curve_t<scalar_t>;
+        using evaluated_curve_t = shaping::curve_evaluator_t<curve_t>;
 
         auto const domain_end = scalar_t{spline_policy_t::domain_end};
-        auto base_curve = evaluated_curve_t{evaluator_t{model::curves::to_params<scalar_t>(curve_config.specific)}};
+        auto base_curve = evaluated_curve_t{curve_t{model::curves::to_params<scalar_t>(curve_config.specific)}};
         auto shaped_result = shape_curve(std::move(base_curve), curve_config.common, domain_end);
         if (!shaped_result) return std::unexpected{error_t{.detail = shaped_result.error()}};
         auto curve = std::move(*shaped_result);

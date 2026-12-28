@@ -139,9 +139,8 @@ struct common_curve_config_t
 template <typename t_specific_curve_config_t> struct curve_config_t
 {
     using specific_curve_config_t = t_specific_curve_config_t;
-    using curve_t = specific_curve_config_t::curve_t;
 
-    param_t<curve_interpretation_t> interpretation{"interpretation", curve_t::default_interpretation};
+    param_t<curve_interpretation_t> interpretation{"interpretation", specific_curve_config_t::default_interpretation};
     common_curve_config_t common;
     specific_curve_config_t specific;
 
@@ -161,8 +160,7 @@ struct curves_t
 {
     param_t<curves::curve_id_t> active{"active", curves::curve_id_t::synchronous};
 
-    template <typename curve_t> using extract_config_t = curve_config_t<typename curve_t::config_t>;
-    using configs_t = tuple::transform_t<curves::curves_t, extract_config_t>;
+    using configs_t = tuple::transform_t<curves::curve_configs_t, curve_config_t>;
     configs_t configs;
 
     template <typename self_t, typename inspector_t>

@@ -40,8 +40,6 @@ namespace crv::model::curves {
 /// A Desmos graph is provided here: https://www.desmos.com/calculator/viiczscidh
 struct synchronous_t
 {
-    static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
-
     //
     // implementation params
     //
@@ -311,7 +309,10 @@ struct synchronous_t
 
     struct config_t
     {
-        using curve_t = synchronous_t;
+        /// curve that this config authors, evaluated with scalar_t
+        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+
+        static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
 
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1.0, 1e3>> motivity{"motivity", 1.5};
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> gamma{"gamma", 1.0};

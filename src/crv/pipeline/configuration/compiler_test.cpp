@@ -258,14 +258,13 @@ struct difficult_sensitivity_case_t
 struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t,
                                                         WithParamInterface<difficult_sensitivity_case_t>
 {
-    using synchronous_t = model::curves::synchronous_t;
-    using smooth_gain_t = model::curves::smooth_gain_t;
+    using synchronous_config_t = model::curves::synchronous_t::config_t;
+    using smooth_gain_config_t = model::curves::smooth_gain_t::config_t;
 
     // selects a curve as a sensitivity, and returns its configuration for further authoring
-    template <typename curve_t>
-    static auto activate(model::curves_t& curves) -> model::curves_t::extract_config_t<curve_t>&
+    template <typename config_t> static auto activate(model::curves_t& curves) -> model::curve_config_t<config_t>&
     {
-        static constexpr auto index = tuple::index_v<curve_t, model::curves::curves_t>;
+        static constexpr auto index = tuple::index_v<config_t, model::curves::curve_configs_t>;
         curves.active.value(static_cast<model::curves::curve_id_t>(index));
         auto& result = std::get<index>(curves.configs);
         result.interpretation.value(model::curve_interpretation_t::sensitivity);
@@ -286,7 +285,7 @@ auto steep_transition_cases() -> std::vector<difficult_sensitivity_case_t>
     return {
         {"synchronous",
             [](model::curves_t& curves) {
-                auto& curve = fixture_t::activate<fixture_t::synchronous_t>(curves);
+                auto& curve = fixture_t::activate<fixture_t::synchronous_config_t>(curves);
                 curve.common.scale.output.value(3.0);
                 curve.specific.motivity.value(1000.0);
                 curve.specific.gamma.value(1000.0);
@@ -305,19 +304,19 @@ auto slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
     return {
         {"synchronous_large_motivity",
             [](model::curves_t& curves) {
-                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.motivity.value(1000.0);
+                fixture_t::activate<fixture_t::synchronous_config_t>(curves).specific.motivity.value(1000.0);
             }},
         {"synchronous_small_gamma",
             [](model::curves_t& curves) {
-                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.gamma.value(0.001);
+                fixture_t::activate<fixture_t::synchronous_config_t>(curves).specific.gamma.value(0.001);
             }},
         {"synchronous_large_smooth",
             [](model::curves_t& curves) {
-                fixture_t::activate<fixture_t::synchronous_t>(curves).specific.smooth.value(1.0);
+                fixture_t::activate<fixture_t::synchronous_config_t>(curves).specific.smooth.value(1.0);
             }},
         {"smooth_gain_low_elasticity",
             [](model::curves_t& curves) {
-                auto& curve = fixture_t::activate<fixture_t::smooth_gain_t>(curves);
+                auto& curve = fixture_t::activate<fixture_t::smooth_gain_config_t>(curves);
                 curve.specific.g_t.value(0.2);
                 curve.specific.g_f.value(5.0);
                 curve.specific.v_50.value(0.5);

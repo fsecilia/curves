@@ -36,10 +36,10 @@ namespace {
 struct pipeline_compiler_integration_test_t : Test
 {
     using interpretation_t = model::curve_interpretation_t;
-    using synchronous_t = model::curves::synchronous_t;
-    using log_normal_t = model::curves::log_normal_t;
-    using smooth_gain_t = model::curves::smooth_gain_t;
-    using saturating_ramp_t = model::curves::saturating_ramp_t;
+    using synchronous_config_t = model::curves::synchronous_t::config_t;
+    using log_normal_config_t = model::curves::log_normal_t::config_t;
+    using smooth_gain_config_t = model::curves::smooth_gain_t::config_t;
+    using saturating_ramp_config_t = model::curves::saturating_ramp_t::config_t;
 
     model::device_t device;
     model::profile_t profile;
@@ -48,10 +48,9 @@ struct pipeline_compiler_integration_test_t : Test
     pipeline_compiler_integration_test_t() { device.dpi.value(800); }
 
     // selects a curve and its interpretation, and returns its configuration for further authoring
-    template <typename curve_t>
-    auto activate(interpretation_t interpretation) -> model::curves_t::extract_config_t<curve_t>&
+    template <typename config_t> auto activate(interpretation_t interpretation) -> model::curve_config_t<config_t>&
     {
-        static constexpr auto index = tuple::index_v<curve_t, model::curves::curves_t>;
+        static constexpr auto index = tuple::index_v<config_t, model::curves::curve_configs_t>;
         profile.curves.active.value(static_cast<model::curves::curve_id_t>(index));
         auto& config = std::get<index>(profile.curves.configs);
         config.interpretation.value(interpretation);
@@ -88,13 +87,12 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     // rebuilds the target gain that the compiler fits
     template <typename curve_config_t> static auto build_target_gain(curve_config_t const& config) -> target_gain_t
     {
-        using curve_t = curve_config_t::specific_curve_config_t::curve_t;
-        using evaluator_t = curve_t::template evaluator_t<scalar_t>;
+        using curve_t = curve_config_t::specific_curve_config_t::template curve_t<scalar_t>;
 
         auto const shape_curve
             = common_output_builder_t{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
         auto shaped
-            = shape_curve(shaping::curve_evaluator_t{evaluator_t{model::curves::to_params<scalar_t>(config.specific)}},
+            = shape_curve(shaping::curve_evaluator_t{curve_t{model::curves::to_params<scalar_t>(config.specific)}},
                 config.common, domain_end);
         if (!shaped) return {};
 
@@ -172,21 +170,21 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_scale_600)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     curve.common.scale.output.value(600.0);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, log_normal_scale_500)
 {
-    auto& curve = activate<log_normal_t>(interpretation_t::gain);
+    auto& curve = activate<log_normal_config_t>(interpretation_t::gain);
     curve.common.scale.output.value(500.0);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, smooth_gain_elastic_scale_250)
 {
-    auto& curve = activate<smooth_gain_t>(interpretation_t::gain);
+    auto& curve = activate<smooth_gain_config_t>(interpretation_t::gain);
     curve.specific.elasticity.value(3.0);
     curve.common.scale.output.value(250.0);
     expect_accurate_runtime(curve, ordinary_bound);
@@ -197,7 +195,7 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, smooth_gain_elastic_scale_250)
 // error of about 37 without claiming the gain tolerance.
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_1000_gamma_1000)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     curve.specific.motivity.value(1000.0);
     curve.specific.gamma.value(1000.0);
 
@@ -209,14 +207,14 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_1000_gamma_1
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_scale_600_sensitivity)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::sensitivity);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
     curve.common.scale.output.value(600.0);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, log_normal_scale_500_sensitivity)
 {
-    auto& curve = activate<log_normal_t>(interpretation_t::sensitivity);
+    auto& curve = activate<log_normal_config_t>(interpretation_t::sensitivity);
     curve.common.scale.output.value(500.0);
     expect_accurate_runtime(curve, ordinary_bound);
 }
@@ -225,7 +223,7 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, log_normal_scale_500_sensitivity)
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_100_gamma_10)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     curve.specific.motivity.value(100.0);
     curve.specific.gamma.value(10.0);
     expect_accurate_runtime(curve, ordinary_bound);
@@ -233,7 +231,7 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_100_gamma_10
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_100_gamma_10_sensitivity)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::sensitivity);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
     curve.specific.motivity.value(100.0);
     curve.specific.gamma.value(10.0);
     expect_accurate_runtime(curve, ordinary_bound);
@@ -245,19 +243,19 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_motivity_100_gamma_10
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_default)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_default_sensitivity)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::sensitivity);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_fixed_anchor)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     curve.common.scale.output.value(0.5);
     curve.common.anchor.mode.value(model::anchor_mode_t::fixed);
     curve.common.anchor.height.value(1.5);
@@ -266,7 +264,7 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_fixed_anchor)
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_offset_anchor_sensitivity)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::sensitivity);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
     curve.common.scale.output.value(2.0);
     curve.common.anchor.height.value(0.25);
     expect_accurate_runtime(curve, ordinary_bound);
@@ -274,20 +272,20 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_offset_anchor_sensiti
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, log_normal_baseline_zero)
 {
-    auto& curve = activate<log_normal_t>(interpretation_t::gain);
+    auto& curve = activate<log_normal_config_t>(interpretation_t::gain);
     curve.specific.baseline.value(0.0);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, smooth_gain_default_sensitivity)
 {
-    auto& curve = activate<smooth_gain_t>(interpretation_t::sensitivity);
+    auto& curve = activate<smooth_gain_config_t>(interpretation_t::sensitivity);
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
 TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_knot_near_domain_end)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     auto sync_speed = domain_end;
     for (auto step = int_t{0}; step < 118; ++step) sync_speed = std::nextafter(sync_speed, scalar_t{0});
     curve.specific.sync_speed.value(sync_speed);
@@ -302,7 +300,7 @@ struct pipeline_compiler_flat_synchronous_test_t : pipeline_compiler_gain_accura
     // a few output units
     static constexpr auto flat_bound = scalar_t{1e-15};
 
-    model::curves_t::extract_config_t<synchronous_t>& curve = activate<synchronous_t>(GetParam());
+    model::curve_config_t<synchronous_config_t>& curve = activate<synchronous_config_t>(GetParam());
 
     pipeline_compiler_flat_synchronous_test_t()
     {
@@ -350,7 +348,7 @@ struct pipeline_compiler_saturating_ramp_accuracy_test_t : pipeline_compiler_gai
 {
     auto expect_accurate_runtime(interpretation_t interpretation) -> void
     {
-        auto& curve = activate<saturating_ramp_t>(interpretation);
+        auto& curve = activate<saturating_ramp_config_t>(interpretation);
         curve.specific.profile.value(GetParam().profile);
         curve.specific.baseline.value(GetParam().baseline);
         curve.specific.sharpness.value(GetParam().sharpness);
@@ -414,28 +412,28 @@ struct pipeline_compiler_near_origin_accuracy_test_t : pipeline_compiler_gain_ac
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_motivity_1000)
 {
-    auto& curve = activate<synchronous_t>(GetParam());
+    auto& curve = activate<synchronous_config_t>(GetParam());
     curve.specific.motivity.value(1000.0);
     expect_resolved_runtime(curve);
 }
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_gamma_0_001)
 {
-    auto& curve = activate<synchronous_t>(GetParam());
+    auto& curve = activate<synchronous_config_t>(GetParam());
     curve.specific.gamma.value(0.001);
     expect_resolved_runtime(curve);
 }
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_smooth_1)
 {
-    auto& curve = activate<synchronous_t>(GetParam());
+    auto& curve = activate<synchronous_config_t>(GetParam());
     curve.specific.smooth.value(1.0);
     expect_resolved_runtime(curve);
 }
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_wide_transition)
 {
-    auto& curve = activate<smooth_gain_t>(GetParam());
+    auto& curve = activate<smooth_gain_config_t>(GetParam());
     curve.specific.g_t.value(0.2);
     curve.specific.g_f.value(5.0);
     curve.specific.v_50.value(0.5);
@@ -445,7 +443,7 @@ TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_wide_transitio
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, saturating_ramp_steep_and_least_sharp)
 {
-    auto& curve = activate<saturating_ramp_t>(GetParam());
+    auto& curve = activate<saturating_ramp_config_t>(GetParam());
     curve.specific.slope.value(1000.0);
     curve.specific.sharpness.value(0.125);
     expect_resolved_runtime(curve);
@@ -453,14 +451,14 @@ TEST_P(pipeline_compiler_near_origin_accuracy_test_t, saturating_ramp_steep_and_
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, synchronous_sync_speed_0_001)
 {
-    auto& curve = activate<synchronous_t>(GetParam());
+    auto& curve = activate<synchronous_config_t>(GetParam());
     curve.specific.sync_speed.value(0.001);
     expect_resolved_runtime(curve);
 }
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, log_normal_peak_0_01)
 {
-    auto& curve = activate<log_normal_t>(GetParam());
+    auto& curve = activate<log_normal_config_t>(GetParam());
     curve.specific.accel_peak.value(0.01);
     curve.specific.max_accel.value(20.0);
     expect_resolved_runtime(curve);
@@ -468,7 +466,7 @@ TEST_P(pipeline_compiler_near_origin_accuracy_test_t, log_normal_peak_0_01)
 
 TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_midpoint_0_001)
 {
-    auto& curve = activate<smooth_gain_t>(GetParam());
+    auto& curve = activate<smooth_gain_config_t>(GetParam());
     curve.specific.v_50.value(0.001);
     expect_resolved_runtime(curve);
 }
@@ -511,14 +509,14 @@ struct pipeline_compiler_near_origin_test_t : pipeline_compiler_integration_test
 
 TEST_F(pipeline_compiler_near_origin_test_t, synchronous_sync_speed_0_001)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::gain);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
     curve.specific.sync_speed.value(0.001);
     expect_exact_anchors();
 }
 
 TEST_F(pipeline_compiler_near_origin_test_t, log_normal_peak_0_01)
 {
-    auto& curve = activate<log_normal_t>(interpretation_t::gain);
+    auto& curve = activate<log_normal_config_t>(interpretation_t::gain);
     curve.specific.accel_peak.value(0.01);
     curve.specific.max_accel.value(20.0);
     expect_exact_anchors();
@@ -526,14 +524,14 @@ TEST_F(pipeline_compiler_near_origin_test_t, log_normal_peak_0_01)
 
 TEST_F(pipeline_compiler_near_origin_test_t, smooth_gain_midpoint_0_001)
 {
-    auto& curve = activate<smooth_gain_t>(interpretation_t::gain);
+    auto& curve = activate<smooth_gain_config_t>(interpretation_t::gain);
     curve.specific.v_50.value(0.001);
     expect_exact_anchors();
 }
 
 TEST_F(pipeline_compiler_near_origin_test_t, smooth_gain_midpoint_0_001_sensitivity)
 {
-    auto& curve = activate<smooth_gain_t>(interpretation_t::sensitivity);
+    auto& curve = activate<smooth_gain_config_t>(interpretation_t::sensitivity);
     curve.specific.v_50.value(0.001);
     expect_exact_anchors();
 }
@@ -542,7 +540,7 @@ TEST_F(pipeline_compiler_near_origin_test_t, smooth_gain_midpoint_0_001_sensitiv
 // validator. This checks runtime admission only, not the accuracy of either the quadrature or the spline.
 TEST_F(pipeline_compiler_integration_test_t, synchronous_motivity_1000_gamma_1000_sensitivity_compiles)
 {
-    auto& curve = activate<synchronous_t>(interpretation_t::sensitivity);
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
     curve.specific.motivity.value(1000.0);
     curve.specific.gamma.value(1000.0);
 

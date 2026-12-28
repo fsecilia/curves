@@ -16,8 +16,8 @@ struct composed_curve_test_t : Test
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
 
-    template <typename curve_t> using evaluator_t = curve_t::template evaluator_t<scalar_t>;
-    template <typename curve_t> using evaluated_curve_t = shaping::curve_evaluator_t<evaluator_t<curve_t>>;
+    template <typename config_t>
+    using evaluated_curve_t = shaping::curve_evaluator_t<typename config_t::template curve_t<scalar_t>>;
 
     struct mock_curve_t
     {
@@ -108,25 +108,25 @@ TEST_F(composed_curve_test_t, jet_evaluation_preserves_foreign_exception_and_all
 TEST_F(composed_curve_test_t, synchronous_construction_retains_curve_evaluator)
 {
     auto const curve = create_composed_curve<scalar_t>(synchronous_t::config_t{});
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<synchronous_t>>(curve.variant));
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<synchronous_t::config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, log_normal_construction_retains_curve_evaluator)
 {
     auto const curve = create_composed_curve<scalar_t>(log_normal_t::config_t{});
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<log_normal_t>>(curve.variant));
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<log_normal_t::config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, smooth_gain_construction_retains_curve_evaluator)
 {
     auto const curve = create_composed_curve<scalar_t>(smooth_gain_t::config_t{});
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<smooth_gain_t>>(curve.variant));
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<smooth_gain_t::config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, saturating_ramp_construction_retains_curve_evaluator)
 {
     auto const curve = create_composed_curve<scalar_t>(saturating_ramp_t::config_t{});
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<saturating_ramp_t>>(curve.variant));
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<saturating_ramp_t::config_t>>(curve.variant));
 }
 
 } // namespace

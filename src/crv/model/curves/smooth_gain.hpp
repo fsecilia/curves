@@ -64,8 +64,6 @@ namespace crv::model::curves {
 /// This was a wild coincidence, not a goal.
 struct smooth_gain_t
 {
-    static constexpr auto default_interpretation = curve_interpretation_t::gain;
-
     template <std::floating_point real_t> struct params_t
     {
         using curve_t = smooth_gain_t;
@@ -180,7 +178,10 @@ struct smooth_gain_t
 
     struct config_t
     {
-        using curve_t = smooth_gain_t;
+        /// curve that this config authors, evaluated with scalar_t
+        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+
+        static constexpr auto default_interpretation = curve_interpretation_t::gain;
 
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> g_t{"g_t", 2.0 / 3.0};
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> g_f{"g_f", 3.0 / 2.0};

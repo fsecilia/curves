@@ -107,7 +107,9 @@ struct power_law_t
 
     struct config_t
     {
-        using curve_t = power_law_t;
+        /// curve that this config authors, evaluated with scalar_t
+        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, max<float_t>()>> unit_speed{
             "unit_speed", 1.0};
         reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, max<float_t>()>> power{

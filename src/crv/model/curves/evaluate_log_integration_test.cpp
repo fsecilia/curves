@@ -14,41 +14,54 @@
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
-#include <concepts>
 #include <limits>
 #include <tuple>
 
 namespace crv::model::curves {
 namespace {
 
-template <typename curve_t> struct evaluate_log_test_t : Test
+using scalar_t = float_t;
+
+/// constructs the curve that a default config authors
+template <typename config_t> struct default_config_case_t
 {
-    using scalar_t = float_t;
+    using curve_t = config_t::template curve_t<scalar_t>;
+    static auto construct() -> curve_t { return curve_t{to_params<scalar_t>(config_t{})}; }
+};
+
+/// constructs expm1 directly, because it has no config
+struct expm1_case_t
+{
+    using curve_t = expm1_t::evaluator_t<scalar_t>;
+    static auto construct() -> curve_t { return curve_t{{.speed_scale = 4.0}}; }
+};
+
+/// constructs a reversed hyperbola directly, because it has no config
+struct reversed_hyperbola_case_t
+{
+    using curve_t = reversed_hyperbola_t::evaluator_t<scalar_t>;
+    static auto construct() -> curve_t { return curve_t{{.pole_speed = 4.0, .numerator = 3.0}}; }
+};
+
+template <typename case_t> struct evaluate_log_test_t : Test
+{
+    using curve_t = case_t::curve_t;
+    using scalar_t = curve_t::scalar_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using evaluator_t = curve_t::template evaluator_t<scalar_t>;
 
     static constexpr auto x = scalar_t{0.37};
     static constexpr auto dx = scalar_t{1.3};
     static constexpr auto log_x = jet_t{-0.9942522733438669, dx / x};
 
-    static auto construct() -> evaluator_t
-    {
-        using params_t = curve_t::template params_t<scalar_t>;
-        if constexpr (std::same_as<curve_t, expm1_t>) return evaluator_t{params_t{.speed_scale = 4.0}};
-        else if constexpr (std::same_as<curve_t, reversed_hyperbola_t>)
-        {
-            return evaluator_t{params_t{.pole_speed = 4.0, .numerator = 3.0}};
-        }
-        else return evaluator_t{to_params<scalar_t>(typename curve_t::config_t{})};
-    }
-    evaluator_t sut = construct();
+    curve_t sut = case_t::construct();
 
-    static_assert(is_log_native_curve<evaluator_t, scalar_t>);
+    static_assert(is_log_native_curve<curve_t, scalar_t>);
 };
 
-using curves_t
-    = Types<power_law_t, synchronous_t, log_normal_t, smooth_gain_t, expm1_t, reversed_hyperbola_t, saturating_ramp_t>;
-TYPED_TEST_SUITE(evaluate_log_test_t, curves_t);
+using cases_t = Types<default_config_case_t<power_law_t::config_t>, default_config_case_t<synchronous_t::config_t>,
+    default_config_case_t<log_normal_t::config_t>, default_config_case_t<smooth_gain_t::config_t>, expm1_case_t,
+    reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_t::config_t>>;
+TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
 
 TYPED_TEST(evaluate_log_test_t, scalar_matches_linear_coordinate)
 {
