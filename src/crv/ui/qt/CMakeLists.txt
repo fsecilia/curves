@@ -16,6 +16,7 @@ set(qt_ui_files
     command/stack_adapter.hpp
     curve_evaluation_message.cpp
     curve_evaluation_message.hpp
+    curve_preview.hpp
     graph_sample_message.cpp
     graph_sample_message.hpp
     i18n.cpp
@@ -181,6 +182,7 @@ if (BUILD_TESTING)
         command/stack_adapter_test.cpp
         graph_sample_message_test.cpp
         i18n_test.cpp
+        packed_curve_test.cpp
         property_model_test.cpp
         quality_report_message_test.cpp
         session_model_integration_test.cpp
