@@ -19,7 +19,7 @@
 
 namespace crv {
 
-class GraphWidget : public QQuickPaintedItem
+class qt_ui_api GraphWidget : public QQuickPaintedItem
 {
     Q_OBJECT
     QML_ELEMENT
