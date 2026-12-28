@@ -12,11 +12,6 @@
 
 namespace crv::qt {
 
-qt_ui_api auto pack_curve(composed_curve_t const& curve) -> QVariant;
-
-/// \pre variant contains valid value
-qt_ui_api auto unpack_curve(QVariant const& variant) -> composed_curve_t;
-
 /// packs the whole preview state into one value, so it crosses into qml coherently
 qt_ui_api auto pack_curve_preview(curve_preview_t const& preview) -> QVariant;
 

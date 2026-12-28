@@ -182,6 +182,7 @@ if (BUILD_TESTING)
     add_executable(qt_ui_regression_tests
         app_test.cpp
         command/stack_adapter_test.cpp
+        curve_preview_integration_test.cpp
         curve_preview_model_test.cpp
         graph_sample_message_test.cpp
         i18n_test.cpp

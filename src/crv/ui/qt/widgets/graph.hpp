@@ -7,6 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/ui/graph_sampler.hpp>
+#include <crv/ui/qt/curve_preview.hpp>
 #include <crv/ui/qt/packed_curve.hpp>
 #include <crv/ui/qt/widgets/graph/grid_renderer.hpp>
 #include <QPainter>
@@ -15,7 +16,6 @@
 #include <QQuickPaintedItem>
 #include <QtQml/qqmlregistration.h>
 #include <QtQmlIntegration>
-#include <optional>
 
 namespace crv {
 
@@ -27,11 +27,10 @@ class qt_ui_api GraphWidget : public QQuickPaintedItem
     Q_PROPERTY(QRectF domain READ domain WRITE setDomain NOTIFY domainChanged)
     Q_PROPERTY(int dpi READ dpi WRITE setDpi NOTIFY dpiChanged)
 
-    Q_PROPERTY(QVariant curve READ curve WRITE setCurve NOTIFY curveChanged)
+    // whole preview state, as packed by pack_curve_preview()
+    Q_PROPERTY(QVariant preview READ preview WRITE setPreview NOTIFY previewChanged)
 
 public:
-    using composed_curve_t = qt::composed_curve_t;
-
     explicit GraphWidget(QQuickItem* parent = nullptr);
 
     auto geometryChange(QRectF const& new_geom, QRectF const& old_geom) -> void override;
@@ -44,8 +43,8 @@ public:
     int dpi() const { return dpi_; }
     void setDpi(int dpi);
 
-    auto curve() const -> QVariant { return curve_ ? qt::pack_curve(*curve_) : QVariant{}; }
-    void setCurve(QVariant const& curve);
+    auto preview() const -> QVariant { return qt::pack_curve_preview(preview_); }
+    void setPreview(QVariant const& preview);
 
     Q_INVOKABLE void pan(QPointF const& delta);
     Q_INVOKABLE void zoom(QPointF const& angle_delta, QPointF const& mouse_pos);
@@ -53,18 +52,19 @@ public:
 signals:
     void domainChanged();
     void dpiChanged();
-    void curveChanged();
+    void previewChanged();
 
 private:
     using scalar_t = float_t;
     using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
 
     auto sample_count() const -> int_t;
+    auto draw_error(QPainter* painter, QString const& message) -> void;
     auto drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void;
     auto updateCurves() -> void;
     auto on_curve_changed() -> void;
 
-    std::optional<composed_curve_t> curve_;
+    qt::curve_preview_t preview_;
     grid_renderer_t grid_renderer_;
     QRectF domain_{0.0, 0.0, 15.0, 15.0};
     int dpi_ = 0;

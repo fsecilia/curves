@@ -11,6 +11,8 @@
 #include <QPaintDevice>
 #include <QPaintEngine>
 #include <QQuickWindow>
+#include <QtTest/QSignalSpy>
+#include <cmath>
 #include <gmock/gmock.h>
 #include <string>
 
@@ -19,13 +21,14 @@ namespace {
 
 struct graph_test_t : Test
 {
-    using composed_curve_t = GraphWidget::composed_curve_t;
+    using composed_curve_t = qt::composed_curve_t;
     using scalar_t = float_t;
     using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
     using plot_t = sampler_t::plot_t;
 
-    static constexpr auto graph_width = 640;
-    static constexpr auto graph_height = 480;
+    // wide enough that no message wraps, because each line reaches the paint engine separately
+    static constexpr auto graph_width = 1920;
+    static constexpr auto graph_height = 1080;
     static constexpr auto dpi = 800;
 
     // receives the text and polylines that reach the paint engine
@@ -95,6 +98,8 @@ struct graph_test_t : Test
 
     composed_curve_t const curve = create_curve(1.5);
     composed_curve_t const other_curve = create_curve(3.0);
+    qt::curve_preview_failure_t const failure{"failure"};
+    qt::curve_preview_failure_t const other_failure{"other failure"};
 
     QQuickWindow window;
     GraphWidget graph;
@@ -115,7 +120,7 @@ struct graph_test_t : Test
 
     auto attach() -> void { graph.setParentItem(window.contentItem()); }
     auto detach() -> void { graph.setParentItem(nullptr); }
-    auto publish(composed_curve_t const& next) -> void { graph.setCurve(qt::pack_curve(next)); }
+    auto publish(qt::curve_preview_t const& next) -> void { graph.setPreview(qt::pack_curve_preview(next)); }
 
     // moves the domain where consecutive samples cannot be indexed, which fails sampling for any curve
     auto make_domain_unrepresentable() -> void { graph.setDomain({1e300, 0.0, 15.0, 15.0}); }
@@ -132,11 +137,14 @@ struct graph_test_t : Test
     // the strict mock rejects the grid labels and curves that must not accompany a message
     auto expect_message(std::string const& message) -> void { EXPECT_CALL(mock_canvas, text(message)); }
 
+    auto expect_failure(std::string const& detail) -> void { expect_message("Curve preview unavailable: " + detail); }
+
     auto expect_curve(composed_curve_t const& expected) -> void
     {
         auto sampler = sampler_t{};
         auto const domain = graph.domain();
-        sampler.update(expected, domain.left(), domain.width(), static_cast<int_t>(graph.width()));
+        auto const sample_count = std::round(graph.width() * window.effectiveDevicePixelRatio());
+        sampler.update(expected, domain.left(), domain.width(), static_cast<int_t>(sample_count));
         ASSERT_TRUE(sampler.result() && *sampler.result());
         auto const& plot = **sampler.result().value();
 
@@ -159,7 +167,7 @@ TEST_F(graph_test_t, initially_paints_empty_grid)
 
 TEST_F(graph_test_t, paints_published_curve)
 {
-    publish(curve);
+    publish({curve});
 
     expect_curve(curve);
     paint();
@@ -167,8 +175,8 @@ TEST_F(graph_test_t, paints_published_curve)
 
 TEST_F(graph_test_t, paints_replacement_curve)
 {
-    publish(curve);
-    publish(other_curve);
+    publish({curve});
+    publish({other_curve});
 
     expect_curve(other_curve);
     paint();
@@ -176,7 +184,7 @@ TEST_F(graph_test_t, paints_replacement_curve)
 
 TEST_F(graph_test_t, resamples_curve_when_resized)
 {
-    publish(curve);
+    publish({curve});
     graph.setSize({graph_width / 2.0, graph_height});
 
     expect_curve(curve);
@@ -185,7 +193,7 @@ TEST_F(graph_test_t, resamples_curve_when_resized)
 
 TEST_F(graph_test_t, resamples_curve_when_panned)
 {
-    publish(curve);
+    publish({curve});
     graph.pan({-graph_width / 4.0, 0.0});
 
     expect_curve(curve);
@@ -194,7 +202,7 @@ TEST_F(graph_test_t, resamples_curve_when_panned)
 
 TEST_F(graph_test_t, discards_samples_when_detached)
 {
-    publish(curve);
+    publish({curve});
     detach();
 
     expect_empty_grid();
@@ -203,7 +211,7 @@ TEST_F(graph_test_t, discards_samples_when_detached)
 
 TEST_F(graph_test_t, resamples_curve_when_reattached)
 {
-    publish(curve);
+    publish({curve});
     detach();
     attach();
 
@@ -217,7 +225,7 @@ TEST_F(graph_test_t, resamples_curve_when_reattached)
 
 TEST_F(graph_test_t, requests_missing_dpi_instead_of_painting_curve)
 {
-    publish(curve);
+    publish({curve});
     graph.setDpi(0);
 
     expect_message("Enter mouse DPI to continue.");
@@ -227,7 +235,7 @@ TEST_F(graph_test_t, requests_missing_dpi_instead_of_painting_curve)
 TEST_F(graph_test_t, paints_curve_once_dpi_is_entered)
 {
     graph.setDpi(0);
-    publish(curve);
+    publish({curve});
     graph.setDpi(dpi);
 
     expect_curve(curve);
@@ -240,7 +248,7 @@ TEST_F(graph_test_t, paints_curve_once_dpi_is_entered)
 
 TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_curve)
 {
-    publish(curve);
+    publish({curve});
     make_domain_unrepresentable();
 
     expect_message("Graph sampling range is not representable.");
@@ -250,13 +258,205 @@ TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_curve)
 TEST_F(graph_test_t, recovers_from_sampling_failure)
 {
     auto const domain = graph.domain();
-    publish(curve);
+    publish({curve});
     make_domain_unrepresentable();
     graph.setDomain(domain);
 
     expect_curve(curve);
     paint();
 }
+
+//
+// absent preview
+//
+
+TEST_F(graph_test_t, absent_preview_discards_painted_samples)
+{
+    publish({curve});
+    publish({});
+
+    expect_empty_grid();
+    paint();
+}
+
+TEST_F(graph_test_t, empty_variant_discards_painted_samples)
+{
+    publish({curve});
+    graph.setPreview({});
+
+    expect_empty_grid();
+    paint();
+}
+
+TEST_F(graph_test_t, paints_curve_after_absent_preview)
+{
+    publish({});
+    publish({curve});
+
+    expect_curve(curve);
+    paint();
+}
+
+//
+// construction failure
+//
+
+TEST_F(graph_test_t, construction_failure_replaces_curve)
+{
+    publish({curve});
+    publish({failure});
+
+    expect_failure("failure");
+    paint();
+}
+
+TEST_F(graph_test_t, construction_failure_replaces_earlier_failure)
+{
+    publish({failure});
+    publish({other_failure});
+
+    expect_failure("other failure");
+    paint();
+}
+
+TEST_F(graph_test_t, curve_replaces_construction_failure)
+{
+    publish({failure});
+    publish({curve});
+
+    expect_curve(curve);
+    paint();
+}
+
+TEST_F(graph_test_t, absent_preview_replaces_construction_failure)
+{
+    publish({failure});
+    publish({});
+
+    expect_empty_grid();
+    paint();
+}
+
+TEST_F(graph_test_t, construction_failure_replaces_sampling_failure)
+{
+    publish({curve});
+    make_domain_unrepresentable();
+    publish({failure});
+
+    expect_failure("failure");
+    paint();
+}
+
+TEST_F(graph_test_t, sampling_failure_is_reported_after_construction_recovers)
+{
+    publish({failure});
+    make_domain_unrepresentable();
+    publish({curve});
+
+    expect_message("Graph sampling range is not representable.");
+    paint();
+}
+
+TEST_F(graph_test_t, requests_missing_dpi_before_reporting_construction_failure)
+{
+    publish({failure});
+    graph.setDpi(0);
+
+    expect_message("Enter mouse DPI to continue.");
+    paint();
+}
+
+TEST_F(graph_test_t, unexpected_variant_replaces_curve_with_failure)
+{
+    publish({curve});
+    graph.setPreview(17);
+
+    expect_failure("The preview received a value of unexpected type int.");
+    paint();
+}
+
+TEST_F(graph_test_t, publication_notifies_once)
+{
+    auto spy_preview = QSignalSpy{&graph, &GraphWidget::previewChanged};
+    publish({failure});
+
+    EXPECT_EQ(spy_preview.count(), 1);
+}
+
+//
+// updates while no curve is available
+//
+
+struct graph_update_case_t
+{
+    char const* name;
+    void (*update)(graph_test_t& fixture);
+};
+
+struct graph_update_test_t : graph_test_t, WithParamInterface<graph_update_case_t>
+{
+    auto update() -> void { GetParam().update(*this); }
+};
+
+TEST_P(graph_update_test_t, absent_preview_keeps_empty_grid)
+{
+    publish({curve});
+    publish({});
+    update();
+
+    expect_empty_grid();
+    paint();
+}
+
+TEST_P(graph_update_test_t, construction_failure_keeps_diagnostic)
+{
+    publish({curve});
+    publish({failure});
+    update();
+
+    expect_failure("failure");
+    paint();
+}
+
+TEST_P(graph_update_test_t, recovered_curve_is_sampled_for_updated_graph)
+{
+    publish({failure});
+    update();
+    publish({curve});
+
+    expect_curve(curve);
+    paint();
+}
+
+graph_update_case_t const graph_update_cases[] = {
+    {"resize",
+        [](graph_test_t& fixture) {
+            fixture.graph.setSize({graph_test_t::graph_width * 2, graph_test_t::graph_height / 2});
+        }},
+    {"collapse_and_restore",
+        [](graph_test_t& fixture) {
+            fixture.graph.setSize({0, 0});
+            fixture.graph.setSize({graph_test_t::graph_width * 2, graph_test_t::graph_height / 2});
+        }},
+    {"pan", [](graph_test_t& fixture) { fixture.graph.pan({-50.0, 25.0}); }},
+    {"zoom_in", [](graph_test_t& fixture) { fixture.graph.zoom({0.0, 120.0}, {100.0, 100.0}); }},
+    {"zoom_out", [](graph_test_t& fixture) { fixture.graph.zoom({0.0, -120.0}, {100.0, 100.0}); }},
+    {"change_dpi", [](graph_test_t& fixture) { fixture.graph.setDpi(1600); }},
+    {"clear_and_restore_dpi",
+        [](graph_test_t& fixture) {
+            fixture.graph.setDpi(0);
+            fixture.graph.setDpi(graph_test_t::dpi);
+        }},
+    {"change_device_pixel_ratio",
+        [](graph_test_t& fixture) { fixture.graph.itemChange(QQuickItem::ItemDevicePixelRatioHasChanged, 2.0); }},
+    {"detach_and_reattach",
+        [](graph_test_t& fixture) {
+            fixture.detach();
+            fixture.attach();
+        }},
+};
+INSTANTIATE_TEST_SUITE_P(
+    updates, graph_update_test_t, ValuesIn(graph_update_cases), test_name_generator_t<graph_update_case_t>{});
 
 } // namespace
 } // namespace crv

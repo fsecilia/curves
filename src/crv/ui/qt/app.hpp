@@ -6,13 +6,12 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/composed_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves/curves.hpp>
 #include <crv/ui/command/stack.hpp>
 #include <crv/ui/qt/command/stack_adapter.hpp>
+#include <crv/ui/qt/curve_preview_model.hpp>
 #include <crv/ui/qt/i18n.hpp>
-#include <crv/ui/qt/packed_curve.hpp>
 #include <crv/ui/qt/property_model.hpp>
 #include <crv/ui/qt/session_view.hpp>
 #include <QApplication>
@@ -49,19 +48,15 @@ public:
     auto activeCurveIndex() const -> int { return static_cast<int>(model_root_.profile.curves.active.value()); }
     Q_INVOKABLE void set_active_curve(int index);
 
-    Q_PROPERTY(QVariant curve READ curve NOTIFY curveChanged)
-    auto curve() const -> QVariant { return qt::pack_curve(*curve_); }
-
     auto notify(QObject* receiver, QEvent* event) -> bool override;
 
 signals:
     void activeCurveChanged();
     void dpiConfiguredChanged();
-    void curveChanged(QVariant const& curve);
 
 private:
     auto load_active_curve_model() -> void;
-    auto update_curve() -> void;
+    auto update_curve_preview() -> void;
     auto update_dpi_state() -> void;
     auto on_model_changed(QString path, QVariant const& value) -> void;
 
@@ -87,8 +82,7 @@ private:
     std::unique_ptr<property_model_t> ceiling_model_;
     std::unique_ptr<property_model_t> specific_curve_model_;
 
-    using composed_curve_t = qt::composed_curve_t;
-    std::optional<composed_curve_t> curve_;
+    qt::curve_preview_model_t curve_preview_model_;
 
     // this must shut down first so it must be declared last
     std::unique_ptr<QQmlApplicationEngine> engine_;

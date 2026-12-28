@@ -31,6 +31,15 @@ template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t
     return QString::fromStdString(message);
 }
 
+// describes why there is no curve to sample
+//
+// The prefix keeps the failure visible even if its detail is empty.
+auto preview_failure_message(qt::curve_preview_failure_t const& failure) -> QString
+{
+    return QString::fromStdString(
+        CRV_TR_C("GraphWidget", "Curve preview unavailable: {}", failure.message.toStdString()));
+}
+
 } // namespace
 
 GraphWidget::GraphWidget(QQuickItem* parent) : QQuickPaintedItem(parent)
@@ -67,9 +76,10 @@ void GraphWidget::setDpi(int dpi)
     }
 }
 
-void GraphWidget::setCurve(QVariant const& curve)
+void GraphWidget::setPreview(QVariant const& preview)
 {
-    curve_ = qt::unpack_curve(curve);
+    preview_ = qt::unpack_curve_preview(preview);
+    emit previewChanged();
     on_curve_changed();
 }
 
@@ -144,12 +154,16 @@ auto GraphWidget::paint(QPainter* painter) -> void
         return;
     }
 
+    if (auto const* failure = preview_.failure())
+    {
+        draw_error(painter, preview_failure_message(*failure));
+        return;
+    }
+
     auto const& result = sampler_.result();
     if (result && !*result)
     {
-        painter->setPen(QColor("#ffb4a9"));
-        auto const flags = static_cast<int>(Qt::AlignCenter) | static_cast<int>(Qt::TextWordWrap);
-        painter->drawText(rect.adjusted(8, 8, -8, -8), flags, graph_error_message(result->error()));
+        draw_error(painter, graph_error_message(result->error()));
         return;
     }
 
@@ -181,6 +195,13 @@ auto GraphWidget::sample_count() const -> int_t
     return static_cast<int_t>(count);
 }
 
+auto GraphWidget::draw_error(QPainter* painter, QString const& message) -> void
+{
+    painter->setPen(QColor("#ffb4a9"));
+    auto const flags = static_cast<int>(Qt::AlignCenter) | static_cast<int>(Qt::TextWordWrap);
+    painter->drawText(boundingRect().adjusted(8, 8, -8, -8), flags, message);
+}
+
 auto GraphWidget::drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void
 {
     auto derivative_pen = QPen{Qt::magenta, 0.0};
@@ -198,7 +219,8 @@ auto GraphWidget::drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -
 
 auto GraphWidget::updateCurves() -> void
 {
-    if (!window() || !curve_ || dpi_ == 0)
+    auto const* curve = preview_.curve();
+    if (!window() || !curve || dpi_ == 0)
     {
         sampler_.clear();
         return;
@@ -211,7 +233,7 @@ auto GraphWidget::updateCurves() -> void
         return;
     }
 
-    sampler_.update(*curve_, domain_.left(), domain_.width(), count);
+    sampler_.update(*curve, domain_.left(), domain_.width(), count);
 }
 
 auto GraphWidget::on_curve_changed() -> void

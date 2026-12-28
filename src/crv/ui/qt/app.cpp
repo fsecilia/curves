@@ -5,6 +5,7 @@
 
 #include "app.hpp"
 #include <crv/i18n.hpp>
+#include <crv/model/composed_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/toml.hpp>
@@ -172,7 +173,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
     result->specific_curve_model_
         = std::make_unique<property_model_t>(result->command_stack_, hierarchical_inspector_factory_t{});
     result->load_active_curve_model();
-    result->update_curve();
+    result->update_curve_preview();
 
     QObject::connect(
         result->device_model_.get(), &property_model_t::valueChanged, result.get(), &app_t::on_model_changed);
@@ -201,6 +202,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
     context.setContextProperty("anchorModel", result->anchor_model_.get());
     context.setContextProperty("ceilingModel", result->ceiling_model_.get());
     context.setContextProperty("specificCurveModel", result->specific_curve_model_.get());
+    context.setContextProperty("curvePreviewModel", &result->curve_preview_model_);
     context.setContextProperty("sessionView", result->session_view_.get());
     context.setContextProperty("app", result.get());
 
@@ -254,7 +256,7 @@ auto app_t::set_active_curve(int index) -> void
             if (cur == command_param.value()) return;
             load_active_curve_model();
             emit activeCurveChanged();
-            update_curve();
+            update_curve_preview();
         });
 }
 
@@ -290,14 +292,12 @@ auto app_t::load_active_curve_model() -> void
 }
 
 // constructs the preview curve from the active config and publishes it
-auto app_t::update_curve() -> void
+auto app_t::update_curve_preview() -> void
 {
     auto const target = static_cast<std::size_t>(model_root_.profile.curves.active.value());
     tuple::visit_at(model_root_.profile.curves.configs, target, [&](auto const& curve_config) {
-        curve_ = model::curves::create_composed_curve<float_t>(curve_config.specific);
+        curve_preview_model_.publish({model::curves::create_composed_curve<float_t>(curve_config.specific)});
     });
-
-    emit curveChanged(curve());
 }
 
 auto app_t::update_dpi_state() -> void
@@ -311,7 +311,7 @@ auto app_t::update_dpi_state() -> void
 auto app_t::on_model_changed(QString path, QVariant const&) -> void
 {
     if (path == "dpi") update_dpi_state();
-    update_curve();
+    update_curve_preview();
 }
 
 } // namespace crv

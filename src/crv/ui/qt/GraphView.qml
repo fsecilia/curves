@@ -18,7 +18,7 @@ Rectangle {
         anchors.margins: 1
 
         dpi: deviceModel.get_value("dpi")
-        curve: app.curve
+        preview: curvePreviewModel.preview
 
         DragHandler {
             target: null
