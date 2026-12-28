@@ -20,6 +20,15 @@
 
 namespace crv::model::curves {
 
+/// parameters of power_law_t
+template <std::floating_point real_t> struct power_law_params_t
+{
+    real_t unit_speed;
+    real_t power;
+
+    constexpr auto operator==(power_law_params_t const&) const noexcept -> bool = default;
+};
+
 /// power-law curve
 ///
 ///     f(x) = (x/p)^g
@@ -29,106 +38,93 @@ namespace crv::model::curves {
 ///
 /// For 0 < g < 1, the value is continuous there but the derivative has a vertical asymptote as x approaches 0. Scalar
 /// evaluation is well-defined, but a jet at the origin has a nonfinite tangent for that parameter range.
-struct power_law_t
+template <std::floating_point t_scalar_t> class power_law_t
 {
-    template <std::floating_point real_t> struct params_t
+public:
+    using scalar_t = t_scalar_t;
+    using params_t = power_law_params_t<scalar_t>;
+    using jet_t = crv::jet_t<scalar_t>;
+
+    explicit power_law_t(params_t const& params) noexcept
+        : p_{params.unit_speed}, g_{params.power}, log_p_{std::log(params.unit_speed)}
     {
-        using curve_t = power_law_t;
+        assert(std::isfinite(p_) && p_ > scalar_t{0} && "power_law_t: p must be finite and positive");
+        assert(std::isfinite(g_) && g_ >= scalar_t{0} && "power_law_t: g must be finite and nonnegative");
+    }
 
-        real_t unit_speed;
-        real_t power;
-
-        constexpr auto operator==(params_t const&) const noexcept -> bool = default;
-    };
-
-    template <std::floating_point t_scalar_t> class evaluator_t
+    [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
     {
-    public:
-        using curve_t = power_law_t;
-        using scalar_t = t_scalar_t;
-        using jet_t = crv::jet_t<scalar_t>;
+        assert(input >= scalar_t{0} && "power_law_t: input must be nonnegative");
+        if (g_ == scalar_t{0}) return scalar_t{1};
+        if (g_ == scalar_t{1}) return input / p_;
+        if (input == scalar_t{0}) return scalar_t{0};
+        return std::exp(g_ * (std::log(input) - log_p_));
+    }
 
-        explicit evaluator_t(params_t<scalar_t> const& params) noexcept
-            : p_{params.unit_speed}, g_{params.power}, log_p_{std::log(params.unit_speed)}
-        {
-            assert(std::isfinite(p_) && p_ > scalar_t{0} && "power_law_t: p must be finite and positive");
-            assert(std::isfinite(g_) && g_ >= scalar_t{0} && "power_law_t: g must be finite and nonnegative");
-        }
-
-        [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
-        {
-            assert(input >= scalar_t{0} && "power_law_t: input must be nonnegative");
-            if (g_ == scalar_t{0}) return scalar_t{1};
-            if (g_ == scalar_t{1}) return input / p_;
-            if (input == scalar_t{0}) return scalar_t{0};
-            return std::exp(g_ * (std::log(input) - log_p_));
-        }
-
-        [[nodiscard]] auto operator()(jet_t input) const noexcept -> jet_t
-        {
-            auto const x = primal(input);
-            assert(x >= scalar_t{0} && "power_law_t: input must be nonnegative");
-
-            if (g_ == scalar_t{0}) return jet_t{scalar_t{1}};
-            if (g_ == scalar_t{1}) return input / p_;
-
-            if (x == scalar_t{0})
-            {
-                if (g_ > scalar_t{1}) return {scalar_t{0}, scalar_t{0}};
-                return {scalar_t{0}, tangent(input) * std::numeric_limits<scalar_t>::infinity()};
-            }
-
-            auto const y = operator()(x);
-            return {y, tangent(input) * g_ * y / x};
-        }
-
-        /// evaluates from log(x); a jet carries log(x) and d(log x)
-        template <typename value_t> [[nodiscard]] auto evaluate_log(value_t log_x) const noexcept -> value_t
-        {
-            auto const y = std::exp(g_ * (primal(log_x) - log_p_));
-            if constexpr (is_jet<value_t>) return {y, g_ * y * tangent(log_x)};
-            else return y;
-        }
-
-        /// finite nonnegative input coordinate
-        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
-        {
-            return {scalar_t{0}, std::numeric_limits<scalar_t>::max()};
-        }
-
-        /// no interior critical points
-        auto critical_points() const -> std::vector<scalar_t> { return {}; }
-
-    private:
-        scalar_t p_;
-        scalar_t g_;
-        scalar_t log_p_;
-    };
-
-    struct config_t
+    [[nodiscard]] auto operator()(jet_t input) const noexcept -> jet_t
     {
-        /// curve that this config authors, evaluated with scalar_t
-        template <typename scalar_t> using curve_t = evaluator_t<scalar_t>;
+        auto const x = primal(input);
+        assert(x >= scalar_t{0} && "power_law_t: input must be nonnegative");
 
-        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, max<float_t>()>> unit_speed{
-            "unit_speed", 1.0};
-        reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, max<float_t>()>> power{
-            "power", 1.0};
+        if (g_ == scalar_t{0}) return jet_t{scalar_t{1}};
+        if (g_ == scalar_t{1}) return input / p_;
 
-        template <typename self_t, typename inspector_t>
-        constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
+        if (x == scalar_t{0})
         {
-            self.unit_speed.reflect(inspector);
-            self.power.reflect(inspector);
-            return std::forward<inspector_t>(inspector);
+            if (g_ > scalar_t{1}) return {scalar_t{0}, scalar_t{0}};
+            return {scalar_t{0}, tangent(input) * std::numeric_limits<scalar_t>::infinity()};
         }
 
-        constexpr auto operator==(config_t const&) const noexcept -> bool = default;
-    };
+        auto const y = operator()(x);
+        return {y, tangent(input) * g_ * y / x};
+    }
+
+    /// evaluates from log(x); a jet carries log(x) and d(log x)
+    template <typename value_t> [[nodiscard]] auto evaluate_log(value_t log_x) const noexcept -> value_t
+    {
+        auto const y = std::exp(g_ * (primal(log_x) - log_p_));
+        if constexpr (is_jet<value_t>) return {y, g_ * y * tangent(log_x)};
+        else return y;
+    }
+
+    /// finite nonnegative input coordinate
+    [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+    {
+        return {scalar_t{0}, std::numeric_limits<scalar_t>::max()};
+    }
+
+    /// no interior critical points
+    auto critical_points() const -> std::vector<scalar_t> { return {}; }
+
+private:
+    scalar_t p_;
+    scalar_t g_;
+    scalar_t log_p_;
+};
+
+/// authored parameters of power_law_t
+struct power_law_config_t
+{
+    /// curve that this config authors, evaluated with scalar_t
+    template <typename scalar_t> using curve_t = power_law_t<scalar_t>;
+
+    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, max<float_t>()>> unit_speed{
+        "unit_speed", 1.0};
+    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 0.0, max<float_t>()>> power{"power", 1.0};
+
+    template <typename self_t, typename inspector_t>
+    constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
+    {
+        self.unit_speed.reflect(inspector);
+        self.power.reflect(inspector);
+        return std::forward<inspector_t>(inspector);
+    }
+
+    constexpr auto operator==(power_law_config_t const&) const noexcept -> bool = default;
 };
 
 template <std::floating_point real_t>
-constexpr auto to_params(power_law_t::config_t const& config) -> power_law_t::params_t<real_t>
+constexpr auto to_params(power_law_config_t const& config) -> power_law_params_t<real_t>
 {
     return {
         .unit_speed = static_cast<real_t>(config.unit_speed.value()),

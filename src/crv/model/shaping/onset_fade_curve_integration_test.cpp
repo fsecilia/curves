@@ -30,8 +30,8 @@ struct onset_fade_curve_integration_test_t : Test
     using jet_t = crv::jet_t<scalar_t>;
     using fade_t = transforms::onset_fade_t<scalar_t>;
     using input_affine_t = transforms::input_affine_t<scalar_t>;
-    using power_law_t = model::curves::power_law_t;
-    using synchronous_t = model::curves::synchronous_t;
+    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using synchronous_t = model::curves::synchronous_t<scalar_t>;
 
     template <typename transition_t, typename curve_t>
     using literal_t = domain_warp_curve_t<transforms::domain_warp_t<scalar_t, transition_t>,
@@ -42,9 +42,9 @@ struct onset_fade_curve_integration_test_t : Test
     static auto above(scalar_t x) -> scalar_t { return std::nextafter(x, std::numeric_limits<scalar_t>::max()); }
 
     // starts vertically at its origin
-    static auto steep_curve() -> power_law_t::evaluator_t<scalar_t>
+    static auto steep_curve() -> power_law_t
     {
-        return power_law_t::evaluator_t<scalar_t>{power_law_t::params_t<scalar_t>{.unit_speed = 10.0, .power = 0.1}};
+        return power_law_t{power_law_t::params_t{.unit_speed = 10.0, .power = 0.1}};
     }
 
     template <typename transition_t, typename curve_t>
@@ -72,10 +72,9 @@ struct onset_fade_steep_onset_integration_test_t : onset_fade_curve_integration_
     static constexpr auto begin = scalar_t{1};
     static constexpr auto end = begin + fade_t::max_width;
 
-    literal_t<transitions::smoothstep_t, power_law_t::evaluator_t<scalar_t>> const literal
+    literal_t<transitions::smoothstep_t, power_law_t> const literal
         = offset<transitions::smoothstep_t>(steep_curve(), begin, 0.0);
-    curve_evaluator_t<
-        onset_fade_curve_t<fade_t, literal_t<transitions::smoothstep_t, power_law_t::evaluator_t<scalar_t>>>> const sut
+    curve_evaluator_t<onset_fade_curve_t<fade_t, literal_t<transitions::smoothstep_t, power_law_t>>> const sut
         = fade(literal, begin);
 };
 
@@ -130,9 +129,9 @@ INSTANTIATE_TEST_SUITE_P(offsets, onset_fade_domain_end_integration_test_t,
 // The input scale moves the cusp to 0.001 past the offset, about half way through the fade.
 TEST_F(onset_fade_curve_integration_test_t, keeps_scaled_cusp_inside_support)
 {
-    auto config = synchronous_t::config_t{};
+    auto config = model::curves::synchronous_config_t{};
     config.sync_speed.value(0.5);
-    auto const curve = synchronous_t::evaluator_t<scalar_t>{model::curves::to_params<scalar_t>(config)};
+    auto const curve = synchronous_t{model::curves::to_params<scalar_t>(config)};
     auto const sut = fade(offset<transitions::smoothstep_t>(curve, 1.0, 0.0, 500.0), 1.0);
     EXPECT_THAT(sut.critical_points(), Contains(DoubleNear(1.001, 1e-15)));
 }

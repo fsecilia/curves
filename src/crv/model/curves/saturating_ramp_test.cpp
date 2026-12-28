@@ -16,7 +16,7 @@
 namespace crv::model::curves {
 
 template <std::floating_point real_t>
-auto operator<<(std::ostream& out, saturating_ramp_t::params_t<real_t> const& src) -> std::ostream&
+auto operator<<(std::ostream& out, saturating_ramp_params_t<real_t> const& src) -> std::ostream&
 {
     return out << "{baseline = " << src.baseline << ", limit = " << src.limit << ", slope = " << src.slope
                << ", sharpness = " << src.sharpness << ", profile = " << *reflection::to_string(src.profile) << "}";
@@ -24,17 +24,17 @@ auto operator<<(std::ostream& out, saturating_ramp_t::params_t<real_t> const& sr
 
 namespace {
 
-using profile_t = saturating_ramp_t::profile_t;
+using profile_t = saturating_ramp_profile_t;
 
 struct model_curves_saturating_ramp_test_t : Test
 {
     using real_t = float_t;
     using jet_t = crv::jet_t<real_t>;
-    using params_t = saturating_ramp_t::params_t<real_t>;
-    using evaluator_t = saturating_ramp_t::evaluator_t<real_t>;
-    using complex_evaluator_t = saturating_ramp_t::evaluator_t<std::complex<real_t>>;
+    using params_t = saturating_ramp_params_t<real_t>;
+    using sut_t = saturating_ramp_t<real_t>;
+    using complex_sut_t = saturating_ramp_t<std::complex<real_t>>;
 
-    static_assert(is_curve<evaluator_t, real_t>);
+    static_assert(is_curve<sut_t, real_t>);
 
     static constexpr auto max_input = std::numeric_limits<real_t>::max();
     static constexpr auto df = real_t{1.3};
@@ -62,7 +62,7 @@ struct reference_case_t
 struct model_curves_saturating_ramp_reference_test_t : model_curves_saturating_ramp_test_t,
                                                        WithParamInterface<reference_case_t>
 {
-    evaluator_t const sut{params_t{.baseline = 1.0,
+    sut_t const sut{params_t{.baseline = 1.0,
         .limit = 3.0,
         .slope = 0.25,
         .sharpness = GetParam().sharpness,
@@ -136,7 +136,7 @@ INSTANTIATE_TEST_SUITE_P(reference, model_curves_saturating_ramp_reference_test_
 struct vector_t
 {
     std::string_view name;
-    saturating_ramp_t::params_t<float_t> params;
+    saturating_ramp_params_t<float_t> params;
 
     friend auto operator<<(std::ostream& out, vector_t const& src) -> std::ostream& { return out << src.params; }
 };
@@ -147,8 +147,8 @@ struct model_curves_saturating_ramp_vector_test_t : model_curves_saturating_ramp
     real_t const delta = params.limit - params.baseline;
     real_t const knee = delta / params.slope;
 
-    evaluator_t const sut{params};
-    complex_evaluator_t const complex_sut{params};
+    sut_t const sut{params};
+    complex_sut_t const complex_sut{params};
 
     // multipliers of the knee, on both sides of it
     static constexpr real_t multipliers[] = {1e-6, 1e-3, 0.1, 0.5, 0.9, 1.0, 1.1, 2.0, 10.0, 1e3, 1e6};
@@ -268,7 +268,7 @@ struct model_curves_saturating_ramp_range_test_t : model_curves_saturating_ramp_
     static constexpr auto limit = real_t{2};
     static constexpr auto slope = real_t{0.5};
 
-    evaluator_t const sut{
+    sut_t const sut{
         params_t{.baseline = 0.0, .limit = limit, .slope = slope, .sharpness = 16.0, .profile = GetParam()}};
 };
 
@@ -295,7 +295,7 @@ TEST_F(model_curves_saturating_ramp_test_t, exponential_with_unit_sharpness_matc
     static constexpr auto limit = real_t{1.5};
     static constexpr auto decay_rate = real_t{0.1};
     static constexpr auto x = real_t{7};
-    auto const sut = evaluator_t{params_t{1.0, limit, decay_rate, 1.0, profile_t::exponential}};
+    auto const sut = sut_t{params_t{1.0, limit, decay_rate, 1.0, profile_t::exponential}};
 
     auto const expected = 1.0 + (limit - 1.0) * (1.0 - std::exp(-decay_rate * x / (limit - 1.0)));
     EXPECT_NEAR(sut(x), expected, tolerance);
@@ -308,7 +308,7 @@ TEST_F(model_curves_saturating_ramp_test_t, exponential_with_unit_sharpness_matc
 // Validation rejects this, but a preview can evaluate it first. It must not look like a curve.
 TEST_F(model_curves_saturating_ramp_test_t, limit_below_baseline_is_nan)
 {
-    auto const sut = evaluator_t{params_t{2.0, 1.0, 0.1, 1.5, profile_t::exponential}};
+    auto const sut = sut_t{params_t{2.0, 1.0, 0.1, 1.5, profile_t::exponential}};
     EXPECT_TRUE(std::isnan(sut(5.0)));
 }
 
@@ -318,7 +318,7 @@ TEST_F(model_curves_saturating_ramp_test_t, limit_below_baseline_is_nan)
 
 struct model_curves_saturating_ramp_default_test_t : model_curves_saturating_ramp_test_t
 {
-    evaluator_t const sut{to_params<real_t>(saturating_ramp_t::config_t{})};
+    sut_t const sut{to_params<real_t>(saturating_ramp_config_t{})};
 };
 
 TEST_F(model_curves_saturating_ramp_default_test_t, input_domain_starts_at_zero)
@@ -342,7 +342,7 @@ TEST_F(model_curves_saturating_ramp_default_test_t, has_no_interior_critical_poi
 
 TEST_F(model_curves_saturating_ramp_test_t, to_params_is_passthrough)
 {
-    auto const config = saturating_ramp_t::config_t{
+    auto const config = saturating_ramp_config_t{
         .baseline{"baseline", 0.75},
         .limit{"limit", 3.0},
         .slope{"slope", 0.2},

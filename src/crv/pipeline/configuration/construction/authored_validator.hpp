@@ -122,21 +122,21 @@ private:
         if (!common_result) return {.error = common_result.error};
 
         using specific_t = typename curve_config_t::specific_curve_config_t;
-        if constexpr (std::same_as<specific_t, model::curves::synchronous_t::config_t>)
+        if constexpr (std::same_as<specific_t, model::curves::synchronous_config_t>)
         {
             return validate_synchronous(curve_config.specific);
         }
-        else if constexpr (std::same_as<specific_t, model::curves::log_normal_t::config_t>)
+        else if constexpr (std::same_as<specific_t, model::curves::log_normal_config_t>)
         {
             return validate_log_normal(curve_config.specific);
         }
-        else if constexpr (std::same_as<specific_t, model::curves::saturating_ramp_t::config_t>)
+        else if constexpr (std::same_as<specific_t, model::curves::saturating_ramp_config_t>)
         {
             return validate_saturating_ramp(curve_config.specific);
         }
         else
         {
-            static_assert(std::same_as<specific_t, model::curves::smooth_gain_t::config_t>,
+            static_assert(std::same_as<specific_t, model::curves::smooth_gain_config_t>,
                 "authored_validator_t: unsupported curve config");
 
             // accepts SmoothGain unchecked until curve-local construction owns authored validation
@@ -178,7 +178,7 @@ private:
         return {};
     }
 
-    static auto validate_synchronous(model::curves::synchronous_t::config_t const& config) -> result_t
+    static auto validate_synchronous(model::curves::synchronous_config_t const& config) -> result_t
     {
         if (!satisfies_constraint(config.motivity))
         {
@@ -193,7 +193,7 @@ private:
         return {};
     }
 
-    static auto validate_log_normal(model::curves::log_normal_t::config_t const& config) -> result_t
+    static auto validate_log_normal(model::curves::log_normal_config_t const& config) -> result_t
     {
         if (!satisfies_constraint(config.baseline))
         {
@@ -221,7 +221,7 @@ private:
         return {};
     }
 
-    static auto validate_saturating_ramp(model::curves::saturating_ramp_t::config_t const& config) -> result_t
+    static auto validate_saturating_ramp(model::curves::saturating_ramp_config_t const& config) -> result_t
     {
         if (!satisfies_constraint(config.baseline))
         {

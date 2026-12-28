@@ -32,14 +32,14 @@ template <typename config_t> struct default_config_case_t
 /// constructs expm1 directly, because it has no config
 struct expm1_case_t
 {
-    using curve_t = expm1_t::evaluator_t<scalar_t>;
+    using curve_t = expm1_t<scalar_t>;
     static auto construct() -> curve_t { return curve_t{{.speed_scale = 4.0}}; }
 };
 
 /// constructs a reversed hyperbola directly, because it has no config
 struct reversed_hyperbola_case_t
 {
-    using curve_t = reversed_hyperbola_t::evaluator_t<scalar_t>;
+    using curve_t = reversed_hyperbola_t<scalar_t>;
     static auto construct() -> curve_t { return curve_t{{.pole_speed = 4.0, .numerator = 3.0}}; }
 };
 
@@ -58,9 +58,9 @@ template <typename case_t> struct evaluate_log_test_t : Test
     static_assert(is_log_native_curve<curve_t, scalar_t>);
 };
 
-using cases_t = Types<default_config_case_t<power_law_t::config_t>, default_config_case_t<synchronous_t::config_t>,
-    default_config_case_t<log_normal_t::config_t>, default_config_case_t<smooth_gain_t::config_t>, expm1_case_t,
-    reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_t::config_t>>;
+using cases_t = Types<default_config_case_t<power_law_config_t>, default_config_case_t<synchronous_config_t>,
+    default_config_case_t<log_normal_config_t>, default_config_case_t<smooth_gain_config_t>, expm1_case_t,
+    reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_config_t>>;
 TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
 
 TYPED_TEST(evaluate_log_test_t, scalar_matches_linear_coordinate)
@@ -109,26 +109,26 @@ struct evaluate_log_below_normal_input_test_t : Test
 
 TEST_F(evaluate_log_below_normal_input_test_t, expm1_with_smallest_speed_scale)
 {
-    auto const sut = expm1_t::evaluator_t<scalar_t>{expm1_t::params_t<scalar_t>{.speed_scale = denorm_min}};
+    auto const sut = expm1_t<scalar_t>{expm1_params_t<scalar_t>{.speed_scale = denorm_min}};
     expect_near_relative(sut.evaluate_log(jet_t{-745.0, 1.0}), jet_t{0.7704790283768383, 1.0113864060546776});
 }
 
 TEST_F(evaluate_log_below_normal_input_test_t, reversed_hyperbola_with_subnormal_pole_speed)
 {
-    using params_t = reversed_hyperbola_t::params_t<scalar_t>;
-    auto const sut = reversed_hyperbola_t::evaluator_t<scalar_t>{
-        params_t{.pole_speed = 8 * denorm_min, .numerator = 8 * denorm_min}};
+    using params_t = reversed_hyperbola_params_t<scalar_t>;
+    auto const sut
+        = reversed_hyperbola_t<scalar_t>{params_t{.pole_speed = 8 * denorm_min, .numerator = 8 * denorm_min}};
     expect_near_relative(sut.evaluate_log(jet_t{-745.0, 1.0}), jet_t{1.0768972113493074, 0.0828103924626074});
 }
 
 TEST_F(evaluate_log_below_normal_input_test_t, saturating_ramp_with_extreme_slope)
 {
-    using params_t = saturating_ramp_t::params_t<scalar_t>;
-    auto const sut = saturating_ramp_t::evaluator_t<scalar_t>{params_t{.baseline = 1.0,
+    using params_t = saturating_ramp_params_t<scalar_t>;
+    auto const sut = saturating_ramp_t<scalar_t>{params_t{.baseline = 1.0,
         .limit = 3.0,
         .slope = 1e308,
         .sharpness = 1.0,
-        .profile = saturating_ramp_t::profile_t::exponential}};
+        .profile = saturating_ramp_profile_t::exponential}};
     expect_near_relative(sut.evaluate_log(jet_t{-709.0, 1.0}), jet_t{1.9115476713856197, 0.6622039207146093});
 }
 
@@ -145,8 +145,8 @@ struct reversed_hyperbola_near_pole_test_t : Test
     static constexpr auto least_distance = error_bound / sqrt_epsilon;
 
     // unit pole, so log(x) is log(1 - distance)
-    reversed_hyperbola_t::evaluator_t<scalar_t> const sut{
-        reversed_hyperbola_t::params_t<scalar_t>{.pole_speed = 1.0, .numerator = 1.0}};
+    reversed_hyperbola_t<scalar_t> const sut{
+        reversed_hyperbola_params_t<scalar_t>{.pole_speed = 1.0, .numerator = 1.0}};
 };
 
 TEST_F(reversed_hyperbola_near_pole_test_t, scalar_is_accurate_at_least_distance)
@@ -195,7 +195,7 @@ struct saturating_ramp_evaluate_log_param_t
 
 struct saturating_ramp_evaluate_log_test_t
     : Test,
-      WithParamInterface<std::tuple<saturating_ramp_t::profile_t, saturating_ramp_evaluate_log_param_t>>
+      WithParamInterface<std::tuple<saturating_ramp_profile_t, saturating_ramp_evaluate_log_param_t>>
 {
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
@@ -204,7 +204,7 @@ struct saturating_ramp_evaluate_log_test_t
 TEST_P(saturating_ramp_evaluate_log_test_t, matches_linear_coordinate)
 {
     auto const [profile, param] = GetParam();
-    auto const sut = saturating_ramp_t::evaluator_t<scalar_t>{saturating_ramp_t::params_t<scalar_t>{
+    auto const sut = saturating_ramp_t<scalar_t>{saturating_ramp_params_t<scalar_t>{
         .baseline = 1.0, .limit = 3.0, .slope = 0.25, .sharpness = param.sharpness, .profile = profile}};
     auto const x = 8.0 * param.knee_multiple;
 
@@ -215,8 +215,8 @@ TEST_P(saturating_ramp_evaluate_log_test_t, matches_linear_coordinate)
 }
 
 INSTANTIATE_TEST_SUITE_P(branches, saturating_ramp_evaluate_log_test_t,
-    Combine(Values(saturating_ramp_t::profile_t::arctan, saturating_ramp_t::profile_t::tanh,
-                saturating_ramp_t::profile_t::exponential),
+    Combine(Values(saturating_ramp_profile_t::arctan, saturating_ramp_profile_t::tanh,
+                saturating_ramp_profile_t::exponential),
         Values(saturating_ramp_evaluate_log_param_t{1.0, 0.5}, saturating_ramp_evaluate_log_param_t{1.0, 3.0},
             saturating_ramp_evaluate_log_param_t{0.125, 0.5}, saturating_ramp_evaluate_log_param_t{0.125, 3.0},
             saturating_ramp_evaluate_log_param_t{16.0, 0.9}, saturating_ramp_evaluate_log_param_t{16.0, 1.1},

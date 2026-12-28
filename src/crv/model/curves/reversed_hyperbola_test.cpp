@@ -21,15 +21,15 @@ struct model_curves_reversed_hyperbola_test_t : Test
     using limits_t = std::numeric_limits<scalar_t>;
     using input_domain_t = model::input_domain_t<scalar_t>;
 
-    using params_t = reversed_hyperbola_t::params_t<scalar_t>;
-    using evaluator_t = reversed_hyperbola_t::evaluator_t<scalar_t>;
-    static_assert(is_curve<evaluator_t, scalar_t>);
+    using params_t = reversed_hyperbola_params_t<scalar_t>;
+    using sut_t = reversed_hyperbola_t<scalar_t>;
+    static_assert(is_curve<sut_t, scalar_t>);
 
     static constexpr auto inf = limits_t::infinity();
     static constexpr auto max = limits_t::max();
     static constexpr auto denorm_min = limits_t::denorm_min();
 
-    evaluator_t const sut{params_t{.pole_speed = 8.0, .numerator = 4.0}};
+    sut_t const sut{params_t{.pole_speed = 8.0, .numerator = 4.0}};
 };
 
 //
@@ -41,7 +41,7 @@ struct model_curves_reversed_hyperbola_test_t : Test
 struct reversed_hyperbola_jet_t
 {
     char const* name;
-    reversed_hyperbola_t::params_t<float_t> params;
+    reversed_hyperbola_params_t<float_t> params;
     jet_t<float_t> input;
     jet_t<float_t> expected;
 };
@@ -49,7 +49,7 @@ struct reversed_hyperbola_jet_t
 struct model_curves_reversed_hyperbola_jet_test_t : model_curves_reversed_hyperbola_test_t,
                                                     WithParamInterface<reversed_hyperbola_jet_t>
 {
-    evaluator_t const sut{GetParam().params};
+    sut_t const sut{GetParam().params};
 };
 
 TEST_P(model_curves_reversed_hyperbola_jet_test_t, scalar_is_exact)
@@ -141,7 +141,7 @@ INSTANTIATE_TEST_SUITE_P(boundary, model_curves_reversed_hyperbola_jet_test_t,
 struct reversed_hyperbola_tangent_t
 {
     char const* name;
-    reversed_hyperbola_t::params_t<float_t> params;
+    reversed_hyperbola_params_t<float_t> params;
     float_t input_tangent;
     float_t expected;
 };
@@ -152,7 +152,7 @@ struct model_curves_reversed_hyperbola_tangent_test_t : model_curves_reversed_hy
 
 TEST_P(model_curves_reversed_hyperbola_tangent_test_t, origin_matches_reference)
 {
-    auto const sut = shaping::curve_evaluator_t{evaluator_t{GetParam().params}};
+    auto const sut = shaping::curve_evaluator_t{sut_t{GetParam().params}};
     EXPECT_DOUBLE_EQ(tangent(sut(jet_t{0.0, GetParam().input_tangent})), GetParam().expected);
 }
 
@@ -187,7 +187,7 @@ struct model_curves_reversed_hyperbola_domain_test_t : model_curves_reversed_hyp
                                                        WithParamInterface<float_t>
 {
     scalar_t pole = GetParam();
-    input_domain_t domain = evaluator_t{params_t{.pole_speed = pole, .numerator = 1.0}}.input_domain();
+    input_domain_t domain = sut_t{params_t{.pole_speed = pole, .numerator = 1.0}}.input_domain();
 };
 
 TEST_P(model_curves_reversed_hyperbola_domain_test_t, starts_at_origin)
@@ -212,7 +212,7 @@ INSTANTIATE_TEST_SUITE_P(poles, model_curves_reversed_hyperbola_domain_test_t,
 
 TEST_F(model_curves_reversed_hyperbola_test_t, smallest_pole_has_singleton_domain)
 {
-    auto const smallest = evaluator_t{params_t{.pole_speed = denorm_min, .numerator = 1.0}};
+    auto const smallest = sut_t{params_t{.pole_speed = denorm_min, .numerator = 1.0}};
     EXPECT_EQ(smallest.input_domain(), (input_domain_t{0.0, 0.0}));
 }
 
@@ -222,7 +222,7 @@ TEST_F(model_curves_reversed_hyperbola_test_t, smallest_pole_has_singleton_domai
 
 struct model_curves_reversed_hyperbola_integration_test_t : model_curves_reversed_hyperbola_test_t
 {
-    using curve_t = shaping::curve_evaluator_t<evaluator_t>;
+    using curve_t = shaping::curve_evaluator_t<sut_t>;
     using diagnostic_t = curve_t::diagnostic_t;
     using error_t = shaping::curve_evaluation_error_t;
     static_assert(is_curve<curve_t, scalar_t>);
@@ -239,7 +239,7 @@ struct model_curves_reversed_hyperbola_integration_test_t : model_curves_reverse
 
     static auto make_curve(scalar_t pole_speed, scalar_t numerator) -> curve_t
     {
-        return curve_t{evaluator_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
+        return curve_t{sut_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
     }
 
     scalar_t const last = std::nextafter(pole, scalar_t{0});
@@ -399,7 +399,7 @@ struct model_curves_reversed_hyperbola_valid_params_test_t : model_curves_revers
 // f(0) = c/a
 TEST_P(model_curves_reversed_hyperbola_valid_params_test_t, are_accepted)
 {
-    EXPECT_EQ((evaluator_t{params_t{.pole_speed = GetParam(), .numerator = GetParam()}}(scalar_t{0})), scalar_t{1});
+    EXPECT_EQ((sut_t{params_t{.pole_speed = GetParam(), .numerator = GetParam()}}(scalar_t{0})), scalar_t{1});
 }
 
 INSTANTIATE_TEST_SUITE_P(boundaries, model_curves_reversed_hyperbola_valid_params_test_t,
@@ -413,12 +413,12 @@ struct model_curves_reversed_hyperbola_invalid_param_test_t : model_curves_rever
 
 TEST_P(model_curves_reversed_hyperbola_invalid_param_test_t, pole_speed_asserts)
 {
-    EXPECT_DEATH((evaluator_t{params_t{.pole_speed = GetParam(), .numerator = 1.0}}), "a must be finite and positive");
+    EXPECT_DEATH((sut_t{params_t{.pole_speed = GetParam(), .numerator = 1.0}}), "a must be finite and positive");
 }
 
 TEST_P(model_curves_reversed_hyperbola_invalid_param_test_t, numerator_asserts)
 {
-    EXPECT_DEATH((evaluator_t{params_t{.pole_speed = 1.0, .numerator = GetParam()}}), "c must be finite and positive");
+    EXPECT_DEATH((sut_t{params_t{.pole_speed = 1.0, .numerator = GetParam()}}), "c must be finite and positive");
 }
 
 INSTANTIATE_TEST_SUITE_P(params, model_curves_reversed_hyperbola_invalid_param_test_t,

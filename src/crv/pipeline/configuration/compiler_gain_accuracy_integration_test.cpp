@@ -36,10 +36,10 @@ namespace {
 struct pipeline_compiler_integration_test_t : Test
 {
     using interpretation_t = model::curve_interpretation_t;
-    using synchronous_config_t = model::curves::synchronous_t::config_t;
-    using log_normal_config_t = model::curves::log_normal_t::config_t;
-    using smooth_gain_config_t = model::curves::smooth_gain_t::config_t;
-    using saturating_ramp_config_t = model::curves::saturating_ramp_t::config_t;
+    using synchronous_config_t = model::curves::synchronous_config_t;
+    using log_normal_config_t = model::curves::log_normal_config_t;
+    using smooth_gain_config_t = model::curves::smooth_gain_config_t;
+    using saturating_ramp_config_t = model::curves::saturating_ramp_config_t;
 
     model::device_t device;
     model::profile_t profile;
@@ -333,7 +333,7 @@ INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_flat_synchronous_tes
 struct saturating_ramp_case_t
 {
     std::string_view name;
-    model::curves::saturating_ramp_t::profile_t profile;
+    model::curves::saturating_ramp_profile_t profile;
     float_t baseline;
     float_t sharpness;
 
@@ -367,16 +367,16 @@ TEST_P(pipeline_compiler_saturating_ramp_accuracy_test_t, sensitivity)
 }
 
 saturating_ramp_case_t const saturating_ramp_cases[] = {
-    {"arctan_least_sharp", model::curves::saturating_ramp_t::profile_t::arctan, 1.0, 0.125},
-    {"arctan_sharpest", model::curves::saturating_ramp_t::profile_t::arctan, 1.0, 16.0},
-    {"tanh_least_sharp", model::curves::saturating_ramp_t::profile_t::tanh, 1.0, 0.125},
-    {"tanh_sharpest", model::curves::saturating_ramp_t::profile_t::tanh, 1.0, 16.0},
-    {"exponential_least_sharp", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 0.125},
-    {"exponential_unit_sharpness", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 1.0},
-    {"exponential_sharpest", model::curves::saturating_ramp_t::profile_t::exponential, 1.0, 16.0},
-    {"arctan_through_origin", model::curves::saturating_ramp_t::profile_t::arctan, 0.0, 1.0},
-    {"tanh_through_origin", model::curves::saturating_ramp_t::profile_t::tanh, 0.0, 1.0},
-    {"exponential_through_origin", model::curves::saturating_ramp_t::profile_t::exponential, 0.0, 1.0},
+    {"arctan_least_sharp", model::curves::saturating_ramp_profile_t::arctan, 1.0, 0.125},
+    {"arctan_sharpest", model::curves::saturating_ramp_profile_t::arctan, 1.0, 16.0},
+    {"tanh_least_sharp", model::curves::saturating_ramp_profile_t::tanh, 1.0, 0.125},
+    {"tanh_sharpest", model::curves::saturating_ramp_profile_t::tanh, 1.0, 16.0},
+    {"exponential_least_sharp", model::curves::saturating_ramp_profile_t::exponential, 1.0, 0.125},
+    {"exponential_unit_sharpness", model::curves::saturating_ramp_profile_t::exponential, 1.0, 1.0},
+    {"exponential_sharpest", model::curves::saturating_ramp_profile_t::exponential, 1.0, 16.0},
+    {"arctan_through_origin", model::curves::saturating_ramp_profile_t::arctan, 0.0, 1.0},
+    {"tanh_through_origin", model::curves::saturating_ramp_profile_t::tanh, 0.0, 1.0},
+    {"exponential_through_origin", model::curves::saturating_ramp_profile_t::exponential, 0.0, 1.0},
 };
 INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accuracy_test_t,
     ValuesIn(saturating_ramp_cases), test_name_generator_t<saturating_ramp_case_t>{});

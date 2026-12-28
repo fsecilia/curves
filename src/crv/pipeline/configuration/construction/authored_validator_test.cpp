@@ -177,11 +177,12 @@ TEST_F(authored_validator_test_t, accepts_smooth_gain_while_curve_specific_valid
 
 struct authored_validator_saturating_ramp_test_t : authored_validator_test_t
 {
-    using saturating_ramp_t = model::curves::saturating_ramp_t;
+    using saturating_ramp_config_t = model::curves::saturating_ramp_config_t;
+    using saturating_ramp_profile_t = model::curves::saturating_ramp_profile_t;
 
     static constexpr auto nan = std::numeric_limits<float_t>::quiet_NaN();
 
-    saturating_ramp_t::config_t& config = std::get<3>(profile.curves.configs).specific;
+    saturating_ramp_config_t& config = std::get<3>(profile.curves.configs).specific;
 
     authored_validator_saturating_ramp_test_t()
     {
@@ -232,7 +233,7 @@ TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_sharpness)
 
 TEST_F(authored_validator_saturating_ramp_test_t, rejects_invalid_profile)
 {
-    config.profile.value(static_cast<saturating_ramp_t::profile_t>(99));
+    config.profile.value(static_cast<saturating_ramp_profile_t>(99));
     EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_profile);
 }
 

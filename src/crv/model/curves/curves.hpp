@@ -43,7 +43,7 @@ enum class curve_id_t
 ///
 /// *** Order here must match curve_id_t! ***
 using curve_configs_t
-    = std::tuple<synchronous_t::config_t, log_normal_t::config_t, smooth_gain_t::config_t, saturating_ramp_t::config_t>;
+    = std::tuple<synchronous_config_t, log_normal_config_t, smooth_gain_config_t, saturating_ramp_config_t>;
 constexpr auto curves_count = static_cast<int_t>(std::tuple_size_v<curve_configs_t>);
 
 } // namespace model::curves

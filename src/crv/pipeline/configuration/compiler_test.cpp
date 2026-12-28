@@ -258,8 +258,8 @@ struct difficult_sensitivity_case_t
 struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t,
                                                         WithParamInterface<difficult_sensitivity_case_t>
 {
-    using synchronous_config_t = model::curves::synchronous_t::config_t;
-    using smooth_gain_config_t = model::curves::smooth_gain_t::config_t;
+    using synchronous_config_t = model::curves::synchronous_config_t;
+    using smooth_gain_config_t = model::curves::smooth_gain_config_t;
 
     // selects a curve as a sensitivity, and returns its configuration for further authoring
     template <typename config_t> static auto activate(model::curves_t& curves) -> model::curve_config_t<config_t>&

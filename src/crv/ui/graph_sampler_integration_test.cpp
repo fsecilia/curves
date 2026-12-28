@@ -24,7 +24,7 @@ struct graph_sampler_integration_test_t : Test
 
 TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its_default_midpoint)
 {
-    auto const curve = model::curves::create_composed_curve<scalar_t>(model::curves::smooth_gain_t::config_t{});
+    auto const curve = model::curves::create_composed_curve<scalar_t>(model::curves::smooth_gain_config_t{});
     sampler.update(curve, 0.0, 10.0, 1);
 
     ASSERT_TRUE(sampler.result());
@@ -40,7 +40,7 @@ TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its
 
 TEST_F(graph_sampler_integration_test_t, reports_invalid_log_normal_preview_and_recovers_after_edit)
 {
-    auto config = model::curves::log_normal_t::config_t{};
+    auto config = model::curves::log_normal_config_t{};
     sampler.update(model::curves::create_composed_curve<scalar_t>(config), 0.0, 3.0, 3);
     ASSERT_TRUE(sampler.result());
     ASSERT_TRUE(sampler.result()->has_value());

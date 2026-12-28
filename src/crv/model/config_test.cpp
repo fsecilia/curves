@@ -31,7 +31,7 @@ TEST(model_test, round_trip)
     expected_root.profile.anisotropy.value(5.1);
     expected_root.profile.filter_halflife.value(200);
 
-    auto& synchronous = std::get<curve_config_t<curves::synchronous_t::config_t>>(expected_root.profile.curves.configs);
+    auto& synchronous = std::get<curve_config_t<curves::synchronous_config_t>>(expected_root.profile.curves.configs);
     synchronous.interpretation.value(curve_interpretation_t::gain);
     synchronous.common.scale.input.value(2.0);
     synchronous.common.scale.output.value(5.0);
@@ -46,7 +46,7 @@ TEST(model_test, round_trip)
     synchronous.specific.smooth.value(0.25);
     synchronous.specific.sync_speed.value(2.75);
 
-    auto& log_normal = std::get<curve_config_t<curves::log_normal_t::config_t>>(expected_root.profile.curves.configs);
+    auto& log_normal = std::get<curve_config_t<curves::log_normal_config_t>>(expected_root.profile.curves.configs);
     log_normal.common.scale.input.value(6.0);
     log_normal.common.scale.output.value(9.0);
     log_normal.common.offset.begin.value(2.0);
@@ -60,7 +60,7 @@ TEST(model_test, round_trip)
     log_normal.specific.accel_peak.value(7.0);
     log_normal.specific.max_accel.value(11.0);
 
-    auto& smooth_gain = std::get<curve_config_t<curves::smooth_gain_t::config_t>>(expected_root.profile.curves.configs);
+    auto& smooth_gain = std::get<curve_config_t<curves::smooth_gain_config_t>>(expected_root.profile.curves.configs);
     smooth_gain.interpretation.value(curve_interpretation_t::sensitivity);
     smooth_gain.common.scale.input.value(3.0);
     smooth_gain.common.scale.output.value(7.0);
@@ -76,7 +76,7 @@ TEST(model_test, round_trip)
     smooth_gain.specific.elasticity.value(1.25);
 
     auto& saturating_ramp
-        = std::get<curve_config_t<curves::saturating_ramp_t::config_t>>(expected_root.profile.curves.configs);
+        = std::get<curve_config_t<curves::saturating_ramp_config_t>>(expected_root.profile.curves.configs);
     saturating_ramp.interpretation.value(curve_interpretation_t::gain);
     saturating_ramp.common.scale.input.value(4.0);
     saturating_ramp.common.scale.output.value(8.0);
@@ -90,7 +90,7 @@ TEST(model_test, round_trip)
     saturating_ramp.specific.limit.value(4.0);
     saturating_ramp.specific.slope.value(0.3);
     saturating_ramp.specific.sharpness.value(2.5);
-    saturating_ramp.specific.profile.value(curves::saturating_ramp_t::profile_t::arctan);
+    saturating_ramp.specific.profile.value(curves::saturating_ramp_profile_t::arctan);
 
     // graphs no longer same
     EXPECT_NE(expected_root, actual_root);

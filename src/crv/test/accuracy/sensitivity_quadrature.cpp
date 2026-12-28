@@ -138,11 +138,11 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
     };
 }
 
-using synchronous_params_t = model::curves::synchronous_t::params_t<scalar_t>;
+using synchronous_params_t = model::curves::synchronous_params_t<scalar_t>;
 
 auto make_synchronous(synchronous_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    auto config = model::curves::synchronous_t::config_t{};
+    auto config = model::curves::synchronous_config_t{};
     config.motivity.value(params.motivity);
     config.gamma.value(params.gamma);
     config.smooth.value(params.smooth);
@@ -169,11 +169,11 @@ auto make_synchronous(synchronous_params_t const& params, shaping_t const& shapi
         config, shaping, curve, log_center, rate);
 }
 
-using smooth_gain_params_t = model::curves::smooth_gain_t::params_t<scalar_t>;
+using smooth_gain_params_t = model::curves::smooth_gain_params_t<scalar_t>;
 
 auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    auto config = model::curves::smooth_gain_t::config_t{};
+    auto config = model::curves::smooth_gain_config_t{};
     config.g_t.value(params.g_t);
     config.g_f.value(params.g_f);
     config.v_50.value(params.v_50);
@@ -198,7 +198,7 @@ auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shapi
 
 // authored parameters
 //
-// Unlike the other curves, log_normal_t::params_t replaces the last two with values derived from them.
+// Unlike the other curves, model::curves::log_normal_params_t replaces the last two with values derived from them.
 struct log_normal_params_t
 {
     scalar_t baseline;
@@ -209,7 +209,7 @@ struct log_normal_params_t
 
 auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    using config_t = model::curves::log_normal_t::config_t;
+    using config_t = model::curves::log_normal_config_t;
     using curve_t = config_t::curve_t<scalar_t>;
     auto config = config_t{};
     config.baseline.value(params.baseline);

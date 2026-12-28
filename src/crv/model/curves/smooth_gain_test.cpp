@@ -14,10 +14,10 @@ namespace crv::model::curves {
 namespace {
 
 using real_t = float_t;
-using params_t = smooth_gain_t::params_t<real_t>;
-using evaluator_t = smooth_gain_t::evaluator_t<real_t>;
+using params_t = smooth_gain_params_t<real_t>;
+using sut_t = smooth_gain_t<real_t>;
 
-static_assert(is_curve<evaluator_t, real_t>);
+static_assert(is_curve<sut_t, real_t>);
 
 struct smooth_gain_test_t : Test
 {
@@ -29,7 +29,7 @@ struct smooth_gain_test_t : Test
     static constexpr auto tolerance = real_t{1e-12};
 
     params_t const params{g_t, g_f, v_50, elasticity};
-    evaluator_t const sut{params};
+    sut_t const sut{params};
 };
 
 TEST_F(smooth_gain_test_t, returns_tracking_gain_at_origin)
@@ -102,7 +102,7 @@ TEST_F(smooth_gain_test_t, has_no_interior_critical_points)
 
 TEST_F(smooth_gain_test_t, config_converts_to_params)
 {
-    auto const config = smooth_gain_t::config_t{
+    auto const config = smooth_gain_config_t{
         .g_t{"g_t", 0.75},
         .g_f{"g_f", 3.0},
         .v_50{"v_50", 12.0},

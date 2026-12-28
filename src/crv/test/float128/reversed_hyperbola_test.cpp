@@ -22,12 +22,12 @@ struct float128_curves_reversed_hyperbola_test_t : Test
     using jet_t = crv::jet_t<scalar_t>;
     using limits_t = std::numeric_limits<scalar_t>;
 
-    using params_t = reversed_hyperbola_t::params_t<scalar_t>;
-    using evaluator_t = reversed_hyperbola_t::evaluator_t<scalar_t>;
-    using curve_t = shaping::curve_evaluator_t<evaluator_t>;
+    using params_t = reversed_hyperbola_params_t<scalar_t>;
+    using sut_t = reversed_hyperbola_t<scalar_t>;
+    using curve_t = shaping::curve_evaluator_t<sut_t>;
     using diagnostic_t = curve_t::diagnostic_t;
     using error_t = shaping::curve_evaluation_error_t;
-    static_assert(is_curve<evaluator_t, scalar_t>);
+    static_assert(is_curve<sut_t, scalar_t>);
     static_assert(is_curve<curve_t, scalar_t>);
 
     static constexpr auto max = limits_t::max();
@@ -45,7 +45,7 @@ struct float128_curves_reversed_hyperbola_test_t : Test
 
     static auto make_curve(scalar_t pole_speed, scalar_t numerator) -> curve_t
     {
-        return curve_t{evaluator_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
+        return curve_t{sut_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
     }
 
     // 2^(max_exponent*numerator/16)

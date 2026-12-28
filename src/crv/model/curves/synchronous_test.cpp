@@ -14,7 +14,7 @@
 namespace crv::model::curves {
 
 template <std::floating_point real_t>
-auto operator<<(std::ostream& out, synchronous_t::params_t<real_t> const& src) -> std::ostream&
+auto operator<<(std::ostream& out, synchronous_params_t<real_t> const& src) -> std::ostream&
 {
     return out << "{motivity = " << src.motivity << ", gamma = " << src.gamma << ", smooth = " << src.smooth
                << ", sync_speed = " << src.sync_speed << "}";
@@ -23,9 +23,9 @@ auto operator<<(std::ostream& out, synchronous_t::params_t<real_t> const& src) -
 namespace {
 
 using real_t = float_t;
-using params_t = synchronous_t::params_t<real_t>;
-using evaluator_t = synchronous_t::evaluator_t<real_t>;
-using complex_evaluator_t = synchronous_t::evaluator_t<std::complex<real_t>>;
+using params_t = synchronous_params_t<real_t>;
+using sut_t = synchronous_t<real_t>;
+using complex_sut_t = synchronous_t<std::complex<real_t>>;
 
 constexpr auto df = real_t{1.3};
 
@@ -45,7 +45,7 @@ struct model_curves_synchronous_vector_test_t : TestWithParam<vector_t>
 {
     params_t const& params = GetParam().params;
 
-    evaluator_t const eval{params};
+    sut_t const eval{params};
 
     real_t const p = params.sync_speed;
     real_t const g = params.gamma;
@@ -134,9 +134,9 @@ INSTANTIATE_TEST_SUITE_P(
 // below x_origin_limit_threshold the curve has saturated to its floor: f = 1/m, not NaN, and every derivative is zero
 struct model_curves_synchronous_origin_test_t : Test
 {
-    evaluator_t const eval{params_t{2.0, 3.0, 0.5, 5.0}};
+    sut_t const eval{params_t{2.0, 3.0, 0.5, 5.0}};
 
-    real_t const x = evaluator_t::calc_x_origin_limit_threshold();
+    real_t const x = sut_t::calc_x_origin_limit_threshold();
     static constexpr auto tolerance = 1e-15;
 };
 
@@ -191,7 +191,7 @@ TEST_F(model_curves_synchronous_origin_test_t, largest_finite_scalar_input_evalu
 
 struct model_curves_synchronous_unit_motivity_test_t : Test
 {
-    evaluator_t const eval{params_t{1.0, 3.0, 0.5, 5.0}};
+    sut_t const eval{params_t{1.0, 3.0, 0.5, 5.0}};
 };
 
 TEST_F(model_curves_synchronous_unit_motivity_test_t, value_is_constant_one)
@@ -211,7 +211,7 @@ TEST_F(model_curves_synchronous_unit_motivity_test_t, jet_derivative_is_zero)
 // each derivative order is differentiated by complex-step and compared to the next order down
 struct model_curves_synchronous_consistency_test_t : model_curves_synchronous_vector_test_t
 {
-    complex_evaluator_t const ceval{params};
+    complex_sut_t const ceval{params};
 
     // multipliers of p giving x on both sides of the cusp
     //
@@ -327,7 +327,7 @@ INSTANTIATE_TEST_SUITE_P(
 struct model_curves_synchronous_critical_points_test_t : Test
 {
     static constexpr auto sync_speed = 5.0;
-    evaluator_t const eval{params_t{2.0, 3.0, 0.5, sync_speed}};
+    sut_t const eval{params_t{2.0, 3.0, 0.5, sync_speed}};
 };
 
 TEST_F(model_curves_synchronous_critical_points_test_t, smooth_limits_leave_only_cusp)
@@ -343,7 +343,7 @@ TEST(model_curves_synchronous_test, to_params_is_passthrough)
 {
     auto const expected = params_t{.motivity = 2.0, .gamma = 3.0, .smooth = 0.33, .sync_speed = 5.0};
 
-    auto input = synchronous_t::config_t{};
+    auto input = synchronous_config_t{};
     input.motivity.value(expected.motivity);
     input.gamma.value(expected.gamma);
     input.smooth.value(expected.smooth);

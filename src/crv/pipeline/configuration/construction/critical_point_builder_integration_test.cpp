@@ -288,10 +288,9 @@ struct critical_point_builder_composed_curve_test_t : critical_point_builder_int
                                                       WithParamInterface<model::curve_interpretation_t>
 {
     using interpretation_t = model::curve_interpretation_t;
-    using synchronous_t = model::curves::synchronous_t;
-    using evaluator_t = synchronous_t::evaluator_t<scalar_t>;
+    using synchronous_t = model::curves::synchronous_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
-    using scaled_curve_t = shaping::input_affine_curve_t<input_affine_t, evaluator_t>;
+    using scaled_curve_t = shaping::input_affine_curve_t<input_affine_t, synchronous_t>;
     using warp_t = shaping::transforms::domain_warp_t<scalar_t, shaping::transitions::smootherstep_t>;
     using warped_curve_t = shaping::domain_warp_curve_t<warp_t, scaled_curve_t>;
 
@@ -302,11 +301,11 @@ struct critical_point_builder_composed_curve_test_t : critical_point_builder_int
 
     static auto compose() -> warped_curve_t
     {
-        auto config = synchronous_t::config_t{};
+        auto config = model::curves::synchronous_config_t{};
         config.sync_speed.value(sync_speed);
         return {warp_t::construct(offset, width, {}).value(),
-            scaled_curve_t{
-                input_affine_t::construct(scale, 0).value(), evaluator_t{model::curves::to_params<scalar_t>(config)}}};
+            scaled_curve_t{input_affine_t::construct(scale, 0).value(),
+                synchronous_t{model::curves::to_params<scalar_t>(config)}}};
     }
 
     // reports the authored gain, integrating a sensitivity over panels that shrink toward the shared point

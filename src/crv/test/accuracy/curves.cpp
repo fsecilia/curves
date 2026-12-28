@@ -47,7 +47,7 @@ struct curves_test_t
     {
         using range_t = sweep_range_t<in_t>;
 
-        auto curve_config = model::curves::synchronous_t::config_t{};
+        auto curve_config = model::curves::synchronous_config_t{};
         curve_config.motivity.value(21.0);
         curve_config.gamma.value(1.25);
         curve_config.smooth.value(0.25);

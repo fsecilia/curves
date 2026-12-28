@@ -1196,8 +1196,8 @@ TEST_F(gain_compiler_session_test_t, polynomial_overflow_sends_nothing_and_corre
 // are the production ones.
 struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 {
-    using expm1_t = model::curves::expm1_t::evaluator_t<scalar_t>;
-    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t::evaluator_t<scalar_t>;
+    using expm1_t = model::curves::expm1_t<scalar_t>;
+    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t<scalar_t>;
     using polynomial_error_t = spline::segment_polynomial_error_t<scalar_t, x_t>;
     using polynomial_reason_t = spline::segment_polynomial_error_reason_t;
 

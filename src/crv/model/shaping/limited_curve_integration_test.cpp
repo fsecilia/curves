@@ -24,8 +24,8 @@ struct shaping_limited_curve_power_law_integration_test_t : Test
     using transition_t = transitions::smoothstep_t;
     using upper_t = transforms::upper_limiter_t<scalar_t, transition_t>;
     using lower_t = transforms::lower_limiter_t<scalar_t, transition_t>;
-    using power_law_t = model::curves::power_law_t::evaluator_t<scalar_t>;
-    using params_t = model::curves::power_law_t::params_t<scalar_t>;
+    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using params_t = model::curves::power_law_params_t<scalar_t>;
 
     static constexpr auto smoothstep_half_integral = scalar_t{3.0 / 32.0};
 

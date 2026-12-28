@@ -14,7 +14,7 @@
 namespace crv::model::curves {
 
 template <std::floating_point real_t>
-auto operator<<(std::ostream& out, log_normal_t::params_t<real_t> const& src) -> std::ostream&
+auto operator<<(std::ostream& out, log_normal_params_t<real_t> const& src) -> std::ostream&
 {
     return out << "{baseline = " << src.baseline << ", limit = " << src.limit << ", mu = " << src.mu
                << ", sigma = " << src.sigma << "}";
@@ -23,9 +23,9 @@ auto operator<<(std::ostream& out, log_normal_t::params_t<real_t> const& src) ->
 namespace {
 
 using real_t = float_t;
-using params_t = log_normal_t::params_t<real_t>;
-using evaluator_t = log_normal_t::evaluator_t<real_t>;
-using complex_evaluator_t = log_normal_t::evaluator_t<std::complex<real_t>>;
+using params_t = log_normal_params_t<real_t>;
+using sut_t = log_normal_t<real_t>;
+using complex_sut_t = log_normal_t<std::complex<real_t>>;
 
 auto const df = real_t{1.3};
 
@@ -98,11 +98,11 @@ struct model_curves_log_normal_math_test_t : TestWithParam<vector_t>
     // largest x strictly below the saturation branch's exclusive threshold
     auto x_below_threshold() const noexcept -> real_t
     {
-        return std::nextafter(static_cast<real_t>(evaluator_t::x_origin_saturation_threshold), real_t{0});
+        return std::nextafter(static_cast<real_t>(sut_t::x_origin_saturation_threshold), real_t{0});
     }
 
-    evaluator_t const sut{params};
-    complex_evaluator_t const complex_sut{params};
+    sut_t const sut{params};
+    complex_sut_t const complex_sut{params};
 };
 
 //
@@ -212,25 +212,25 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(model_curves_log_normal_domain_test_t, contains_lowest_finite_input)
 {
-    auto const eval = evaluator_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
     EXPECT_TRUE(eval.input_domain().contains(std::numeric_limits<real_t>::lowest()));
 }
 
 TEST(model_curves_log_normal_domain_test_t, contains_largest_finite_input)
 {
-    auto const eval = evaluator_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
     EXPECT_TRUE(eval.input_domain().contains(std::numeric_limits<real_t>::max()));
 }
 
 TEST(model_curves_log_normal_domain_test_t, lowest_finite_input_evaluates_finitely)
 {
-    auto const eval = evaluator_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
     EXPECT_TRUE(std::isfinite(eval(std::numeric_limits<real_t>::lowest())));
 }
 
 TEST(model_curves_log_normal_domain_test_t, largest_finite_input_evaluates_finitely)
 {
-    auto const eval = evaluator_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
     EXPECT_TRUE(std::isfinite(eval(std::numeric_limits<real_t>::max())));
 }
 
@@ -268,7 +268,7 @@ struct model_curves_log_normal_adapter_test_t : TestWithParam<adapter_vector_t>
     real_t expected_peak = GetParam().acceleration_peak;
     real_t expected_max_accel = GetParam().maximum_acceleration;
 
-    log_normal_t::config_t config{
+    log_normal_config_t config{
         .baseline{"baseline", baseline},
         .limit{"limit", limit},
         .accel_peak{"peak", expected_peak},
@@ -281,7 +281,7 @@ struct model_curves_log_normal_adapter_test_t : TestWithParam<adapter_vector_t>
     // saturation is independent of (mu, sigma), so the endpoints hold to full precision regardless of the solver
     static constexpr auto value_tolerance = 1e-12;
 
-    evaluator_t const sut{to_params<real_t>(config)};
+    sut_t const sut{to_params<real_t>(config)};
 };
 
 TEST_P(model_curves_log_normal_adapter_test_t, adapter_yields_correct_inflection_slope)

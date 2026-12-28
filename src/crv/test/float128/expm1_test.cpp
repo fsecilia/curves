@@ -21,12 +21,12 @@ struct float128_curves_expm1_test_t : Test
     using jet_t = crv::jet_t<scalar_t>;
     using limits_t = std::numeric_limits<scalar_t>;
 
-    using params_t = expm1_t::params_t<scalar_t>;
-    using evaluator_t = expm1_t::evaluator_t<scalar_t>;
-    using curve_t = shaping::curve_evaluator_t<evaluator_t>;
+    using params_t = expm1_params_t<scalar_t>;
+    using sut_t = expm1_t<scalar_t>;
+    using curve_t = shaping::curve_evaluator_t<sut_t>;
     using diagnostic_t = curve_t::diagnostic_t;
     using error_t = shaping::curve_evaluation_error_t;
-    static_assert(is_curve<evaluator_t, scalar_t>);
+    static_assert(is_curve<sut_t, scalar_t>);
     static_assert(is_curve<curve_t, scalar_t>);
 
     // With p = 1/4, the value overflows a little after the slope does. The log of the largest finite scalar is 11356.5.
@@ -50,7 +50,7 @@ struct float128_curves_expm1_test_t : Test
         EXPECT_LE(fabsq(actual - expected), 4 * limits_t::epsilon() * fabsq(expected)) << actual << " vs " << expected;
     }
 
-    curve_t const curve{evaluator_t{params_t{.speed_scale = p}}};
+    curve_t const curve{sut_t{params_t{.speed_scale = p}}};
 };
 
 TEST_F(float128_curves_expm1_test_t, origin_is_exact)
@@ -99,7 +99,7 @@ TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_where_slope_overflows
 // dx/p stays subnormal before it is multiplied by exp(11000), so it loses digits. The reference is exp(11000)*4/3.
 TEST_F(float128_curves_expm1_test_t, large_growth_restores_subnormal_tangent)
 {
-    auto const sut = curve_t{evaluator_t{params_t{.speed_scale = 0.75Q}}};
+    auto const sut = curve_t{sut_t{params_t{.speed_scale = 0.75Q}}};
     auto const expected = 2.31334109237031801285123343646618912927143e4777Q * limits_t::denorm_min();
     expect_close(tangent(sut(jet_t{8250.0Q, -limits_t::denorm_min()})), -expected);
 }
@@ -109,12 +109,12 @@ TEST_F(float128_curves_expm1_test_t, origin_tangent_survives_subnormal_reciproca
 {
     auto const p = ldexpq(1.5Q, limits_t::max_exponent - 1);
     auto const expected = ldexpq(scalar_t{8} / 3, 1 - limits_t::max_exponent);
-    EXPECT_EQ(tangent(curve_t{evaluator_t{params_t{.speed_scale = p}}}(jet_t{0.0Q, 4.0Q})), expected);
+    EXPECT_EQ(tangent(curve_t{sut_t{params_t{.speed_scale = p}}}(jet_t{0.0Q, 4.0Q})), expected);
 }
 
 TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_at_smallest_scale)
 {
-    auto const sut = curve_t{evaluator_t{params_t{.speed_scale = limits_t::denorm_min()}}};
+    auto const sut = curve_t{sut_t{params_t{.speed_scale = limits_t::denorm_min()}}};
     EXPECT_TRUE(sut(jet_t{0.0Q, 0.0Q}) == (jet_t{0.0Q, 0.0Q}));
 }
 
@@ -131,7 +131,7 @@ TEST_F(float128_curves_expm1_test_t, overflowing_value_is_rejected_with_zero_tan
 
 TEST_F(float128_curves_expm1_test_t, final_coordinate_is_finite_at_largest_scale)
 {
-    expect_close(curve_t{evaluator_t{params_t{.speed_scale = limits_t::max()}}}(limits_t::max()), e - 1);
+    expect_close(curve_t{sut_t{params_t{.speed_scale = limits_t::max()}}}(limits_t::max()), e - 1);
 }
 
 // The float64 tests claim specific overflows. The same inputs stay finite here, so compare them with the float64 limit.
