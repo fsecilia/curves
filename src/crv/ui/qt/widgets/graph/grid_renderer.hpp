@@ -6,12 +6,13 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/ui/qt/lib.hpp>
 #include <QPainter>
 #include <QRectF>
 
 namespace crv {
 
-class grid_renderer_t
+class qt_ui_api grid_renderer_t
 {
 public:
     auto draw(QPainter* painter, QRectF const& screen_rect, QRectF const& domain) -> void;

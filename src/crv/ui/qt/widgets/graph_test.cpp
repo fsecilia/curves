@@ -288,6 +288,15 @@ TEST_F(graph_test_t, empty_variant_discards_painted_samples)
     paint();
 }
 
+// Without a curve, no sampling failure keeps the grid from being painted here.
+TEST_F(graph_test_t, absent_preview_paints_grid_in_unrepresentable_domain)
+{
+    make_domain_unrepresentable();
+
+    expect_empty_grid();
+    paint();
+}
+
 TEST_F(graph_test_t, paints_curve_after_absent_preview)
 {
     publish({});
