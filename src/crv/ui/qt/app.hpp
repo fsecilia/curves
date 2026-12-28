@@ -61,6 +61,7 @@ signals:
 
 private:
     auto load_active_curve_model() -> void;
+    auto update_curve() -> void;
     auto update_dpi_state() -> void;
     auto on_model_changed(QString path, QVariant const& value) -> void;
 
