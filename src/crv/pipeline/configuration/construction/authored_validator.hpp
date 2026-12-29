@@ -14,6 +14,7 @@
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/reflection/enum.hpp>
+#include <crv/reflection/param.hpp>
 #include <crv/tuple.hpp>
 #include <cmath>
 
@@ -103,12 +104,6 @@ template <typename t_half_life_builder_t> struct authored_validator_t
     }
 
 private:
-    template <typename param_t> static constexpr auto satisfies_constraint(param_t const& param) noexcept -> bool
-    {
-        auto const value = param.value();
-        return param.constraint()(value) == value;
-    }
-
     template <typename curve_config_t> auto validate_curve(curve_config_t const& curve_config) const -> result_t
     {
         auto const interpretation = curve_config.interpretation.value();

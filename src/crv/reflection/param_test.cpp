@@ -6,6 +6,7 @@
 #include "param.hpp"
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 
 namespace crv::reflection {
 namespace {
@@ -145,6 +146,34 @@ TEST_F(reflection_param_test_constructed_t,
     auto& actual = sut.reflect(mock_inspector);
 
     EXPECT_EQ(&mock_inspector, &actual);
+}
+
+//
+// satisfies_constraint
+//
+
+struct reflection_satisfies_constraint_test_t : Test
+{
+    using scalar_t = float_t;
+    using bounded_t = param_t<scalar_t, constraints::static_t<scalar_t, 1.0, 2.0>>;
+    using lower_bounded_t = param_t<scalar_t, constraints::static_lower_bound_t<scalar_t, 1.0>>;
+
+    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
+
+    static_assert(satisfies_constraint(bounded_t{"name", 1.0}));
+    static_assert(satisfies_constraint(bounded_t{"name", 1.5}));
+    static_assert(satisfies_constraint(bounded_t{"name", 2.0}));
+    static_assert(satisfies_constraint(param_t<int_t>{"name", 7}));
+};
+
+TEST_F(reflection_satisfies_constraint_test_t, rejects_nan_within_bounds)
+{
+    EXPECT_FALSE(satisfies_constraint(bounded_t{"name", nan}));
+}
+
+TEST_F(reflection_satisfies_constraint_test_t, rejects_nan_above_lower_bound)
+{
+    EXPECT_FALSE(satisfies_constraint(lower_bounded_t{"name", nan}));
 }
 
 } // namespace

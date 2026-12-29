@@ -55,4 +55,14 @@ private:
     constraint_t constraint_;
 };
 
+/// tests whether applying the param's own constraint would leave its value unchanged
+///
+/// A value can violate the constraint that admitted it. Clamping returns NaN unchanged, and NaN never equals itself, so
+/// NaN is always a violation.
+template <typename value_t, typename constraint_t>
+constexpr auto satisfies_constraint(param_t<value_t, constraint_t> const& param) noexcept -> bool
+{
+    return param.constraint()(param.value()) == param.value();
+}
+
 } // namespace crv::reflection
