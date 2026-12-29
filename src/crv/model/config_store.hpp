@@ -9,11 +9,20 @@
 #include <crv/model/config.hpp>
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/toml.hpp>
+#include <crv/serialization/toml/unread_settings.hpp>
 #include <filesystem>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace crv::model {
+
+/// config, and what its file contains that nothing read, such as misspelled names
+struct loaded_config_t
+{
+    root_t root;
+    std::vector<serialization::tomlpp::unread_setting_t> unread_settings;
+};
 
 /// loads and saves the config file
 class config_store_t
@@ -34,21 +43,21 @@ public:
     ///
     /// \throws io_x if the path cannot be checked
     /// \throws parse_x if the file cannot be read or is malformed
-    [[nodiscard]] auto load() const -> root_t
+    [[nodiscard]] auto load() const -> loaded_config_t
     {
-        auto root = root_t{};
-        if (file_exists()) deserializer_(path_, root);
-        return root;
+        auto result = loaded_config_t{};
+        if (file_exists()) result.unread_settings = deserializer_(path_, result.root);
+        return result;
     }
 
     /// reads the config; writes and returns the default if the file does not exist
     ///
     /// An existing file is never overwritten here, so loading cannot discard local edits.
-    [[nodiscard]] auto load_or_create() const -> root_t
+    [[nodiscard]] auto load_or_create() const -> loaded_config_t
     {
-        auto root = load();
-        if (!file_exists()) save(root);
-        return root;
+        auto result = load();
+        if (!file_exists()) save(result.root);
+        return result;
     }
 
     /// writes the config, creating the directory if needed

@@ -90,14 +90,20 @@ auto archive_t::create_empty_document() const -> document_t
     return {};
 }
 
-auto archive_t::create_reader_adapter(document_t const& document) const -> reader_adapter_t
+auto archive_t::create_reader_adapter(document_t const& document, read_nodes_t& read_nodes) const -> reader_adapter_t
 {
-    return reader_adapter_t{document};
+    return reader_adapter_t{document, read_nodes};
 }
 
 auto archive_t::create_writer_adapter(document_t& document) const -> writer_adapter_t
 {
     return writer_adapter_t{document};
+}
+
+auto archive_t::find_unread_settings(document_t const& document, read_nodes_t const& read_nodes) const
+    -> unread_settings_t
+{
+    return tomlpp::find_unread_settings(document, read_nodes);
 }
 
 auto archive_t::write_document(document_t const& document, std::ostream& out) const -> void

@@ -19,22 +19,30 @@ public:
         : archive_{std::move(archive)}, reader_factory_{std::move(reader_factory)}
     {}
 
-    template <typename reflected_t> auto operator()(std::filesystem::path const& path, reflected_t& obj) const -> void
+    using unread_settings_t = archive_t::unread_settings_t;
+
+    /// reads obj from path; returns what is in the document but was not read
+    template <typename reflected_t>
+    auto operator()(std::filesystem::path const& path, reflected_t& obj) const -> unread_settings_t
     {
-        deserialize(path, obj);
+        return deserialize(path, obj);
     }
 
-    template <typename reflected_t> auto operator()(std::istream& in, reflected_t& obj) const -> void
+    /// reads obj from in; returns what is in the document but was not read
+    template <typename reflected_t> auto operator()(std::istream& in, reflected_t& obj) const -> unread_settings_t
     {
-        deserialize(in, obj);
+        return deserialize(in, obj);
     }
 
 private:
-    template <typename in_t, typename reflected_t> auto deserialize(in_t&& in, reflected_t& obj) const -> void
+    template <typename in_t, typename reflected_t>
+    auto deserialize(in_t&& in, reflected_t& obj) const -> unread_settings_t
     {
         auto const document = archive_.read_document(std::forward<in_t>(in));
-        auto reader = reader_factory_.create_reader(archive_.create_reader_adapter(document));
+        auto read_nodes = typename archive_t::read_nodes_t{};
+        auto reader = reader_factory_.create_reader(archive_.create_reader_adapter(document, read_nodes));
         obj.reflect(reader);
+        return archive_.find_unread_settings(document, read_nodes);
     }
 
     archive_t archive_;

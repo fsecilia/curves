@@ -131,6 +131,8 @@ set(lib_files
     serialization/toml/error_reporting.hpp
     serialization/toml/reader_adapter.hpp
     serialization/toml/toml.hpp
+    serialization/toml/unread_settings.cpp
+    serialization/toml/unread_settings.hpp
     serialization/toml/writer_adapter.hpp
     serialization/writer.hpp
     spline/construction/curve_target.hpp
@@ -411,6 +413,7 @@ set(regression_test_files
     serialization/toml/concepts_test.cpp
     serialization/toml/error_reporting_test.cpp
     serialization/toml/reader_adapter_test.cpp
+    serialization/toml/unread_settings_test.cpp
     serialization/toml/writer_adapter_test.cpp
     serialization/writer_test.cpp
     spline/construction/curve_target_error_test.cpp

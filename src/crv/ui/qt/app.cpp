@@ -9,6 +9,7 @@
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/toml.hpp>
 #include <crv/ui/qt/curve_preview_construction.hpp>
+#include <QDebug>
 #include <QStandardPaths>
 #include <cstdio>
 #include <cstdlib>
@@ -64,7 +65,13 @@ static auto load_model(model::config_store_t& store, model::root_t& root) -> boo
 {
     try
     {
-        root = store.load_or_create();
+        auto loaded = store.load_or_create();
+        root = std::move(loaded.root);
+        for (auto const& setting : loaded.unread_settings)
+        {
+            qWarning().noquote() << QString::fromStdString(std::format(
+                "Config line {}: \"{}\" is not in use. Applying settings will remove it.", setting.line, setting.path));
+        }
         return true;
     }
     catch (serialization::parse_x const& exception)

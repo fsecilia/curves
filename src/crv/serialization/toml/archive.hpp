@@ -7,12 +7,14 @@
 
 #include <crv/lib.hpp>
 #include <crv/serialization/toml/reader_adapter.hpp>
+#include <crv/serialization/toml/unread_settings.hpp>
 #include <crv/serialization/toml/writer_adapter.hpp>
 #include <filesystem>
 #include <istream>
 #include <ostream>
 #include <string>
 #include <toml++/toml.hpp>
+#include <vector>
 
 namespace crv::serialization::tomlpp {
 
@@ -21,6 +23,8 @@ struct archive_t
     static constexpr auto file_extension = std::string_view{".toml"};
 
     using document_t = toml::table;
+    using read_nodes_t = tomlpp::read_nodes_t;
+    using unread_settings_t = std::vector<unread_setting_t>;
 
     /// comment written above every document, without comment markers; may span lines; omitted if empty
     std::string header = {};
@@ -39,8 +43,11 @@ struct archive_t
     /// \throws io_x if the file cannot be replaced
     auto write_document(document_t const& document, std::filesystem::path const& path) const -> void;
 
-    auto create_reader_adapter(document_t const& document) const -> reader_adapter_t;
+    /// creates an adapter that records what it reads in read_nodes
+    auto create_reader_adapter(document_t const& document, read_nodes_t& read_nodes) const -> reader_adapter_t;
     auto create_writer_adapter(document_t& document) const -> writer_adapter_t;
+
+    auto find_unread_settings(document_t const& document, read_nodes_t const& read_nodes) const -> unread_settings_t;
 };
 
 } // namespace crv::serialization::tomlpp

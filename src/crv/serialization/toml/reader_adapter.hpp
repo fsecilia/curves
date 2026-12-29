@@ -10,6 +10,7 @@
 #include <crv/reflection/enum.hpp>
 #include <crv/serialization/toml/concepts.hpp>
 #include <crv/serialization/toml/error_reporting.hpp>
+#include <crv/serialization/toml/unread_settings.hpp>
 #include <cmath>
 #include <concepts>
 #include <format>
@@ -20,10 +21,15 @@
 namespace crv::serialization::tomlpp {
 
 /// adapts toml reader to serialization::reader_t
+///
+/// It records the settings it reads and the sections it enters, so that a caller can find what nothing read.
 class reader_adapter_t
 {
 public:
-    explicit reader_adapter_t(toml::table const& table) noexcept : table_{table} {}
+    /// \pre table and read_nodes outlive this adapter and every section adapter it returns
+    explicit reader_adapter_t(toml::table const& table, read_nodes_t& read_nodes) noexcept
+        : table_{table}, read_nodes_{read_nodes}
+    {}
 
     /// reads dst under key if present; reports error if types do not match or value is not finite
     ///
@@ -49,6 +55,7 @@ public:
         }
 
         dst = std::move(*value);
+        read_nodes_.insert(node);
         return true;
     }
 
@@ -69,6 +76,7 @@ public:
         if (!value) report_error(std::format("invalid value \"{}\" for enum \"{}\"", *name, key), node->source());
 
         dst = *value;
+        read_nodes_.insert(node);
         return true;
     }
 
@@ -80,14 +88,18 @@ public:
     {
         if (auto* node = table_.get(key))
         {
-            if (auto* sub_table = node->as_table()) return reader_adapter_t{*sub_table};
-            else report_error(std::format("expected table/section for key \"{}\"", key), node->source());
+            auto* const sub_table = node->as_table();
+            if (!sub_table) report_error(std::format("expected table/section for key \"{}\"", key), node->source());
+
+            read_nodes_.insert(node);
+            return reader_adapter_t{*sub_table, read_nodes_};
         }
         return std::nullopt;
     }
 
 private:
     toml::table const& table_;
+    read_nodes_t& read_nodes_;
 };
 
 } // namespace crv::serialization::tomlpp

@@ -6,6 +6,7 @@
 #include "config_store.hpp"
 #include <crv/test/test.hpp>
 #include <fstream>
+#include <gmock/gmock.h>
 #include <iterator>
 #include <string>
 
@@ -40,7 +41,7 @@ struct config_store_integration_test_t : Test
 
 TEST_F(config_store_integration_test_t, load_returns_default_when_file_is_missing)
 {
-    EXPECT_EQ(sut.load(), root_t{});
+    EXPECT_EQ(sut.load().root, root_t{});
 }
 
 TEST_F(config_store_integration_test_t, load_does_not_create_file)
@@ -62,7 +63,7 @@ TEST_F(config_store_integration_test_t, save_creates_directory_and_round_trips)
 
     sut.save(root);
 
-    EXPECT_EQ(sut.load(), root);
+    EXPECT_EQ(sut.load().root, root);
 }
 
 // a file where the directory belongs
@@ -85,7 +86,7 @@ TEST_F(config_store_integration_test_t, load_throws_io_x_when_path_cannot_be_che
 
 TEST_F(config_store_integration_test_t, load_or_create_returns_default_when_file_is_missing)
 {
-    EXPECT_EQ(sut.load_or_create(), root_t{});
+    EXPECT_EQ(sut.load_or_create().root, root_t{});
 }
 
 TEST_F(config_store_integration_test_t, load_or_create_writes_default_when_file_is_missing)
@@ -93,13 +94,13 @@ TEST_F(config_store_integration_test_t, load_or_create_writes_default_when_file_
     static_cast<void>(sut.load_or_create());
 
     ASSERT_TRUE(std::filesystem::exists(path));
-    EXPECT_EQ(sut.load(), root_t{});
+    EXPECT_EQ(sut.load().root, root_t{});
 }
 
 TEST_F(config_store_integration_test_t, load_or_create_loads_existing_file)
 {
     write_file("[default_device]\ndpi = 1600\n");
-    EXPECT_EQ(sut.load_or_create().device.dpi.value(), 1600);
+    EXPECT_EQ(sut.load_or_create().root.device.dpi.value(), 1600);
 }
 
 // The comment, the unknown key, and the clamped value would all change if this wrote the file.
@@ -121,6 +122,30 @@ TEST_F(config_store_integration_test_t, load_or_create_leaves_malformed_file_unc
     EXPECT_THROW(static_cast<void>(sut.load_or_create()), serialization::parse_x);
 
     EXPECT_EQ(read_file(), contents);
+}
+
+TEST_F(config_store_integration_test_t, saved_file_is_read_completely)
+{
+    sut.save(root_t{});
+    EXPECT_THAT(sut.load().unread_settings, IsEmpty());
+}
+
+// a misspelled name, curves nested where they are not read, and a device that is not active
+TEST_F(config_store_integration_test_t, load_finds_unread_settings)
+{
+    write_file("active_device = 'desk'\n"
+               "[desk]\n"
+               "dpi = 800\n"
+               "rotaton = 3.0\n"
+               "[default_profile.curves.configs.synchronous]\n"
+               "gamma = 7.0\n"
+               "[travel]\n"
+               "dpi = 1600\n");
+
+    using setting_t = serialization::tomlpp::unread_setting_t;
+    EXPECT_THAT(sut.load().unread_settings,
+        ElementsAre(Field(&setting_t::path, "desk.rotaton"), Field(&setting_t::path, "default_profile.curves.configs"),
+            Field(&setting_t::path, "travel")));
 }
 
 } // namespace
