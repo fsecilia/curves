@@ -62,11 +62,12 @@ struct reference_case_t
 struct model_curves_saturating_ramp_reference_test_t : model_curves_saturating_ramp_test_t,
                                                        WithParamInterface<reference_case_t>
 {
-    sut_t const sut{params_t{.baseline = 1.0,
-        .limit = 3.0,
-        .slope = 0.25,
-        .sharpness = GetParam().sharpness,
-        .profile = GetParam().profile}};
+    sut_t const sut = sut_t::construct(params_t{.baseline = 1.0,
+                                           .limit = 3.0,
+                                           .slope = 0.25,
+                                           .sharpness = GetParam().sharpness,
+                                           .profile = GetParam().profile})
+                          .value();
 };
 
 TEST_P(model_curves_saturating_ramp_reference_test_t, value)
@@ -147,8 +148,8 @@ struct model_curves_saturating_ramp_vector_test_t : model_curves_saturating_ramp
     real_t const delta = params.limit - params.baseline;
     real_t const knee = delta / params.slope;
 
-    sut_t const sut{params};
-    complex_sut_t const complex_sut{params};
+    sut_t const sut = sut_t::construct(params).value();
+    complex_sut_t const complex_sut = complex_sut_t::construct(params).value();
 
     // multipliers of the knee, on both sides of it
     static constexpr real_t multipliers[] = {1e-6, 1e-3, 0.1, 0.5, 0.9, 1.0, 1.1, 2.0, 10.0, 1e3, 1e6};
@@ -268,8 +269,9 @@ struct model_curves_saturating_ramp_range_test_t : model_curves_saturating_ramp_
     static constexpr auto limit = real_t{2};
     static constexpr auto slope = real_t{0.5};
 
-    sut_t const sut{
-        params_t{.baseline = 0.0, .limit = limit, .slope = slope, .sharpness = 16.0, .profile = GetParam()}};
+    sut_t const sut = sut_t::construct(
+        params_t{.baseline = 0.0, .limit = limit, .slope = slope, .sharpness = 16.0, .profile = GetParam()})
+                          .value();
 };
 
 TEST_P(model_curves_saturating_ramp_range_test_t, keeps_initial_ramp_when_z_underflows)
@@ -295,22 +297,94 @@ TEST_F(model_curves_saturating_ramp_test_t, exponential_with_unit_sharpness_matc
     static constexpr auto limit = real_t{1.5};
     static constexpr auto decay_rate = real_t{0.1};
     static constexpr auto x = real_t{7};
-    auto const sut = sut_t{params_t{1.0, limit, decay_rate, 1.0, profile_t::exponential}};
+    auto const sut = sut_t::construct(params_t{1.0, limit, decay_rate, 1.0, profile_t::exponential}).value();
 
     auto const expected = 1.0 + (limit - 1.0) * (1.0 - std::exp(-decay_rate * x / (limit - 1.0)));
     EXPECT_NEAR(sut(x), expected, tolerance);
 }
 
 //
-// invalid params
+// construction
 //
 
-// Validation rejects this, but a preview can evaluate it first. It must not look like a curve.
-TEST_F(model_curves_saturating_ramp_test_t, limit_below_baseline_is_nan)
+struct saturating_ramp_admission_t
 {
-    auto const sut = sut_t{params_t{2.0, 1.0, 0.1, 1.5, profile_t::exponential}};
-    EXPECT_TRUE(std::isnan(sut(5.0)));
+    char const* name;
+    saturating_ramp_params_t<float_t> params;
+};
+
+struct model_curves_saturating_ramp_admission_test_t : TestWithParam<saturating_ramp_admission_t>
+{
+    using sut_t = saturating_ramp_t<float_t>;
+};
+
+TEST_P(model_curves_saturating_ramp_admission_test_t, constructs_curve_from_baseline)
+{
+    auto const& params = GetParam().params;
+    auto const result = sut_t::construct(params);
+    ASSERT_TRUE(result);
+    EXPECT_EQ((*result)(0.0), params.baseline);
 }
+
+saturating_ramp_admission_t const saturating_ramp_admissions[] = {
+    {"zero_baseline", {0.0, 1.0, 0.1, 1.0, profile_t::exponential}},
+    {"smallest_rise", {1.0, 1.0 + std::numeric_limits<float_t>::epsilon(), 0.1, 1.0, profile_t::tanh}},
+    {"smallest_slope", {1.0, 1.5, std::numeric_limits<float_t>::denorm_min(), 1.0, profile_t::arctan}},
+    {"sharpness_below_authored_range", {1.0, 1.5, 0.1, 1e-3, profile_t::exponential}},
+    {"sharpness_above_authored_range", {1.0, 1.5, 0.1, 1e3, profile_t::exponential}},
+};
+INSTANTIATE_TEST_SUITE_P(params, model_curves_saturating_ramp_admission_test_t, ValuesIn(saturating_ramp_admissions),
+    test_name_generator_t<saturating_ramp_admission_t>{});
+
+struct saturating_ramp_rejection_t
+{
+    char const* name;
+    saturating_ramp_params_t<float_t> params;
+    saturating_ramp_error_t error;
+};
+
+struct model_curves_saturating_ramp_rejection_test_t : Test, WithParamInterface<saturating_ramp_rejection_t>
+{
+    using sut_t = saturating_ramp_t<float_t>;
+};
+
+TEST_P(model_curves_saturating_ramp_rejection_test_t, reports_reason)
+{
+    auto const result = sut_t::construct(GetParam().params);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+}
+
+auto saturating_ramp_rejections() -> std::vector<saturating_ramp_rejection_t>
+{
+    using limits_t = std::numeric_limits<float_t>;
+    using enum saturating_ramp_error_t;
+    auto constexpr nan = limits_t::quiet_NaN();
+    auto constexpr inf = limits_t::infinity();
+    auto constexpr denorm_min = limits_t::denorm_min();
+    auto constexpr profile = profile_t::exponential;
+
+    return {
+        {"baseline_nan", {nan, 1.5, 0.1, 1.0, profile}, baseline_not_finite},
+        {"baseline_infinity", {inf, 1.5, 0.1, 1.0, profile}, baseline_not_finite},
+        {"baseline_smallest_negative", {-denorm_min, 1.5, 0.1, 1.0, profile}, baseline_negative},
+        {"limit_nan", {1.0, nan, 0.1, 1.0, profile}, limit_not_finite},
+        {"limit_infinity", {1.0, inf, 0.1, 1.0, profile}, limit_not_finite},
+        {"limit_equals_baseline", {1.0, 1.0, 0.1, 1.0, profile}, limit_not_above_baseline},
+        {"limit_below_baseline", {2.0, 1.0, 0.1, 1.0, profile}, limit_not_above_baseline},
+        {"slope_nan", {1.0, 1.5, nan, 1.0, profile}, slope_not_finite},
+        {"slope_infinity", {1.0, 1.5, inf, 1.0, profile}, slope_not_finite},
+        {"slope_zero", {1.0, 1.5, 0.0, 1.0, profile}, slope_not_positive},
+        {"slope_smallest_negative", {1.0, 1.5, -denorm_min, 1.0, profile}, slope_not_positive},
+        {"sharpness_nan", {1.0, 1.5, 0.1, nan, profile}, sharpness_not_finite},
+        {"sharpness_infinity", {1.0, 1.5, 0.1, inf, profile}, sharpness_not_finite},
+        {"sharpness_zero", {1.0, 1.5, 0.1, 0.0, profile}, sharpness_not_positive},
+        {"profile_after_last", {1.0, 1.5, 0.1, 1.0, static_cast<profile_t>(3)}, profile_invalid},
+        {"profile_before_first", {1.0, 1.5, 0.1, 1.0, static_cast<profile_t>(-1)}, profile_invalid},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(params, model_curves_saturating_ramp_rejection_test_t, ValuesIn(saturating_ramp_rejections()),
+    test_name_generator_t<saturating_ramp_rejection_t>{});
 
 //
 // domain and critical points
@@ -318,7 +392,7 @@ TEST_F(model_curves_saturating_ramp_test_t, limit_below_baseline_is_nan)
 
 struct model_curves_saturating_ramp_default_test_t : model_curves_saturating_ramp_test_t
 {
-    sut_t const sut{to_params<real_t>(saturating_ramp_config_t{})};
+    sut_t const sut = sut_t::construct(to_params<real_t>(saturating_ramp_config_t{})).value();
 };
 
 TEST_F(model_curves_saturating_ramp_default_test_t, input_domain_starts_at_zero)

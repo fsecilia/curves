@@ -21,6 +21,7 @@
 #include <cmath>
 #include <complex>
 #include <concepts>
+#include <expected>
 #include <limits>
 #include <numbers>
 #include <utility>
@@ -50,6 +51,20 @@ template <std::floating_point real_t> struct saturating_ramp_params_t
     constexpr auto operator==(saturating_ramp_params_t const&) const noexcept -> bool = default;
 };
 
+/// reason that saturating_ramp_params_t do not define a curve
+enum class saturating_ramp_error_t : uint8_t
+{
+    baseline_not_finite,
+    baseline_negative,
+    limit_not_finite,
+    limit_not_above_baseline,
+    slope_not_finite,
+    slope_not_positive,
+    sharpness_not_finite,
+    sharpness_not_positive,
+    profile_invalid,
+};
+
 /// family of ramps that rise from a baseline and level off at a limit
 ///
 ///     delta = limit - baseline
@@ -77,8 +92,8 @@ template <std::floating_point real_t> struct saturating_ramp_params_t
 /// the limit, but the resulting sensitivity, f(x) + x*f'(x), overshoots it before settling. Only arctan with k <= 1
 /// avoids that.
 ///
-/// Params require slope > 0, sharpness > 0, and limit > baseline. The ui can preview a limit below the baseline
-/// before validation rejects it. That evaluates to NaN rather than to a plausible curve.
+/// \invariant All params are finite, baseline is nonnegative, limit is above baseline, slope and sharpness are
+/// positive, and profile is one of the enumerators.
 ///
 /// baseline temporarily duplicates common output anchoring, which is not finished: the authored graph does not show it
 /// yet. Remove baseline once anchoring covers it. A baseline of 0 must stay reachable, so the ramp can start at 0.
@@ -89,6 +104,23 @@ public:
     using real_t = real_type_t<scalar_t>;
     using params_t = saturating_ramp_params_t<real_t>;
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = saturating_ramp_error_t;
+    using construction_result_t = std::expected<saturating_ramp_t, error_t>;
+
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static auto construct(params_t const& params) -> construction_result_t
+    {
+        if (!std::isfinite(params.baseline)) return std::unexpected{error_t::baseline_not_finite};
+        if (params.baseline < real_t{0}) return std::unexpected{error_t::baseline_negative};
+        if (!std::isfinite(params.limit)) return std::unexpected{error_t::limit_not_finite};
+        if (params.limit <= params.baseline) return std::unexpected{error_t::limit_not_above_baseline};
+        if (!std::isfinite(params.slope)) return std::unexpected{error_t::slope_not_finite};
+        if (params.slope <= real_t{0}) return std::unexpected{error_t::slope_not_positive};
+        if (!std::isfinite(params.sharpness)) return std::unexpected{error_t::sharpness_not_finite};
+        if (params.sharpness <= real_t{0}) return std::unexpected{error_t::sharpness_not_positive};
+        if (!is_valid(params.profile)) return std::unexpected{error_t::profile_invalid};
+        return saturating_ramp_t{params};
+    }
 
     explicit saturating_ramp_t(params_t const& params) noexcept
         : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
@@ -190,6 +222,18 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    /// admits only named enumerators, which transition() relies on
+    static constexpr auto is_valid(saturating_ramp_profile_t profile) noexcept -> bool
+    {
+        switch (profile)
+        {
+            case saturating_ramp_profile_t::arctan:
+            case saturating_ramp_profile_t::tanh:
+            case saturating_ramp_profile_t::exponential: return true;
+        }
+        return false;
+    }
+
     /// F(z) and F'(z)
     struct transition_t
     {

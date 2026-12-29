@@ -26,14 +26,7 @@ using scalar_t = float_t;
 template <typename config_t> struct default_config_case_t
 {
     using curve_t = config_t::template curve_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t{to_params<scalar_t>(config_t{})}; }
-};
-
-/// constructs the default power law
-struct power_law_case_t
-{
-    using curve_t = power_law_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t::construct(to_params<scalar_t>(power_law_config_t{})).value(); }
+    static auto construct() -> curve_t { return curve_t::construct(to_params<scalar_t>(config_t{})).value(); }
 };
 
 /// constructs expm1 directly, because it has no config
@@ -65,7 +58,7 @@ template <typename case_t> struct evaluate_log_test_t : Test
     static_assert(is_log_native_curve<curve_t, scalar_t>);
 };
 
-using cases_t = Types<power_law_case_t, default_config_case_t<synchronous_config_t>,
+using cases_t = Types<default_config_case_t<power_law_config_t>, default_config_case_t<synchronous_config_t>,
     default_config_case_t<log_normal_config_t>, default_config_case_t<smooth_gain_config_t>, expm1_case_t,
     reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_config_t>>;
 TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
@@ -132,11 +125,12 @@ TEST_F(evaluate_log_below_normal_input_test_t, reversed_hyperbola_with_subnormal
 TEST_F(evaluate_log_below_normal_input_test_t, saturating_ramp_with_extreme_slope)
 {
     using params_t = saturating_ramp_params_t<scalar_t>;
-    auto const sut = saturating_ramp_t<scalar_t>{params_t{.baseline = 1.0,
-        .limit = 3.0,
-        .slope = 1e308,
-        .sharpness = 1.0,
-        .profile = saturating_ramp_profile_t::exponential}};
+    auto const sut = saturating_ramp_t<scalar_t>::construct(params_t{.baseline = 1.0,
+                                                                .limit = 3.0,
+                                                                .slope = 1e308,
+                                                                .sharpness = 1.0,
+                                                                .profile = saturating_ramp_profile_t::exponential})
+                         .value();
     expect_near_relative(sut.evaluate_log(jet_t{-709.0, 1.0}), jet_t{1.9115476713856197, 0.6622039207146093});
 }
 
@@ -213,8 +207,10 @@ struct saturating_ramp_evaluate_log_test_t
 TEST_P(saturating_ramp_evaluate_log_test_t, matches_linear_coordinate)
 {
     auto const [profile, param] = GetParam();
-    auto const sut = saturating_ramp_t<scalar_t>{saturating_ramp_params_t<scalar_t>{
-        .baseline = 1.0, .limit = 3.0, .slope = 0.25, .sharpness = param.sharpness, .profile = profile}};
+    auto const sut = saturating_ramp_t<scalar_t>::construct(
+        saturating_ramp_params_t<scalar_t>{
+            .baseline = 1.0, .limit = 3.0, .slope = 0.25, .sharpness = param.sharpness, .profile = profile})
+                         .value();
     auto const x = 8.0 * param.knee_multiple;
 
     auto const expected = sut(jet_t{x, 1.0});
