@@ -119,17 +119,6 @@ public:
         return result;
     }
 
-    explicit smooth_gain_t(params_t const& params) noexcept
-        : g_t_{params.g_t}, v_50_{params.v_50}, elasticity_{params.elasticity}
-    {
-        using std::log;
-
-        log_g_t_ = log(g_t_);
-        log_gain_delta_ = log(params.g_f) - log_g_t_;
-        log_v_50_ = log(v_50_);
-        k_ = scalar_t{4} * elasticity_ / log_gain_delta_;
-    }
-
     template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t
     {
         using std::exp;
@@ -173,6 +162,17 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    explicit smooth_gain_t(params_t const& params) noexcept
+        : g_t_{params.g_t}, v_50_{params.v_50}, elasticity_{params.elasticity}
+    {
+        using std::log;
+
+        log_g_t_ = log(g_t_);
+        log_gain_delta_ = log(params.g_f) - log_g_t_;
+        log_v_50_ = log(v_50_);
+        k_ = scalar_t{4} * elasticity_ / log_gain_delta_;
+    }
+
     /// evaluates the Hill/Naka-Rushton transition without forming z^k
     [[nodiscard]] auto transition_value(scalar_t log_input) const noexcept -> scalar_t
     {

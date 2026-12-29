@@ -102,15 +102,6 @@ public:
         return result;
     }
 
-    constexpr explicit synchronous_t(params_t const& params) noexcept
-        : m_{static_cast<scalar_t>(params.motivity)}, p_{static_cast<scalar_t>(params.sync_speed)},
-          g_{static_cast<scalar_t>(params.gamma)}, P_{log(p_)}, M_{std::log(m_)},
-          G_{params.motivity == real_t{1} ? scalar_t{} : g_ / M_},
-          k_{scalar_t{0.5} / static_cast<scalar_t>(params.smooth)}, r_{scalar_t{1} / k_},
-          unit_motivity_{params.motivity == real_t{1}},
-          u_cusp_threshold_{unit_motivity_ ? real_t{} : calc_u_cusp_threshold()}
-    {}
-
     template <typename value_t> constexpr auto operator()(value_t input) const noexcept -> value_t
     {
         // This implementation differs from the original slightly in form but not content. It supports jets, but
@@ -217,6 +208,15 @@ public:
     auto critical_points() const -> std::vector<scalar_t> { return {p_}; }
 
 private:
+    constexpr explicit synchronous_t(params_t const& params) noexcept
+        : m_{static_cast<scalar_t>(params.motivity)}, p_{static_cast<scalar_t>(params.sync_speed)},
+          g_{static_cast<scalar_t>(params.gamma)}, P_{log(p_)}, M_{std::log(m_)},
+          G_{params.motivity == real_t{1} ? scalar_t{} : g_ / M_},
+          k_{scalar_t{0.5} / static_cast<scalar_t>(params.smooth)}, r_{scalar_t{1} / k_},
+          unit_motivity_{params.motivity == real_t{1}},
+          u_cusp_threshold_{unit_motivity_ ? real_t{} : calc_u_cusp_threshold()}
+    {}
+
     /// value and its derivative with respect to s = log(x)
     struct log_result_t
     {

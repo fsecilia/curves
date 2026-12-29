@@ -109,11 +109,6 @@ public:
         return result;
     }
 
-    constexpr explicit log_normal_t(params_t const& params) noexcept
-        : baseline_{params.baseline}, scale_{params.limit - params.baseline}, mu_{params.mu},
-          dz_ds{scalar_t{1} / (params.sigma * sqrt2_)}
-    {}
-
     template <typename value_t> constexpr auto operator()(value_t input) const noexcept -> value_t
     {
         using std::log;
@@ -152,6 +147,11 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    constexpr explicit log_normal_t(params_t const& params) noexcept
+        : baseline_{params.baseline}, scale_{params.limit - params.baseline}, mu_{params.mu},
+          dz_ds{scalar_t{1} / (params.sigma * sqrt2_)}
+    {}
+
     // linear in log(x)
     constexpr auto calc_z(scalar_t s) const noexcept -> scalar_t { return (s - mu_) * dz_ds; }
 

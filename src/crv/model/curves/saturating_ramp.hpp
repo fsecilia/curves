@@ -122,12 +122,6 @@ public:
         return saturating_ramp_t{params};
     }
 
-    explicit saturating_ramp_t(params_t const& params) noexcept
-        : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
-          slope_{params.slope}, rate_{params.slope / delta_}, k_{params.sharpness}, r_{real_t{1} / params.sharpness},
-          log_rate_{std::log(params.slope) - std::log(delta_)}, profile_{params.profile}
-    {}
-
     template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t
     {
         // The two sides of the knee use different forms of the same function, because z = t^k leaves the range of
@@ -222,6 +216,12 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    explicit saturating_ramp_t(params_t const& params) noexcept
+        : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
+          slope_{params.slope}, rate_{params.slope / delta_}, k_{params.sharpness}, r_{real_t{1} / params.sharpness},
+          log_rate_{std::log(params.slope) - std::log(delta_)}, profile_{params.profile}
+    {}
+
     /// admits only named enumerators, which transition() relies on
     static constexpr auto is_valid(saturating_ramp_profile_t profile) noexcept -> bool
     {
