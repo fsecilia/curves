@@ -150,21 +150,6 @@ TEST_F(reflection_param_test_constructed_t,
 }
 
 //
-// satisfies_constraint
-//
-
-struct reflection_satisfies_constraint_test_t : Test
-{
-    using scalar_t = float_t;
-    using bounded_t = param_t<scalar_t, constraints::static_t<scalar_t, 1.0, 2.0>>;
-
-    static_assert(bounded_t{"name", 1.0}.satisfies_constraint());
-    static_assert(bounded_t{"name", 1.5}.satisfies_constraint());
-    static_assert(bounded_t{"name", 2.0}.satisfies_constraint());
-    static_assert(param_t<int_t>{"name", 7}.satisfies_constraint());
-};
-
-//
 // finite precondition
 //
 // These are debug assertions. Release builds do not check them.

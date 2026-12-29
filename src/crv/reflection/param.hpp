@@ -54,12 +54,6 @@ public:
 
     constexpr auto constraint() const noexcept -> constraint_t const& { return constraint_; }
 
-    /// tests whether applying the constraint again would leave the value unchanged
-    ///
-    /// A value can violate the constraint that admitted it. Clamping returns NaN unchanged, and NaN never equals
-    /// itself, so NaN is always a violation.
-    constexpr auto satisfies_constraint() const noexcept -> bool { return constraint_(value_) == value_; }
-
     constexpr auto reflect(this auto&& self, auto&& inspector) -> decltype(auto)
     {
         inspector.inspect(std::forward<decltype(self)>(self));

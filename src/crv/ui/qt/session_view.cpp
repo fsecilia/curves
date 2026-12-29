@@ -59,12 +59,6 @@ static auto authored_error_message(authored_error_t const& result) -> QString
         case error_t::dpi: return QString::fromStdString(CRV_TR("Device DPI must be greater than zero."));
         case error_t::output_dpi:
             return QString::fromStdString(CRV_TR("Output DPI is outside the supported range for this device DPI."));
-        case error_t::rotation:
-            return QString::fromStdString(CRV_TR("Device rotation is outside the supported range."));
-        case error_t::anisotropy:
-            return QString::fromStdString(CRV_TR("Profile anisotropy is outside the supported range."));
-        case error_t::filter_half_life:
-            return QString::fromStdString(CRV_TR("Filter half-life is outside the supported range."));
         case error_t::filter_half_life_underflow:
             return QString::fromStdString(CRV_TR("Filter half-life is too small to represent at runtime."));
         case error_t::curve_id: return QString::fromStdString(CRV_TR("The selected curve is invalid."));
@@ -72,12 +66,8 @@ static auto authored_error_message(authored_error_t const& result) -> QString
             return QString::fromStdString(CRV_TR("The selected curve interpretation is invalid."));
         case error_t::unsupported_shaping:
             return QString::fromStdString(CRV_TR("The selected shaping configuration is not supported."));
-        case error_t::output_scale:
-            return QString::fromStdString(CRV_TR("Output scale is outside the supported range."));
         case error_t::positioning_mode:
             return QString::fromStdString(CRV_TR("The selected output positioning mode is invalid."));
-        case error_t::positioning_height:
-            return QString::fromStdString(CRV_TR("Output positioning height is outside the supported range."));
         case error_t::fixed_anchor_negative:
             return QString::fromStdString(CRV_TR("A fixed output anchor cannot be negative."));
     }

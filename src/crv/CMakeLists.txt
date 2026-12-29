@@ -303,7 +303,6 @@ set(regression_test_files
     model/config_test.cpp
     model/domain_test.cpp
     model/curves/authored_curve_test.cpp
-    model/curves/authored_parameter_test.cpp
     model/curves/concepts_test.cpp
     model/curves/expm1_test.cpp
     model/curves/log_normal_test.cpp

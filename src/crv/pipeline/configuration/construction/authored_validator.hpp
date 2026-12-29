@@ -18,16 +18,11 @@ enum class authored_validation_error_t : uint8_t
     none,
     dpi,
     output_dpi,
-    rotation,
-    anisotropy,
-    filter_half_life,
     filter_half_life_underflow,
     curve_id,
     curve_interpretation,
     unsupported_shaping,
-    output_scale,
     positioning_mode,
-    positioning_height,
     fixed_anchor_negative,
 };
 
@@ -41,6 +36,8 @@ struct authored_validation_result_t
 
 // validates the device, the profile, the active curve selection, and what every curve config shares
 //
+// Parameters already apply their own constraints, so this checks only what those constraints allow.
+//
 // It does not check whether the active curve exists for its specific config. Only the curve knows that, so
 // authored_curve_factory_t reports it when the gain is compiled.
 template <typename t_half_life_builder_t> struct authored_validator_t
@@ -52,21 +49,12 @@ template <typename t_half_life_builder_t> struct authored_validator_t
 
     auto operator()(model::device_t const& device, model::profile_t const& profile) const -> result_t
     {
-        if (!device.dpi.satisfies_constraint() || device.dpi.value() == 0)
-        {
-            return {.error = authored_validation_error_t::dpi};
-        }
-        if (!profile.output_dpi.satisfies_constraint() || profile.output_dpi.value() == 0
+        if (device.dpi.value() == 0) return {.error = authored_validation_error_t::dpi};
+        if (profile.output_dpi.value() == 0
             || static_cast<uint128_t>(profile.output_dpi.value())
                 > static_cast<uint128_t>(device.dpi.value()) * pipeline_t::max_output_scale)
         {
             return {.error = authored_validation_error_t::output_dpi};
-        }
-        if (!device.rotation.satisfies_constraint()) return {.error = authored_validation_error_t::rotation};
-        if (!profile.anisotropy.satisfies_constraint()) return {.error = authored_validation_error_t::anisotropy};
-        if (!profile.filter_halflife.satisfies_constraint())
-        {
-            return {.error = authored_validation_error_t::filter_half_life};
         }
         if (profile.filter_halflife.value() > 0
             && build_half_life(profile.filter_halflife.value()) == pipeline_t::duration_t{})
@@ -107,12 +95,6 @@ private:
             || config.ceiling != defaults.ceiling)
         {
             return {.error = authored_validation_error_t::unsupported_shaping};
-        }
-
-        if (!config.scale.output.satisfies_constraint()) return {.error = authored_validation_error_t::output_scale};
-        if (!config.anchor.height.satisfies_constraint())
-        {
-            return {.error = authored_validation_error_t::positioning_height};
         }
 
         if (config.anchor.mode.value() != model::anchor_mode_t::offset

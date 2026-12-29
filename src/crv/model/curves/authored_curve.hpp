@@ -25,9 +25,9 @@ using authored_curve_error_t = std::variant<authored_parameter_error_t, synchron
 
 /// creates the concrete curve that a specific config authors
 ///
-/// This is the only route from an authored config to a curve. It checks the authored constraints, converts the config
-/// to the curve's own params, and lets the curve admit or reject them. The compiler and the preview share it, so they
-/// accept the same configs for the same reasons.
+/// This is the only route from an authored config to a curve. It converts the config to the curve's own params and lets
+/// the curve admit or reject them. The compiler and the preview share it, so they accept the same configs for the same
+/// reasons.
 template <std::floating_point t_scalar_t> struct authored_curve_factory_t
 {
     using scalar_t = t_scalar_t;
@@ -38,7 +38,6 @@ template <std::floating_point t_scalar_t> struct authored_curve_factory_t
 
     template <typename config_t> [[nodiscard]] auto operator()(config_t const& config) const -> result_t<config_t>
     {
-        if (auto const error = find_authored_parameter_error(config)) return std::unexpected{error_t{*error}};
         return create_from<config_t>(to_params<scalar_t>(config));
     }
 
