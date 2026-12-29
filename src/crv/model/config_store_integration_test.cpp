@@ -66,5 +66,45 @@ TEST_F(config_store_integration_test_t, save_creates_directory_and_round_trips)
     EXPECT_EQ(sut.load(), root);
 }
 
+TEST_F(config_store_integration_test_t, load_or_create_returns_default_when_file_is_missing)
+{
+    EXPECT_EQ(sut.load_or_create(), root_t{});
+}
+
+TEST_F(config_store_integration_test_t, load_or_create_writes_default_when_file_is_missing)
+{
+    static_cast<void>(sut.load_or_create());
+
+    ASSERT_TRUE(std::filesystem::exists(path));
+    EXPECT_EQ(sut.load(), root_t{});
+}
+
+TEST_F(config_store_integration_test_t, load_or_create_loads_existing_file)
+{
+    write_file("[default_device]\ndpi = 1600\n");
+    EXPECT_EQ(sut.load_or_create().device.dpi.value(), 1600);
+}
+
+// The comment, the unknown key, and the clamped value would all change if this wrote the file.
+TEST_F(config_store_integration_test_t, load_or_create_leaves_existing_file_unchanged)
+{
+    auto const contents = std::string{"# comment\n[default_device]\nunknown = 1\nrotation = 5000.0\n"};
+    write_file(contents);
+
+    static_cast<void>(sut.load_or_create());
+
+    EXPECT_EQ(read_file(), contents);
+}
+
+TEST_F(config_store_integration_test_t, load_or_create_leaves_malformed_file_unchanged)
+{
+    auto const contents = std::string{"dpi = "};
+    write_file(contents);
+
+    EXPECT_THROW(static_cast<void>(sut.load_or_create()), serialization::parse_x);
+
+    EXPECT_EQ(read_file(), contents);
+}
+
 } // namespace
 } // namespace crv::model

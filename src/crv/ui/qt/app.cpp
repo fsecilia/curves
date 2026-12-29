@@ -49,8 +49,7 @@ static auto load_model(model::config_store_t& store, model::root_t& root) noexce
 {
     try
     {
-        root = store.load();
-        store.save(root);
+        root = store.load_or_create();
         return true;
     }
     catch (serialization::parse_x const& exception)

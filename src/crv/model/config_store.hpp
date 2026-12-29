@@ -36,6 +36,16 @@ public:
         return root;
     }
 
+    /// reads the config; writes and returns the default if the file does not exist
+    ///
+    /// An existing file is never overwritten here, so loading cannot discard local edits.
+    [[nodiscard]] auto load_or_create() const -> root_t
+    {
+        auto root = load();
+        if (!std::filesystem::exists(path_)) save(root);
+        return root;
+    }
+
     /// writes the config, creating the directory if needed
     auto save(root_t const& root) const -> void
     {
