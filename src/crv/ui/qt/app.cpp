@@ -5,7 +5,7 @@
 
 #include "app.hpp"
 #include <crv/i18n.hpp>
-#include <crv/model/config.hpp>
+#include <crv/model/config_store.hpp>
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/toml.hpp>
 #include <crv/ui/qt/curve_preview_construction.hpp>
@@ -17,39 +17,6 @@
 #include <utility>
 
 namespace crv {
-
-class config_store_t
-{
-public:
-    using deserializer_t = serialization::tomlpp::deserializer_t;
-    using serializer_t = serialization::tomlpp::serializer_t;
-
-    explicit config_store_t(std::filesystem::path path) noexcept
-        : config_store_t{std::move(path), deserializer_t{}, serializer_t{}}
-    {}
-
-    config_store_t(std::filesystem::path path, deserializer_t deserializer, serializer_t serializer) noexcept
-        : path_{std::move(path)}, deserializer_{std::move(deserializer)}, serializer_{std::move(serializer)}
-    {}
-
-    [[nodiscard]] auto load() const -> model::root_t
-    {
-        auto root = model::root_t{};
-        if (std::filesystem::exists(path_)) { deserializer_(path_, root); }
-        return root;
-    }
-
-    auto save(model::root_t const& root) const -> void
-    {
-        std::filesystem::create_directories(path_.parent_path());
-        serializer_(root, path_);
-    }
-
-private:
-    std::filesystem::path path_;
-    serialization::tomlpp::deserializer_t deserializer_;
-    serialization::tomlpp::serializer_t serializer_;
-};
 
 static auto report_error(QString message) -> void
 {
@@ -78,7 +45,7 @@ static auto find_config_path() -> std::filesystem::path
     return std::format("{}/config{}", config_root.toStdString(), serialization::tomlpp::archive_t::file_extension);
 }
 
-static auto load_model(config_store_t& store, model::root_t& root) noexcept -> bool
+static auto load_model(model::config_store_t& store, model::root_t& root) noexcept -> bool
 {
     try
     {
@@ -124,7 +91,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
     i18n::provider(result->provider_);
 
     auto const config_path = find_config_path();
-    result->store_ = std::make_unique<config_store_t>(config_path);
+    result->store_ = std::make_unique<model::config_store_t>(config_path);
     if (!load_model(*result->store_, result->model_root_))
     {
         result.reset();

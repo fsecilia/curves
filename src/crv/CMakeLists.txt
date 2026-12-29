@@ -39,6 +39,7 @@ set(lib_files
     math/stats.hpp
     model/composed_curve.hpp
     model/config.hpp
+    model/config_store.hpp
     model/curve_interpretation.hpp
     model/curve_interpretation_reflection.hpp
     model/curves/authored_curve.hpp
@@ -300,6 +301,7 @@ set(regression_test_files
     math/shifter_test.cpp
     math/stats_test.cpp
     model/composed_curve_test.cpp
+    model/config_store_integration_test.cpp
     model/config_test.cpp
     model/domain_test.cpp
     model/curves/authored_curve_test.cpp

@@ -23,9 +23,13 @@
 #include <QUndoStack>
 #include <memory>
 
-namespace crv {
+namespace crv::model {
 
 class config_store_t;
+
+} // namespace crv::model
+
+namespace crv {
 
 // main application
 class qt_ui_api app_t : public QApplication
@@ -62,7 +66,7 @@ private:
 
     static constexpr char const app_name[] = {"curves"};
 
-    std::unique_ptr<config_store_t> store_;
+    std::unique_ptr<model::config_store_t> store_;
     std::unique_ptr<qt::session_view_t> session_view_;
     model::root_t model_root_;
     QStringList curve_names_;
