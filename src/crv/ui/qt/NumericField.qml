@@ -66,6 +66,10 @@ TextField {
             let base
             try { base = Number.fromLocaleString(Qt.locale(), inputField.text) }
             catch (e) { base = Number(model.value) }
+
+            // empty text parses as NaN rather than throwing
+            if (isNaN(base)) base = Number(model.value)
+
             wheelRequested(inputField.stepFunction(base, direction))
             wheel.accepted = true
         }
