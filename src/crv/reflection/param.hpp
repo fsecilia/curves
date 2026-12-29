@@ -43,13 +43,15 @@ public:
     constexpr auto value() const noexcept -> value_t { return value_; }
 
     /// \pre value is finite
+    /// \returns true if the constraint changed the value
     constexpr auto value(value_t value) noexcept -> bool
     {
         assert(is_finite(value) && "param_t: value must be finite");
 
-        auto constrained_value = constraint_(std::move(value));
+        auto constrained_value = constraint_(value);
+        auto const changed = constrained_value != value;
         value_ = std::move(constrained_value);
-        return constrained_value != value;
+        return changed;
     }
 
     constexpr auto constraint() const noexcept -> constraint_t const& { return constraint_; }

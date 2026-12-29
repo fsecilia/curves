@@ -8,6 +8,7 @@
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
+#include <string>
 
 namespace crv::reflection {
 namespace {
@@ -62,6 +63,13 @@ TEST_F(reflection_param_test_t, ctor_applies_constraint_value_constrained)
     auto const sut = sut_t{name, requested_value, constraint_t{&mock_constraint}};
 
     EXPECT_EQ(constrained_value, sut.value());
+}
+
+// comparing after a move would see an empty string
+TEST(reflection_param_string_test, value_returns_false_when_unconstrained)
+{
+    auto sut = param_t<std::string>{"name", "initial"};
+    EXPECT_FALSE(sut.value("requested"));
 }
 
 // --------------------------------------------------------------------------------------------------------------------
