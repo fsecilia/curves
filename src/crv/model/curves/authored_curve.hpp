@@ -39,10 +39,29 @@ template <std::floating_point t_scalar_t> struct authored_curve_factory_t
     template <typename config_t> [[nodiscard]] auto operator()(config_t const& config) const -> result_t<config_t>
     {
         if (auto const error = find_authored_parameter_error(config)) return std::unexpected{error_t{*error}};
+        return create_from<config_t>(to_params<scalar_t>(config));
+    }
 
-        auto result = curve_t<config_t>::construct(to_params<scalar_t>(config));
+private:
+    /// constructs from params that every constrained config converts to
+    template <typename config_t, typename params_t>
+    static auto create_from(params_t const& params) -> result_t<config_t>
+    {
+        auto result = curve_t<config_t>::construct(params);
         if (!result) return std::unexpected{error_t{result.error()}};
         return *std::move(result);
+    }
+
+    /// constructs from a conversion that may have failed, with a variant of the reasons
+    template <typename config_t, typename params_t, typename conversion_error_t>
+    static auto create_from(std::expected<params_t, conversion_error_t> const& params) -> result_t<config_t>
+    {
+        if (!params)
+        {
+            return std::visit([](auto const& error) -> result_t<config_t> { return std::unexpected{error_t{error}}; },
+                params.error());
+        }
+        return create_from<config_t>(*params);
     }
 };
 

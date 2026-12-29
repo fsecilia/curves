@@ -218,7 +218,7 @@ auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping
     config.accel_peak.value(params.accel_peak);
     config.max_accel.value(params.max_accel);
 
-    auto const derived = model::curves::to_params<scalar_t>(config);
+    auto const derived = model::curves::to_params<scalar_t>(config).value();
     auto const height = derived.limit - derived.baseline;
     auto const rate = 1 / (derived.sigma * std::numbers::sqrt2_v<scalar_t>);
 

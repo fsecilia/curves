@@ -208,8 +208,8 @@ private:
         }
 
         auto const params = model::curves::to_params<float_t>(config);
-        if (!std::isfinite(params.baseline) || !std::isfinite(params.limit) || !std::isfinite(params.mu)
-            || !std::isfinite(params.sigma) || params.sigma <= 0)
+        if (!params || !std::isfinite(params->baseline) || !std::isfinite(params->limit) || !std::isfinite(params->mu)
+            || !std::isfinite(params->sigma) || params->sigma <= 0)
         {
             return {.error = authored_validation_error_t::log_normal_parameters};
         }

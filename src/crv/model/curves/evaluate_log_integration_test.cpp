@@ -29,6 +29,16 @@ template <typename config_t> struct default_config_case_t
     static auto construct() -> curve_t { return curve_t::construct(to_params<scalar_t>(config_t{})).value(); }
 };
 
+/// constructs the default log-normal separately, because its conversion can fail
+struct log_normal_case_t
+{
+    using curve_t = log_normal_t<scalar_t>;
+    static auto construct() -> curve_t
+    {
+        return curve_t::construct(to_params<scalar_t>(log_normal_config_t{}).value()).value();
+    }
+};
+
 /// constructs expm1 directly, because it has no config
 struct expm1_case_t
 {
@@ -59,8 +69,8 @@ template <typename case_t> struct evaluate_log_test_t : Test
 };
 
 using cases_t = Types<default_config_case_t<power_law_config_t>, default_config_case_t<synchronous_config_t>,
-    default_config_case_t<log_normal_config_t>, default_config_case_t<smooth_gain_config_t>, expm1_case_t,
-    reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_config_t>>;
+    log_normal_case_t, default_config_case_t<smooth_gain_config_t>, expm1_case_t, reversed_hyperbola_case_t,
+    default_config_case_t<saturating_ramp_config_t>>;
 TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
 
 TYPED_TEST(evaluate_log_test_t, scalar_matches_linear_coordinate)

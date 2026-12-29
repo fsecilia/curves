@@ -281,7 +281,7 @@ struct model_curves_log_normal_adapter_test_t : TestWithParam<adapter_vector_t>
     // saturation is independent of (mu, sigma), so the endpoints hold to full precision regardless of the solver
     static constexpr auto value_tolerance = 1e-12;
 
-    sut_t const sut = sut_t::construct(to_params<real_t>(config)).value();
+    sut_t const sut = sut_t::construct(to_params<real_t>(config).value()).value();
 };
 
 TEST_P(model_curves_log_normal_adapter_test_t, adapter_yields_correct_inflection_slope)
@@ -319,6 +319,50 @@ TEST_P(model_curves_log_normal_adapter_test_t, limit_passes_through_to_asymptote
 
 INSTANTIATE_TEST_SUITE_P(adapter, model_curves_log_normal_adapter_test_t, ValuesIn(adapter_vectors),
     test_name_generator_t<adapter_vector_t>{});
+
+struct log_normal_conversion_failure_t
+{
+    char const* name;
+    real_t baseline;
+    real_t limit;
+    real_t acceleration_peak;
+    real_t maximum_acceleration;
+    log_normal_conversion_error_t error;
+};
+
+struct model_curves_log_normal_conversion_failure_test_t : TestWithParam<log_normal_conversion_failure_t>
+{};
+
+TEST_P(model_curves_log_normal_conversion_failure_test_t, reports_reason)
+{
+    auto const& test_case = GetParam();
+    auto config = log_normal_config_t{};
+    config.baseline.value(test_case.baseline);
+    config.limit.value(test_case.limit);
+    config.accel_peak.value(test_case.acceleration_peak);
+    config.max_accel.value(test_case.maximum_acceleration);
+
+    auto const result = to_params<real_t>(config);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), test_case.error);
+}
+
+auto log_normal_conversion_failures() -> std::vector<log_normal_conversion_failure_t>
+{
+    auto constexpr nan = std::numeric_limits<real_t>::quiet_NaN();
+    auto const parameter = [](char const* name) { return authored_parameter_error_t{name}; };
+    return {
+        {"baseline_nan", nan, 1.5, 5.0, 0.2, log_normal_error_t::baseline_not_finite},
+        {"limit_equals_baseline", 1.0, 1.0, 5.0, 0.2, log_normal_error_t::limit_not_above_baseline},
+        {"accel_peak_zero", 1.0, 1.5, 0.0, 0.2, parameter("accel_peak")},
+        {"accel_peak_nan", 1.0, 1.5, nan, 0.2, parameter("accel_peak")},
+        {"max_accel_zero", 1.0, 1.5, 5.0, 0.0, parameter("max_accel")},
+        {"max_accel_nan", 1.0, 1.5, 5.0, nan, parameter("max_accel")},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(configs, model_curves_log_normal_conversion_failure_test_t,
+    ValuesIn(log_normal_conversion_failures()), test_name_generator_t<log_normal_conversion_failure_t>{});
 
 //
 // construction

@@ -37,6 +37,14 @@ template <typename config_t> struct authored_curve_default_test_t : authored_cur
 {
     using curve_t = config_t::template curve_t<scalar_t>;
     static_assert(std::same_as<typename sut_t::result_t<config_t>::value_type, curve_t>);
+
+    /// converts a valid config, whether or not its conversion can fail
+    static auto convert(config_t const& config) -> curve_t::params_t
+    {
+        auto const params = to_params<scalar_t>(config);
+        if constexpr (requires { params.value(); }) return params.value();
+        else return params;
+    }
 };
 
 using configs_t = Types<synchronous_config_t, log_normal_config_t, smooth_gain_config_t, saturating_ramp_config_t>;
@@ -47,7 +55,7 @@ TYPED_TEST(authored_curve_default_test_t, creates_curve_with_converted_params)
 {
     using scalar_t = TestFixture::scalar_t;
     auto const config = TypeParam{};
-    auto const expected = TestFixture::curve_t::construct(to_params<scalar_t>(config)).value();
+    auto const expected = TestFixture::curve_t::construct(TestFixture::convert(config)).value();
 
     auto const actual = this->sut(config);
 
@@ -108,6 +116,13 @@ TEST_F(authored_curve_test_t, log_normal_limit_below_baseline_is_rejected)
     config.baseline.value(2.0);
     config.limit.value(1.0);
     EXPECT_EQ(find_error(config), sut_t::error_t{log_normal_error_t::limit_not_above_baseline});
+}
+
+TEST_F(authored_curve_test_t, log_normal_zero_acceleration_names_parameter)
+{
+    auto config = log_normal_config_t{};
+    config.max_accel.value(0.0);
+    EXPECT_EQ(find_error(config), sut_t::error_t{authored_parameter_error_t{"max_accel"}});
 }
 
 // the rise is too small for the authored slope, so the solved width rounds to 0

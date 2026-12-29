@@ -11,6 +11,7 @@
 #include <crv/math/lambert.hpp>
 #include <crv/math/scalar_traits.hpp>
 #include <crv/model/curve_interpretation.hpp>
+#include <crv/model/curves/authored_parameter.hpp>
 #include <crv/model/curves/traits.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/reflection/constraints.hpp>
@@ -19,6 +20,8 @@
 #include <complex>
 #include <expected>
 #include <numbers>
+#include <optional>
+#include <variant>
 #include <vector>
 
 namespace crv::model::curves {
@@ -45,6 +48,19 @@ enum class log_normal_error_t : uint8_t
     transition_rate_not_finite, // 1/(sigma*sqrt2) overflows
     transition_rate_not_positive, // 1/(sigma*sqrt2) underflows
 };
+
+/// finds the first reason that the endpoints do not define a curve
+///
+/// The curve depends on these conditions, and so does the authored conversion, which divides by the rise.
+template <std::floating_point real_t>
+constexpr auto find_log_normal_endpoint_error(real_t baseline, real_t limit) -> std::optional<log_normal_error_t>
+{
+    if (!std::isfinite(baseline)) return log_normal_error_t::baseline_not_finite;
+    if (baseline < real_t{0}) return log_normal_error_t::baseline_negative;
+    if (!std::isfinite(limit)) return log_normal_error_t::limit_not_finite;
+    if (limit <= baseline) return log_normal_error_t::limit_not_above_baseline;
+    return std::nullopt;
+}
 
 /// log-normal curve
 ///
@@ -79,10 +95,10 @@ public:
     /// constructs a curve from params that satisfy the invariant
     [[nodiscard]] static constexpr auto construct(params_t const& params) -> construction_result_t
     {
-        if (!std::isfinite(params.baseline)) return std::unexpected{error_t::baseline_not_finite};
-        if (params.baseline < real_t{0}) return std::unexpected{error_t::baseline_negative};
-        if (!std::isfinite(params.limit)) return std::unexpected{error_t::limit_not_finite};
-        if (params.limit <= params.baseline) return std::unexpected{error_t::limit_not_above_baseline};
+        if (auto const error = find_log_normal_endpoint_error(params.baseline, params.limit))
+        {
+            return std::unexpected{*error};
+        }
         if (!std::isfinite(params.mu)) return std::unexpected{error_t::mu_not_finite};
         if (!std::isfinite(params.sigma)) return std::unexpected{error_t::sigma_not_finite};
         if (params.sigma <= real_t{0}) return std::unexpected{error_t::sigma_not_positive};
@@ -188,6 +204,9 @@ struct log_normal_config_t
     constexpr auto operator==(log_normal_config_t const&) const noexcept -> bool = default;
 };
 
+/// reason that a log_normal_config_t cannot be converted
+using log_normal_conversion_error_t = std::variant<authored_parameter_error_t, log_normal_error_t>;
+
 /// converts from frontend config to implementation params
 ///
 /// This function solves (mu, sigma) from (acceleration_peak, maximum_acceleration):
@@ -196,8 +215,13 @@ struct log_normal_config_t
 ///     f'(acceleration_peak) = delta*exp(-sigma^2/2)/(acceleration_peak*sigma*sqrt(2*pi)) = maximum_acceleration
 ///
 /// With u = log(x), f' maximizes -(u - mu)^2/(2*sigma^2) - u, giving u* = mu - sigma^2.
+///
+/// The solution exists only for a positive rise, acceleration_peak, and maximum_acceleration, so those are checked
+/// first. The authored ranges include 0 for both accelerations. The solution itself can still be out of range, which
+/// the curve checks.
 template <std::floating_point real_t>
-constexpr auto to_params(log_normal_config_t const& config) -> log_normal_params_t<real_t>
+constexpr auto to_params(log_normal_config_t const& config)
+    -> std::expected<log_normal_params_t<real_t>, log_normal_conversion_error_t>
 {
     using std::numbers::pi_v;
 
@@ -206,6 +230,19 @@ constexpr auto to_params(log_normal_config_t const& config) -> log_normal_params
     auto const baseline = config.baseline.value();
     auto const limit = config.limit.value();
 
+    if (auto const error = find_log_normal_endpoint_error(baseline, limit))
+    {
+        return std::unexpected{log_normal_conversion_error_t{*error}};
+    }
+    if (!(acceleration_peak > 0))
+    {
+        return std::unexpected{log_normal_conversion_error_t{authored_parameter_error_t{config.accel_peak.name()}}};
+    }
+    if (!(maximum_acceleration > 0))
+    {
+        return std::unexpected{log_normal_conversion_error_t{authored_parameter_error_t{config.max_accel.name()}}};
+    }
+
     real_t const scale = limit - baseline;
     real_t const normalized_slope
         = (maximum_acceleration * acceleration_peak * std::sqrt(real_t{2} * pi_v<real_t>)) / scale;
@@ -213,7 +250,7 @@ constexpr auto to_params(log_normal_config_t const& config) -> log_normal_params
 
     real_t const normal_variance = lambert_w0(lambert_input);
 
-    return {
+    return log_normal_params_t<real_t>{
         .baseline = baseline,
         .limit = limit,
         .mu = std::log(acceleration_peak) + normal_variance,
