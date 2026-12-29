@@ -275,3 +275,7 @@ Kernel code must not throw.
 Keep changes small and focused on a single topic. Separate structural refactors from new features where practical.
 Document intentional compromises, including why they exist and what would allow their removal. A temporary exception
 should not become an undocumented architectural rule.
+
+## Commit format
+
+Use the public Conventional Commits specification.
