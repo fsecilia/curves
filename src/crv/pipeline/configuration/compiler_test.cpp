@@ -10,7 +10,6 @@
 #include <crv/tuple.hpp>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <variant>
 #include <vector>
 
@@ -362,11 +361,6 @@ auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
     using model::curves::smooth_gain_error_t;
 
     return {
-        {"synchronous_nan_smooth",
-            [](model::curves_t& curves) {
-                std::get<0>(curves.configs).specific.smooth.value(std::numeric_limits<float_t>::quiet_NaN());
-            },
-            authored_parameter_error_t{"smooth"}},
         {"log_normal_zero_peak",
             [](model::curves_t& curves) {
                 curves.active.value(curve_id_t::log_normal);

@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "param.hpp"
+#include <crv/math/float_limits.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
@@ -156,9 +157,6 @@ struct reflection_satisfies_constraint_test_t : Test
 {
     using scalar_t = float_t;
     using bounded_t = param_t<scalar_t, constraints::static_t<scalar_t, 1.0, 2.0>>;
-    using lower_bounded_t = param_t<scalar_t, constraints::static_lower_bound_t<scalar_t, 1.0>>;
-
-    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
 
     static_assert(bounded_t{"name", 1.0}.satisfies_constraint());
     static_assert(bounded_t{"name", 1.5}.satisfies_constraint());
@@ -166,17 +164,38 @@ struct reflection_satisfies_constraint_test_t : Test
     static_assert(param_t<int_t>{"name", 7}.satisfies_constraint());
 };
 
-TEST_F(reflection_satisfies_constraint_test_t, rejects_nan_within_bounds)
+//
+// finite precondition
+//
+// These are debug assertions. Release builds do not check them.
+//
+
+static_assert(param_t<float_t>{"name", max<float_t>()}.value() == max<float_t>());
+static_assert(param_t<float_t>{"name", min<float_t>()}.value() == min<float_t>());
+
+#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
+
+struct reflection_param_nonfinite_test_t : TestWithParam<float_t>
 {
-    auto const sut = bounded_t{"name", nan};
-    EXPECT_FALSE(sut.satisfies_constraint());
+    using sut_t = param_t<float_t, constraints::static_t<float_t, 1.0, 2.0>>;
+};
+
+TEST_P(reflection_param_nonfinite_test_t, ctor_asserts)
+{
+    EXPECT_DEATH((sut_t{"name", GetParam()}), "value must be finite");
 }
 
-TEST_F(reflection_satisfies_constraint_test_t, rejects_nan_above_lower_bound)
+TEST_P(reflection_param_nonfinite_test_t, assignment_asserts)
 {
-    auto const sut = lower_bounded_t{"name", nan};
-    EXPECT_FALSE(sut.satisfies_constraint());
+    auto sut = sut_t{"name", 1.5};
+    EXPECT_DEATH(sut.value(GetParam()), "value must be finite");
 }
+
+INSTANTIATE_TEST_SUITE_P(values, reflection_param_nonfinite_test_t,
+    Values(std::numeric_limits<float_t>::quiet_NaN(), std::numeric_limits<float_t>::infinity(),
+        -std::numeric_limits<float_t>::infinity()));
+
+#endif // #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
 } // namespace
 } // namespace crv::reflection

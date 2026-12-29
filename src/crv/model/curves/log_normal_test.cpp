@@ -350,15 +350,11 @@ TEST_P(model_curves_log_normal_conversion_failure_test_t, reports_reason)
 
 auto log_normal_conversion_failures() -> std::vector<log_normal_conversion_failure_t>
 {
-    auto constexpr nan = std::numeric_limits<real_t>::quiet_NaN();
     auto const parameter = [](char const* name) { return authored_parameter_error_t{name}; };
     return {
-        {"baseline_nan", nan, 1.5, 5.0, 0.2, log_normal_error_t::baseline_not_finite},
         {"limit_equals_baseline", 1.0, 1.0, 5.0, 0.2, log_normal_error_t::limit_not_above_baseline},
         {"accel_peak_zero", 1.0, 1.5, 0.0, 0.2, parameter("accel_peak")},
-        {"accel_peak_nan", 1.0, 1.5, nan, 0.2, parameter("accel_peak")},
         {"max_accel_zero", 1.0, 1.5, 5.0, 0.0, parameter("max_accel")},
-        {"max_accel_nan", 1.0, 1.5, 5.0, nan, parameter("max_accel")},
     };
 }
 INSTANTIATE_TEST_SUITE_P(configs, model_curves_log_normal_conversion_failure_test_t,

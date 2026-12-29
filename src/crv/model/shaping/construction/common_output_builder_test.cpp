@@ -141,6 +141,9 @@ TEST_F(common_output_builder_test_t, forwards_nested_domain)
     EXPECT_TRUE(curve.input_domain().contains(10.0));
 }
 
+// A parameter asserts that its value is finite, so only release builds can reach these checks.
+#if defined NDEBUG
+
 TEST_F(common_output_builder_test_t, rejects_nonfinite_output_scale)
 {
     config.scale.output.value(std::numeric_limits<float_t>::quiet_NaN());
@@ -152,6 +155,8 @@ TEST_F(common_output_builder_test_t, rejects_nonfinite_positioning_height)
     config.anchor.height.value(std::numeric_limits<float_t>::quiet_NaN());
     EXPECT_EQ(build().error(), common_output_error_t::positioning_height_not_finite);
 }
+
+#endif // #if defined NDEBUG
 
 TEST_F(common_output_builder_test_t, rejects_negative_fixed_anchor)
 {

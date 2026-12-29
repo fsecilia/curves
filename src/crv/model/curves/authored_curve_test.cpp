@@ -16,8 +16,6 @@ struct authored_curve_test_t : Test
     using scalar_t = float_t;
     using sut_t = authored_curve_factory_t<scalar_t>;
 
-    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
-
     sut_t const sut{};
 
     /// returns nothing if the config unexpectedly produces a curve
@@ -89,22 +87,6 @@ TEST_P(authored_curve_synchronous_range_test_t, creates_curve_through_sync_speed
 
 INSTANTIATE_TEST_SUITE_P(corners, authored_curve_synchronous_range_test_t,
     Combine(Values(1.0, 1e3), Values(1e-3, 1e3), Values(1.0 / 16, 1.0), Values(1e-3, 1e3)));
-
-TEST_F(authored_curve_test_t, constraint_violation_names_parameter)
-{
-    auto config = synchronous_config_t{};
-    config.gamma.value(nan);
-    EXPECT_EQ(find_error(config), sut_t::error_t{authored_parameter_error_t{"gamma"}});
-}
-
-// The curve would reject this sharpness too. The authored range is reported because it is checked first.
-TEST_F(authored_curve_test_t, constraint_violation_precedes_curve_rejection)
-{
-    auto config = saturating_ramp_config_t{};
-    config.limit.value(0.5);
-    config.sharpness.value(nan);
-    EXPECT_EQ(find_error(config), sut_t::error_t{authored_parameter_error_t{"sharpness"}});
-}
 
 //
 // relationships that each curve rejects

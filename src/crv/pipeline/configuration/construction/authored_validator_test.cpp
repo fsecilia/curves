@@ -6,7 +6,6 @@
 #include "authored_validator.hpp"
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/test/test.hpp>
-#include <limits>
 
 namespace crv::pipeline::configuration::construction {
 namespace {
@@ -44,12 +43,6 @@ TEST_F(authored_validator_test_t, rejects_output_scale_beyond_runtime_capacity)
     device.dpi.value(1);
     profile.output_dpi.value(static_cast<int_t>(pipeline_t::max_output_scale) + 1);
     EXPECT_EQ(validate().error, authored_validation_error_t::output_dpi);
-}
-
-TEST_F(authored_validator_test_t, rejects_nonfinite_rotation)
-{
-    device.rotation.value(std::numeric_limits<float_t>::quiet_NaN());
-    EXPECT_EQ(validate().error, authored_validation_error_t::rotation);
 }
 
 TEST_F(authored_validator_test_t, accepts_disabled_filter)
@@ -91,13 +84,6 @@ TEST_F(authored_validator_test_t, accepts_common_output_scale)
     EXPECT_TRUE(validate());
 }
 
-TEST_F(authored_validator_test_t, rejects_invalid_common_output_scale)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.scale.output.value(std::numeric_limits<float_t>::quiet_NaN());
-    EXPECT_EQ(validate().error, authored_validation_error_t::output_scale);
-}
-
 TEST_F(authored_validator_test_t, accepts_negative_relative_positioning_height)
 {
     auto& synchronous = std::get<0>(profile.curves.configs);
@@ -121,13 +107,6 @@ TEST_F(authored_validator_test_t, rejects_negative_fixed_anchor)
     EXPECT_EQ(validate().error, authored_validation_error_t::fixed_anchor_negative);
 }
 
-TEST_F(authored_validator_test_t, rejects_invalid_positioning_height)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.anchor.height.value(std::numeric_limits<float_t>::quiet_NaN());
-    EXPECT_EQ(validate().error, authored_validation_error_t::positioning_height);
-}
-
 TEST_F(authored_validator_test_t, rejects_invalid_positioning_mode)
 {
     auto& synchronous = std::get<0>(profile.curves.configs);
@@ -148,7 +127,6 @@ struct authored_validator_specific_config_test_t : authored_validator_test_t,
 {
     authored_validator_specific_config_test_t()
     {
-        std::get<0>(profile.curves.configs).specific.gamma.value(std::numeric_limits<float_t>::quiet_NaN());
         std::get<1>(profile.curves.configs).specific.accel_peak.value(0.0);
         std::get<2>(profile.curves.configs).specific.g_f.value(0.5);
         std::get<3>(profile.curves.configs).specific.limit.value(0.5);
