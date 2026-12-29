@@ -15,7 +15,9 @@
 #include <crv/model/domain.hpp>
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/param.hpp>
+#include <cmath>
 #include <complex>
+#include <expected>
 #include <numbers>
 #include <vector>
 
@@ -28,6 +30,20 @@ template <std::floating_point real_t> struct log_normal_params_t
     real_t limit;
     real_t mu;
     real_t sigma;
+};
+
+/// reason that log_normal_params_t do not define a curve
+enum class log_normal_error_t : uint8_t
+{
+    baseline_not_finite,
+    baseline_negative,
+    limit_not_finite,
+    limit_not_above_baseline,
+    mu_not_finite,
+    sigma_not_finite,
+    sigma_not_positive,
+    transition_rate_not_finite, // 1/(sigma*sqrt2) overflows
+    transition_rate_not_positive, // 1/(sigma*sqrt2) underflows
 };
 
 /// log-normal curve
@@ -44,6 +60,8 @@ template <std::floating_point real_t> struct log_normal_params_t
 ///     f(x)  = baseline + delta*(1/2 + 1/2*erf(z)),
 ///     f'(x) = delta*exp(-z^2)/(x*sigma*sqrt(2*pi))
 ///
+/// \invariant All params are finite, baseline is nonnegative, limit is above baseline, and sigma is positive. The rate
+/// dz/d(log x) derived from sigma is finite and positive.
 template <typename t_scalar_t> class log_normal_t
 {
 public:
@@ -53,7 +71,27 @@ public:
 
     using jet_t = crv::jet_t<scalar_t>;
 
+    using error_t = log_normal_error_t;
+    using construction_result_t = std::expected<log_normal_t, error_t>;
+
     static constexpr auto x_origin_saturation_threshold = real_t{1e-12};
+
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static constexpr auto construct(params_t const& params) -> construction_result_t
+    {
+        if (!std::isfinite(params.baseline)) return std::unexpected{error_t::baseline_not_finite};
+        if (params.baseline < real_t{0}) return std::unexpected{error_t::baseline_negative};
+        if (!std::isfinite(params.limit)) return std::unexpected{error_t::limit_not_finite};
+        if (params.limit <= params.baseline) return std::unexpected{error_t::limit_not_above_baseline};
+        if (!std::isfinite(params.mu)) return std::unexpected{error_t::mu_not_finite};
+        if (!std::isfinite(params.sigma)) return std::unexpected{error_t::sigma_not_finite};
+        if (params.sigma <= real_t{0}) return std::unexpected{error_t::sigma_not_positive};
+
+        auto const result = log_normal_t{params};
+        if (!std::isfinite(std::real(result.dz_ds))) return std::unexpected{error_t::transition_rate_not_finite};
+        if (std::real(result.dz_ds) <= real_t{0}) return std::unexpected{error_t::transition_rate_not_positive};
+        return result;
+    }
 
     constexpr explicit log_normal_t(params_t const& params) noexcept
         : baseline_{params.baseline}, scale_{params.limit - params.baseline}, mu_{params.mu},

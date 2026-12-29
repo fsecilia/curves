@@ -101,8 +101,8 @@ struct model_curves_log_normal_math_test_t : TestWithParam<vector_t>
         return std::nextafter(static_cast<real_t>(sut_t::x_origin_saturation_threshold), real_t{0});
     }
 
-    sut_t const sut{params};
-    complex_sut_t const complex_sut{params};
+    sut_t const sut = sut_t::construct(params).value();
+    complex_sut_t const complex_sut = complex_sut_t::construct(params).value();
 };
 
 //
@@ -212,25 +212,25 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(model_curves_log_normal_domain_test_t, contains_lowest_finite_input)
 {
-    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t::construct(params_t{2.0 / 3.0, 1.5, 1.0, 0.5}).value();
     EXPECT_TRUE(eval.input_domain().contains(std::numeric_limits<real_t>::lowest()));
 }
 
 TEST(model_curves_log_normal_domain_test_t, contains_largest_finite_input)
 {
-    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t::construct(params_t{2.0 / 3.0, 1.5, 1.0, 0.5}).value();
     EXPECT_TRUE(eval.input_domain().contains(std::numeric_limits<real_t>::max()));
 }
 
 TEST(model_curves_log_normal_domain_test_t, lowest_finite_input_evaluates_finitely)
 {
-    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t::construct(params_t{2.0 / 3.0, 1.5, 1.0, 0.5}).value();
     EXPECT_TRUE(std::isfinite(eval(std::numeric_limits<real_t>::lowest())));
 }
 
 TEST(model_curves_log_normal_domain_test_t, largest_finite_input_evaluates_finitely)
 {
-    auto const eval = sut_t{params_t{2.0 / 3.0, 1.5, 1.0, 0.5}};
+    auto const eval = sut_t::construct(params_t{2.0 / 3.0, 1.5, 1.0, 0.5}).value();
     EXPECT_TRUE(std::isfinite(eval(std::numeric_limits<real_t>::max())));
 }
 
@@ -281,7 +281,7 @@ struct model_curves_log_normal_adapter_test_t : TestWithParam<adapter_vector_t>
     // saturation is independent of (mu, sigma), so the endpoints hold to full precision regardless of the solver
     static constexpr auto value_tolerance = 1e-12;
 
-    sut_t const sut{to_params<real_t>(config)};
+    sut_t const sut = sut_t::construct(to_params<real_t>(config)).value();
 };
 
 TEST_P(model_curves_log_normal_adapter_test_t, adapter_yields_correct_inflection_slope)
@@ -319,6 +319,88 @@ TEST_P(model_curves_log_normal_adapter_test_t, limit_passes_through_to_asymptote
 
 INSTANTIATE_TEST_SUITE_P(adapter, model_curves_log_normal_adapter_test_t, ValuesIn(adapter_vectors),
     test_name_generator_t<adapter_vector_t>{});
+
+//
+// construction
+//
+
+struct log_normal_admission_t
+{
+    char const* name;
+    log_normal_params_t<float_t> params;
+};
+
+struct model_curves_log_normal_admission_test_t : TestWithParam<log_normal_admission_t>
+{
+    using sut_t = log_normal_t<float_t>;
+};
+
+TEST_P(model_curves_log_normal_admission_test_t, constructs_curve_from_baseline)
+{
+    auto const& params = GetParam().params;
+    auto const result = sut_t::construct(params);
+    ASSERT_TRUE(result);
+    EXPECT_EQ((*result)(0.0), params.baseline);
+}
+
+log_normal_admission_t const log_normal_admissions[] = {
+    {"zero_baseline", {0.0, 1.0, 0.0, 1.0}},
+    {"smallest_rise", {1.0, 1.0 + std::numeric_limits<float_t>::epsilon(), 0.0, 1.0}},
+    {"smallest_normal_sigma", {0.0, 1.0, 0.0, std::numeric_limits<float_t>::min()}},
+    {"large_sigma", {0.0, 1.0, 0.0, 1e300}},
+    {"lowest_mu", {0.0, 1.0, std::numeric_limits<float_t>::lowest(), 1.0}},
+};
+INSTANTIATE_TEST_SUITE_P(params, model_curves_log_normal_admission_test_t, ValuesIn(log_normal_admissions),
+    test_name_generator_t<log_normal_admission_t>{});
+
+struct log_normal_rejection_t
+{
+    char const* name;
+    log_normal_params_t<float_t> params;
+    log_normal_error_t error;
+};
+
+struct model_curves_log_normal_rejection_test_t : Test, WithParamInterface<log_normal_rejection_t>
+{
+    using sut_t = log_normal_t<float_t>;
+};
+
+TEST_P(model_curves_log_normal_rejection_test_t, reports_reason)
+{
+    auto const result = sut_t::construct(GetParam().params);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+}
+
+auto log_normal_rejections() -> std::vector<log_normal_rejection_t>
+{
+    using limits_t = std::numeric_limits<float_t>;
+    using enum log_normal_error_t;
+    auto constexpr nan = limits_t::quiet_NaN();
+    auto constexpr inf = limits_t::infinity();
+    auto constexpr max = limits_t::max();
+    auto constexpr denorm_min = limits_t::denorm_min();
+
+    return {
+        {"baseline_nan", {nan, 1.0, 0.0, 1.0}, baseline_not_finite},
+        {"baseline_infinity", {inf, 1.0, 0.0, 1.0}, baseline_not_finite},
+        {"baseline_smallest_negative", {-denorm_min, 1.0, 0.0, 1.0}, baseline_negative},
+        {"limit_nan", {0.0, nan, 0.0, 1.0}, limit_not_finite},
+        {"limit_infinity", {0.0, inf, 0.0, 1.0}, limit_not_finite},
+        {"limit_equals_baseline", {1.0, 1.0, 0.0, 1.0}, limit_not_above_baseline},
+        {"limit_below_baseline", {2.0, 1.0, 0.0, 1.0}, limit_not_above_baseline},
+        {"mu_nan", {0.0, 1.0, nan, 1.0}, mu_not_finite},
+        {"mu_negative_infinity", {0.0, 1.0, -inf, 1.0}, mu_not_finite},
+        {"sigma_nan", {0.0, 1.0, 0.0, nan}, sigma_not_finite},
+        {"sigma_infinity", {0.0, 1.0, 0.0, inf}, sigma_not_finite},
+        {"sigma_zero", {0.0, 1.0, 0.0, 0.0}, sigma_not_positive},
+        {"sigma_negative", {0.0, 1.0, 0.0, -1.0}, sigma_not_positive},
+        {"rate_overflows", {0.0, 1.0, 0.0, denorm_min}, transition_rate_not_finite},
+        {"rate_underflows", {0.0, 1.0, 0.0, max}, transition_rate_not_positive},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(params, model_curves_log_normal_rejection_test_t, ValuesIn(log_normal_rejections()),
+    test_name_generator_t<log_normal_rejection_t>{});
 
 } // namespace
 } // namespace crv::model::curves
