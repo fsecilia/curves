@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <istream>
 #include <ostream>
+#include <string>
 #include <toml++/toml.hpp>
 
 namespace crv::serialization::tomlpp {
@@ -20,6 +21,9 @@ struct archive_t
     static constexpr auto file_extension = std::string_view{".toml"};
 
     using document_t = toml::table;
+
+    /// comment written above every document, without comment markers; may span lines; omitted if empty
+    std::string header = {};
 
     auto create_empty_document() const -> document_t;
     auto read_document(std::filesystem::path const& path) const -> document_t;

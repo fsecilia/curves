@@ -45,6 +45,20 @@ static auto find_config_path() -> std::filesystem::path
     return std::format("{}/config{}", config_root.toStdString(), serialization::tomlpp::archive_t::file_extension);
 }
 
+/// creates a store whose file warns that the app owns it
+static auto create_config_store() -> std::unique_ptr<model::config_store_t>
+{
+    using store_t = model::config_store_t;
+    using archive_t = serialization::tomlpp::archive_t;
+
+    auto archive = archive_t{
+        .header = CRV_TR("This file is rewritten when settings are applied. Comments and unknown settings are lost.\n"
+                         "Close Curves before editing this file or applying settings will overwrite local changes."),
+    };
+    return std::make_unique<store_t>(
+        find_config_path(), store_t::deserializer_t{}, store_t::serializer_t{std::move(archive)});
+}
+
 static auto load_model(model::config_store_t& store, model::root_t& root) noexcept -> bool
 {
     try
@@ -89,8 +103,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
     QCoreApplication::installTranslator(&result->translator_);
     i18n::provider(result->provider_);
 
-    auto const config_path = find_config_path();
-    result->store_ = std::make_unique<model::config_store_t>(config_path);
+    result->store_ = create_config_store();
     if (!load_model(*result->store_, result->model_root_))
     {
         result.reset();

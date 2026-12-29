@@ -5,6 +5,8 @@
 
 #include "archive.hpp"
 #include <crv/test/test.hpp>
+#include <iterator>
+#include <string>
 
 namespace crv::serialization::tomlpp {
 namespace {
@@ -37,6 +39,37 @@ TEST_F(serialization_tomlpp_archive_test_t, stream_round_trip)
     auto const in_document = archive.read_document(stream);
     EXPECT_STREQ(in_document["string"].value_or(""), "value");
     EXPECT_EQ(in_document["int"].value_or(0), 7);
+}
+
+//
+// header
+//
+
+struct serialization_tomlpp_archive_header_test_t : Test
+{
+    static auto write(archive_t const& archive) -> std::string
+    {
+        auto document = archive.create_empty_document();
+        document.insert("key", 7);
+
+        auto out = std::ostringstream{};
+        archive.write_document(document, out);
+        return out.str();
+    }
+};
+
+TEST_F(serialization_tomlpp_archive_header_test_t, omitted_by_default)
+{
+    EXPECT_EQ(write(archive_t{}), "key = 7");
+}
+
+TEST_F(serialization_tomlpp_archive_header_test_t, comments_every_line)
+{
+    EXPECT_EQ(write(archive_t{.header = "first\nsecond"}),
+        "# first\n"
+        "# second\n"
+        "\n"
+        "key = 7");
 }
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -80,6 +113,17 @@ TEST_F(serialization_tomlpp_archive_test_against_file_t, file_round_trip)
     auto const in_document = archive.read_document(file_path);
     EXPECT_TRUE(in_document["bool"].value_or(false));
     EXPECT_EQ(in_document["float"].value_or(0.0), 8.0);
+}
+
+TEST_F(serialization_tomlpp_archive_test_against_file_t, header_does_not_accumulate)
+{
+    auto const sut = archive_t{.header = "header"};
+    sut.write_document(create_document(3), file_path);
+    sut.write_document(sut.read_document(file_path), file_path);
+
+    auto in = std::ifstream{file_path};
+    auto const contents = std::string{std::istreambuf_iterator<char>{in}, {}};
+    EXPECT_EQ(contents, "# header\n\nkey = 3\n");
 }
 
 TEST_F(serialization_tomlpp_archive_test_against_file_t, write_replaces_existing_file)

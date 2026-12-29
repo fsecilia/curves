@@ -7,6 +7,7 @@
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/error_reporting.hpp>
 #include <fstream>
+#include <sstream>
 #include <system_error>
 
 namespace crv::serialization::tomlpp {
@@ -30,6 +31,16 @@ auto follow_symlinks(std::filesystem::path const& path) -> std::filesystem::path
         result = result.parent_path() / target;
     }
     throw io_x{"too many symlinks: " + path.string()};
+}
+
+/// writes each line as a comment, then a blank line; writes nothing if header is empty
+auto write_header(std::string const& header, std::ostream& out) -> void
+{
+    if (header.empty()) return;
+
+    auto lines = std::istringstream{header};
+    for (auto line = std::string{}; std::getline(lines, line);) out << "# " << line << '\n';
+    out << '\n';
 }
 
 /// renames temporary over target, keeping the permissions that target already had
@@ -91,6 +102,7 @@ auto archive_t::create_writer_adapter(document_t& document) const -> writer_adap
 
 auto archive_t::write_document(document_t const& document, std::ostream& out) const -> void
 {
+    write_header(header, out);
     out << document;
     if (!out) throw io_x{"failed to write TOML document to output stream"};
 }
@@ -106,7 +118,8 @@ auto archive_t::write_document(document_t const& document, std::filesystem::path
 
     try
     {
-        out << document << '\n';
+        write_document(document, out);
+        out << '\n';
         out.close();
         if (!out) throw io_x{"failed to write TOML document to file: " + temporary.string()};
 
