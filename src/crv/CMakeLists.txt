@@ -41,6 +41,8 @@ set(lib_files
     model/config.hpp
     model/curve_interpretation.hpp
     model/curve_interpretation_reflection.hpp
+    model/curves/authored_curve.hpp
+    model/curves/authored_parameter.hpp
     model/curves/concepts.hpp
     model/curves/curves.hpp
     model/curves/expm1.hpp
@@ -300,6 +302,8 @@ set(regression_test_files
     model/composed_curve_test.cpp
     model/config_test.cpp
     model/domain_test.cpp
+    model/curves/authored_curve_test.cpp
+    model/curves/authored_parameter_test.cpp
     model/curves/concepts_test.cpp
     model/curves/expm1_test.cpp
     model/curves/log_normal_test.cpp
