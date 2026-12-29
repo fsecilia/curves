@@ -6,6 +6,7 @@
 #include "compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/curves.hpp>
 #include <crv/model/curves/log_normal.hpp>
 #include <crv/model/curves/saturating_ramp.hpp>
@@ -87,13 +88,10 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     // rebuilds the target gain that the compiler fits
     template <typename curve_config_t> static auto build_target_gain(curve_config_t const& config) -> target_gain_t
     {
-        using curve_t = curve_config_t::specific_curve_config_t::template curve_t<scalar_t>;
-
+        auto curve = model::curves::authored_curve_factory_t<scalar_t>{}(config.specific).value();
         auto const shape_curve
             = common_output_builder_t{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
-        auto shaped
-            = shape_curve(shaping::curve_evaluator_t{curve_t{model::curves::to_params<scalar_t>(config.specific)}},
-                config.common, domain_end);
+        auto shaped = shape_curve(shaping::curve_evaluator_t{std::move(curve)}, config.common, domain_end);
         if (!shaped) return {};
 
         switch (config.interpretation.value())

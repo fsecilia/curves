@@ -6,12 +6,12 @@
 #include "session_model.hpp"
 #include "session_status.hpp"
 #include "session_view.hpp"
+#include <crv/serialization/toml/toml.hpp>
 #include <crv/test/test.hpp>
 #include <QString>
 #include <cerrno>
-#include <cmath>
 #include <gmock/gmock.h>
-#include <limits>
+#include <sstream>
 
 namespace crv::qt {
 namespace {
@@ -96,26 +96,15 @@ TEST_F(session_model_integration_test_t, old_driver_bypass_failure_reaches_model
 struct session_model_evaluation_integration_test_t : session_model_integration_test_t,
                                                      WithParamInterface<model::curve_interpretation_t>
 {
-    static constexpr auto midpoint = float_t{128};
-
-    // Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN at its midpoint.
-    auto author_invalid_curve() -> void
+    // The rise is valid but so small that slope/rise overflows, which makes the ramp evaluate to NaN at the origin.
+    auto author_defective_curve() -> void
     {
-        auto const lower_gain = float_t{512};
-        auto const upper_gain = std::nextafter(lower_gain, std::numeric_limits<float_t>::infinity());
-        if (std::log(upper_gain) != std::log(lower_gain))
-        {
-            GTEST_SKIP() << "this math library distinguishes the logarithms, so the curve has no NaN";
-        }
-
         device.dpi.value(800);
-        profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-        auto& config = std::get<2>(profile.curves.configs);
+        profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
+        auto& config = std::get<3>(profile.curves.configs);
         config.interpretation.value(GetParam());
-        config.specific.g_t.value(lower_gain);
-        config.specific.g_f.value(upper_gain);
-        config.specific.v_50.value(midpoint);
-        config.specific.elasticity.value(1.0);
+        config.specific.baseline.value(0.0);
+        config.specific.limit.value(1e-320);
     }
 };
 
@@ -123,14 +112,13 @@ struct session_model_evaluation_integration_test_t : session_model_integration_t
 TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_corrected_curve_applies)
 {
     auto const valid_profile = profile;
-    author_invalid_curve();
-    if (IsSkipped()) return;
+    author_defective_curve();
 
     auto const failed = sut.apply(device, profile);
 
     ASSERT_FALSE(failed.has_value());
     EXPECT_EQ(compiler_error_message(std::get<compiler_t::error_t>(failed.error())),
-        QString{"Curve evaluation failed at input 128: Not a number."});
+        QString{"Curve evaluation failed at input 0: Not a number."});
     Mock::VerifyAndClearExpectations(&mock_io);
 
     EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
@@ -140,6 +128,57 @@ TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_co
 
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_evaluation_integration_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+
+struct invalid_curve_case_t
+{
+    char const* name;
+    void (*author)(model::curves_t& curves); // selects and configures a curve
+    char const* message;
+};
+
+struct session_model_invalid_curve_integration_test_t : session_model_integration_test_t,
+                                                        WithParamInterface<invalid_curve_case_t>
+{
+    session_model_invalid_curve_integration_test_t() { device.dpi.value(800); }
+
+    // saves the authored profile to a document and loads it into the default one
+    auto load_invalid_curve() -> void
+    {
+        auto authored = profile;
+        GetParam().author(authored.curves);
+        auto document = std::stringstream{};
+        serialization::tomlpp::serializer_t{}(authored, document);
+        serialization::tomlpp::deserializer_t{}(document, profile);
+    }
+};
+
+TEST_P(session_model_invalid_curve_integration_test_t, failure_sends_nothing_and_corrected_curve_applies)
+{
+    auto const valid_profile = profile;
+    load_invalid_curve();
+
+    auto const failed = sut.apply(device, profile);
+
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(
+        compiler_error_message(std::get<compiler_t::error_t>(failed.error())), QString::fromUtf8(GetParam().message));
+    Mock::VerifyAndClearExpectations(&mock_io);
+
+    EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
+        .WillOnce(Return(io_result_t{}));
+    EXPECT_TRUE(sut.apply(device, valid_profile).has_value());
+}
+
+invalid_curve_case_t const invalid_curve_cases[] = {
+    {"smooth_gain_reversed_gains",
+        [](model::curves_t& curves) {
+            curves.active.value(model::curves::curve_id_t::smooth_gain);
+            std::get<2>(curves.configs).specific.g_f.value(0.5);
+        },
+        "Smooth gain g_f must be finite and above g_t."},
+};
+INSTANTIATE_TEST_SUITE_P(profiles, session_model_invalid_curve_integration_test_t, ValuesIn(invalid_curve_cases),
+    test_name_generator_t<invalid_curve_case_t>{});
 
 struct session_model_quality_integration_test_t : session_model_integration_test_t,
                                                   WithParamInterface<model::curve_interpretation_t>

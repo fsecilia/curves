@@ -185,25 +185,28 @@ private:
     }
 };
 
-template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t> struct gain_compilation_error_t
+template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t, typename curve_error_t>
+struct gain_compilation_error_t
 {
     using detail_t = std::variant<shaping_error_t, spline::spline_construction_error_t<x_t>,
         shaping::critical_point_error_t, shaping::curve_evaluation_diagnostic_t<scalar_t>,
         quadrature::partition_error_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
         quadrature::adaptive_error_t<scalar_t>, quadrature::antiderivative_cache_error_t<scalar_t>,
         quadrature::antiderivative_error_t<scalar_t>, spline::curve_target_error_t<scalar_t>,
-        spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>>;
+        spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>, curve_error_t>;
 
     detail_t detail;
 
     constexpr auto operator==(gain_compilation_error_t const&) const noexcept -> bool = default;
 };
 
-template <typename t_spline_policy_t, typename t_shaped_curve_builder_t, typename t_critical_point_builder_t,
-    typename t_gain_target_builder_t, typename t_sensitivity_target_builder_t, typename t_spline_factory_t>
+template <typename t_spline_policy_t, typename t_curve_factory_t, typename t_shaped_curve_builder_t,
+    typename t_critical_point_builder_t, typename t_gain_target_builder_t, typename t_sensitivity_target_builder_t,
+    typename t_spline_factory_t>
 struct gain_compiler_t
 {
     using spline_policy_t = t_spline_policy_t;
+    using curve_factory_t = t_curve_factory_t;
     using shaped_curve_builder_t = t_shaped_curve_builder_t;
     using critical_point_builder_t = t_critical_point_builder_t;
     using gain_target_builder_t = t_gain_target_builder_t;
@@ -212,8 +215,9 @@ struct gain_compiler_t
 
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
+    using curve_error_t = curve_factory_t::error_t;
     using shaping_error_t = shaped_curve_builder_t::error_t;
-    using error_t = gain_compilation_error_t<scalar_t, x_t, shaping_error_t>;
+    using error_t = gain_compilation_error_t<scalar_t, x_t, shaping_error_t, curve_error_t>;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
     using result_t = std::expected<quality_report_t, error_t>;
@@ -228,6 +232,7 @@ struct gain_compiler_t
     // throws for an invalid constant, which fails constant evaluation here.
     static_assert(spline::admit_spline_tolerance(scalar_t{spline_policy_t::spline_gain_tolerance}) >= scalar_t{0});
 
+    [[no_unique_address]] curve_factory_t create_curve;
     [[no_unique_address]] shaped_curve_builder_t shape_curve;
     [[no_unique_address]] critical_point_builder_t build_critical_points;
     [[no_unique_address]] gain_target_builder_t build_gain_target;
@@ -294,13 +299,12 @@ private:
     template <typename curve_config_t>
     auto compile_curve(pipeline_t::gain_t& gain, curve_config_t const& curve_config) const -> result_t
     {
-        using config_t = curve_config_t::specific_curve_config_t;
-        using curve_t = config_t::template curve_t<scalar_t>;
-        using evaluated_curve_t = shaping::curve_evaluator_t<curve_t>;
+        auto curve_result = create_curve(curve_config.specific);
+        if (!curve_result) return std::unexpected{error_t{.detail = std::move(curve_result.error())}};
 
         auto const domain_end = scalar_t{spline_policy_t::domain_end};
-        auto base_curve = evaluated_curve_t{curve_t{model::curves::to_params<scalar_t>(curve_config.specific)}};
-        auto shaped_result = shape_curve(std::move(base_curve), curve_config.common, domain_end);
+        auto shaped_result
+            = shape_curve(shaping::curve_evaluator_t{*std::move(curve_result)}, curve_config.common, domain_end);
         if (!shaped_result) return std::unexpected{error_t{.detail = shaped_result.error()}};
         auto curve = std::move(*shaped_result);
         auto critical_points = build_critical_points(curve, domain_end);

@@ -20,6 +20,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/ui/qt/authored_curve_message.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
 #include <format>
@@ -47,6 +48,7 @@ using antiderivative_error_t = std::variant_alternative_t<8, gain_error_t::detai
 using target_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
 using polynomial_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
 using residual_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
+using curve_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -514,6 +516,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 assert(false && "unexpected common output construction failure");
                 return QString::fromStdString(CRV_TR("Could not apply common output shaping."));
             },
+            [](curve_error_t const& detail) { return QString::fromStdString(authored_curve_error_message(detail)); },
             [](critical_point_error_t const& detail) { return critical_point_error_message(detail); },
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
             [](partition_error_t const& detail) { return partition_error_message(detail); },

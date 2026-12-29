@@ -141,7 +141,7 @@ struct gain_compiler_integration_test_t : gain_compiler_integration_fixture_t, W
     auto expect_invalid_points() -> void
     {
         auto const points = std::vector<scalar_t>{7, -1, GetParam().invalid_point, 3};
-        EXPECT_CALL(mock_shaped_curve_builder, call(_, scalar_t{spline_policy_t::domain_end}))
+        EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
             .WillOnce(Return(shaped_curve_t{points}));
     }
 

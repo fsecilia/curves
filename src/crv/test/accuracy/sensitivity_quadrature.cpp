@@ -6,6 +6,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/log_normal.hpp>
 #include <crv/model/curves/smooth_gain.hpp>
 #include <crv/model/curves/synchronous.hpp>
@@ -97,7 +98,6 @@ template <typename config_t>
 auto make_profile(std::string name, config_t const& config, shaping_t const& shaping,
     std::function<wide_t(wide_t)> wide_curve, wide_t log_center, wide_t log_rate) -> profile_t
 {
-    using curve_t = config_t::template curve_t<scalar_t>;
     using builder_t = shaping::construction::common_output_builder_t<scalar_t>;
 
     auto common = model::common_curve_config_t{};
@@ -108,8 +108,9 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
         common.anchor.height.value(*shaping.fixed_height);
     }
 
+    auto const base_curve = model::curves::authored_curve_factory_t<scalar_t>{}(config).value();
     auto shaped = builder_t{.negative_output_tolerance = policy_t::spline_gain_tolerance}(
-        shaping::curve_evaluator_t<curve_t>{curve_t{model::curves::to_params<scalar_t>(config)}}, common, domain_end);
+        shaping::curve_evaluator_t{base_curve}, common, domain_end);
     if (!shaped) throw std::runtime_error("cannot shape " + name);
     auto const curve = std::move(*shaped);
 
@@ -119,7 +120,7 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
     if (shaping.fixed_height)
     {
         name += std::format(" fixed={}", *shaping.fixed_height);
-        source_level = shaping.scale * curve_t{model::curves::to_params<scalar_t>(config)}(scalar_t{0});
+        source_level = shaping.scale * base_curve(scalar_t{0});
         height = *shaping.fixed_height;
     }
 

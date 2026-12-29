@@ -5,13 +5,11 @@
 
 #include "compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
-#include <crv/quadrature/rules.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>
 #include <crv/tuple.hpp>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <variant>
 #include <vector>
 
@@ -327,56 +325,77 @@ auto slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
 INSTANTIATE_TEST_SUITE_P(slow_origin, pipeline_compiler_difficult_sensitivity_test_t, ValuesIn(slow_origin_cases()),
     test_name_generator_t<difficult_sensitivity_case_t>{});
 
-// Adjacent gains can round to the same logarithm, which makes SmoothGain evaluate to NaN exactly at its midpoint. Each
-// case puts that midpoint on a different kind of production sample.
-struct smooth_gain_nan_case_t
+// Configurations that have no curve. Compilation has to report the curve's own reason, then accept a corrected config.
+struct invalid_curve_case_t
 {
     char const* name;
-    model::curve_interpretation_t interpretation;
-    float_t lower_gain;
-    float_t midpoint;
+    void (*author)(model::curves_t& curves); // selects and configures a curve
+    model::curves::authored_curve_error_t error;
 };
 
-auto smooth_gain_nan_cases() -> std::vector<smooth_gain_nan_case_t>
-{
-    using policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
-    auto const end = float_t{policy_t::domain_end};
-    auto const middle = end / 2;
-    auto const quadrature_node
-        = 2 * middle - middle * quadrature::rules::gauss_kronrod_t<float_t>::endpoint_distances[0];
-    auto const residual_node = from_fixed<float_t>(to_fixed<policy_t::x_t>(policy_t::node_generator_t{}()[0] * end));
-
-    return {
-        {"domain_end", model::curve_interpretation_t::gain, 512.0, end},
-        {"gain_midpoint", model::curve_interpretation_t::gain, 512.0, middle},
-        {"sensitivity_midpoint", model::curve_interpretation_t::sensitivity, 512.0, middle},
-        {"quadrature_sample", model::curve_interpretation_t::sensitivity, 512.0, quadrature_node},
-        {"residual_sample", model::curve_interpretation_t::gain, 12.0, residual_node},
-    };
-}
-
-struct pipeline_compiler_smooth_gain_nan_test_t : pipeline_compiler_test_t, WithParamInterface<smooth_gain_nan_case_t>
+struct pipeline_compiler_invalid_curve_test_t : pipeline_compiler_test_t, WithParamInterface<invalid_curve_case_t>
 {};
 
-TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recovers)
+TEST_P(pipeline_compiler_invalid_curve_test_t, reports_reason_and_recovers)
+{
+    using curve_error_t = model::curves::authored_curve_error_t;
+    auto const valid = profile;
+    GetParam().author(profile.curves);
+
+    auto const result = sut(device, profile);
+
+    ASSERT_FALSE(result);
+    auto const& error = std::get<1>(result.error()).detail;
+    ASSERT_TRUE(std::holds_alternative<curve_error_t>(error));
+    EXPECT_EQ(std::get<curve_error_t>(error), GetParam().error);
+
+    EXPECT_TRUE(sut(device, valid));
+}
+
+auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
+{
+    using curve_id_t = model::curves::curve_id_t;
+    using model::curves::smooth_gain_error_t;
+
+    return {
+        {"smooth_gain_reversed_gains",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::smooth_gain);
+                std::get<2>(curves.configs).specific.g_t.value(2.0);
+            },
+            smooth_gain_error_t::g_f_not_above_g_t},
+
+        // the logarithms of these gains round to the same value, so the curve has no finite Hill exponent
+        {"smooth_gain_adjacent_gains",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::smooth_gain);
+                auto& config = std::get<2>(curves.configs).specific;
+                config.g_t.value(512.0);
+                config.g_f.value(std::nextafter(512.0, 1024.0));
+            },
+            smooth_gain_error_t::hill_exponent_not_finite},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(configs, pipeline_compiler_invalid_curve_test_t, ValuesIn(invalid_curve_cases()),
+    test_name_generator_t<invalid_curve_case_t>{});
+
+// The rise of this ramp is valid but so small that slope/rise overflows, which makes the ramp NaN at the origin. This
+// follows an evaluation failure of a real curve through the production compiler. Synthetic curves cover the other
+// samples.
+struct pipeline_compiler_evaluation_failure_test_t : pipeline_compiler_test_t,
+                                                     WithParamInterface<model::curve_interpretation_t>
+{};
+
+TEST_P(pipeline_compiler_evaluation_failure_test_t, reports_nan_at_origin_and_recovers)
 {
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<float_t>;
 
-    auto const& test_case = GetParam();
-    auto const upper_gain = std::nextafter(test_case.lower_gain, std::numeric_limits<float_t>::infinity());
-    if (std::log(upper_gain) != std::log(test_case.lower_gain))
-    {
-        GTEST_SKIP() << "this math library distinguishes the logarithms, so the curve has no NaN";
-    }
-
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-    auto& config = std::get<2>(profile.curves.configs);
+    profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
+    auto& config = std::get<3>(profile.curves.configs);
     auto const valid = config.specific;
-    config.interpretation.value(test_case.interpretation);
-    config.specific.g_t.value(test_case.lower_gain);
-    config.specific.g_f.value(upper_gain);
-    config.specific.v_50.value(test_case.midpoint);
-    config.specific.elasticity.value(1.0);
+    config.interpretation.value(GetParam());
+    config.specific.baseline.value(0.0);
+    config.specific.limit.value(1e-320);
 
     auto const result = sut(device, profile);
 
@@ -387,15 +406,15 @@ TEST_P(pipeline_compiler_smooth_gain_nan_test_t, reports_nan_at_sample_and_recov
         (evaluation_diagnostic_t{
             .reason = shaping::curve_evaluation_error_t::nan,
             .operation = shaping::curve_evaluation_operation_t::evaluation,
-            .coordinate = test_case.midpoint,
+            .coordinate = 0.0,
         }));
 
     config.specific = valid;
     EXPECT_TRUE(sut(device, profile));
 }
 
-INSTANTIATE_TEST_SUITE_P(samples, pipeline_compiler_smooth_gain_nan_test_t, ValuesIn(smooth_gain_nan_cases()),
-    test_name_generator_t<smooth_gain_nan_case_t>{});
+INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_evaluation_failure_test_t,
+    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 // Places a critical point just below the domain end, which leaves a very narrow final interval. Where quadrature cannot
 // resolve that interval, the integration partition omits the point. Synchronous is only a convenient way to do this,
