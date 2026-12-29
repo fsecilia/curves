@@ -25,6 +25,14 @@ struct archive_t
     auto read_document(std::filesystem::path const& path) const -> document_t;
     auto read_document(std::istream& in) const -> document_t;
     auto write_document(document_t const& document, std::ostream& out) const -> void;
+
+    /// replaces the file with the document, or leaves it as it was
+    ///
+    /// The document goes to a temporary file in the same directory, which is then renamed over the original. A failed
+    /// write cannot truncate the original. This does not sync to disk, so it does not promise that the new contents
+    /// survive a power loss. If the path is a symlink, the file it leads to is replaced, and the link is kept.
+    ///
+    /// \throws io_x if the file cannot be replaced
     auto write_document(document_t const& document, std::filesystem::path const& path) const -> void;
 
     auto create_reader_adapter(document_t const& document) const -> reader_adapter_t;

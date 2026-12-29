@@ -7,8 +7,48 @@
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/error_reporting.hpp>
 #include <fstream>
+#include <system_error>
 
 namespace crv::serialization::tomlpp {
+namespace {
+
+/// follows symlinks to the file they lead to, even if it does not exist yet
+auto follow_symlinks(std::filesystem::path const& path) -> std::filesystem::path
+{
+    static constexpr auto max_links = 40; // same limit that linux uses
+
+    auto result = path;
+    for (auto link = 0; link < max_links; ++link)
+    {
+        auto error = std::error_code{};
+        if (!std::filesystem::is_symlink(result, error)) return result;
+
+        auto const target = std::filesystem::read_symlink(result, error);
+        if (error) throw io_x{"failed to read symlink: " + result.string() + ": " + error.message()};
+
+        // a relative target starts from the directory of the link; an absolute one replaces it
+        result = result.parent_path() / target;
+    }
+    throw io_x{"too many symlinks: " + path.string()};
+}
+
+/// renames temporary over target, keeping the permissions that target already had
+auto replace_file(std::filesystem::path const& temporary, std::filesystem::path const& target) -> void
+{
+    auto error = std::error_code{};
+
+    auto const target_status = std::filesystem::status(target, error);
+    if (std::filesystem::exists(target_status))
+    {
+        std::filesystem::permissions(temporary, target_status.permissions(), error);
+        if (error) throw io_x{"failed to set permissions of file: " + temporary.string() + ": " + error.message()};
+    }
+
+    std::filesystem::rename(temporary, target, error);
+    if (error) throw io_x{"failed to replace file: " + target.string() + ": " + error.message()};
+}
+
+} // namespace
 
 auto archive_t::read_document(std::filesystem::path const& path) const -> document_t
 {
@@ -57,11 +97,28 @@ auto archive_t::write_document(document_t const& document, std::ostream& out) co
 
 auto archive_t::write_document(document_t const& document, std::filesystem::path const& path) const -> void
 {
-    auto out = std::ofstream{path};
-    if (!out.is_open()) throw io_x{"failed to open file for writing: " + path.string()};
+    auto const target = follow_symlinks(path);
+    auto temporary = target;
+    temporary += ".tmp";
 
-    out << document << std::endl;
-    if (!out) throw io_x{"failed to write TOML document to file: " + path.string()};
+    auto out = std::ofstream{temporary};
+    if (!out.is_open()) throw io_x{"failed to open file for writing: " + temporary.string()};
+
+    try
+    {
+        out << document << '\n';
+        out.close();
+        if (!out) throw io_x{"failed to write TOML document to file: " + temporary.string()};
+
+        replace_file(temporary, target);
+    }
+    catch (...)
+    {
+        out.close();
+        auto ignored = std::error_code{};
+        std::filesystem::remove(temporary, ignored);
+        throw;
+    }
 }
 
 } // namespace crv::serialization::tomlpp

@@ -43,14 +43,29 @@ TEST_F(serialization_tomlpp_archive_test_t, stream_round_trip)
 
 struct serialization_tomlpp_archive_test_against_file_t : serialization_tomlpp_archive_test_t
 {
-    void SetUp() override { file_path = std::filesystem::temp_directory_path() / "archive_test_file.toml"; }
+    std::filesystem::path const directory = std::filesystem::path{testing::TempDir()} / "archive_test";
+    std::filesystem::path const file_path = directory / "file.toml";
+    std::filesystem::path const temporary_path = directory / "file.toml.tmp";
 
-    void TearDown() override
+    void SetUp() override
     {
-        if (std::filesystem::exists(file_path)) std::filesystem::remove(file_path);
+        std::filesystem::remove_all(directory);
+        std::filesystem::create_directories(directory);
     }
 
-    std::filesystem::path file_path;
+    void TearDown() override { std::filesystem::remove_all(directory); }
+
+    auto create_document(int_t value) const -> archive_t::document_t
+    {
+        auto document = archive.create_empty_document();
+        document.insert("key", value);
+        return document;
+    }
+
+    auto read_value(std::filesystem::path const& path) const -> int_t
+    {
+        return archive.read_document(path)["key"].value_or(int_t{0});
+    }
 };
 
 TEST_F(serialization_tomlpp_archive_test_against_file_t, file_round_trip)
@@ -67,15 +82,93 @@ TEST_F(serialization_tomlpp_archive_test_against_file_t, file_round_trip)
     EXPECT_EQ(in_document["float"].value_or(0.0), 8.0);
 }
 
-TEST_F(serialization_tomlpp_archive_test_against_file_t, write_to_invalid_path_throws_io_x)
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_replaces_existing_file)
 {
-    auto document = archive.create_empty_document();
-    document.insert("key", "value");
+    archive.write_document(create_document(3), file_path);
+    archive.write_document(create_document(5), file_path);
+    EXPECT_EQ(read_value(file_path), 5);
+}
 
-    // directory path cannot be opened as a regular file for writing
-    std::filesystem::path invalid_path = std::filesystem::temp_directory_path();
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_leaves_no_temporary_file)
+{
+    archive.write_document(create_document(3), file_path);
+    EXPECT_FALSE(std::filesystem::exists(temporary_path));
+}
 
-    EXPECT_THROW(archive.write_document(document, invalid_path), io_x);
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_keeps_permissions_of_existing_file)
+{
+    using std::filesystem::perms;
+    auto const expected = perms::owner_read | perms::owner_write;
+
+    archive.write_document(create_document(3), file_path);
+    std::filesystem::permissions(file_path, expected);
+    archive.write_document(create_document(5), file_path);
+
+    EXPECT_EQ(std::filesystem::status(file_path).permissions(), expected);
+}
+
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_through_symlinks_replaces_final_target)
+{
+    auto const target = directory / "dotfiles" / "target.toml";
+    auto const middle = directory / "dotfiles" / "middle.toml";
+    std::filesystem::create_directories(target.parent_path());
+    archive.write_document(create_document(3), target);
+    std::filesystem::create_symlink("target.toml", middle); // relative to its own directory
+    std::filesystem::create_symlink(middle, file_path);
+
+    archive.write_document(create_document(5), file_path);
+
+    EXPECT_EQ(read_value(target), 5);
+    EXPECT_TRUE(std::filesystem::is_symlink(middle));
+    EXPECT_TRUE(std::filesystem::is_symlink(file_path));
+}
+
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_through_dangling_symlink_creates_target)
+{
+    auto const target = directory / "target.toml";
+    std::filesystem::create_symlink(target, file_path);
+
+    archive.write_document(create_document(5), file_path);
+
+    EXPECT_EQ(read_value(target), 5);
+    EXPECT_TRUE(std::filesystem::is_symlink(file_path));
+}
+
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_through_symlink_cycle_throws_io_x)
+{
+    std::filesystem::create_symlink(file_path, file_path);
+    EXPECT_THROW(archive.write_document(create_document(5), file_path), io_x);
+}
+
+// a full disk accepts the open, then fails the write
+TEST_F(serialization_tomlpp_archive_test_against_file_t, failed_write_leaves_original_unchanged)
+{
+    auto const full_device = std::filesystem::path{"/dev/full"};
+    if (!std::filesystem::exists(full_device)) GTEST_SKIP() << "requires /dev/full";
+
+    archive.write_document(create_document(3), file_path);
+    std::filesystem::create_symlink(full_device, temporary_path);
+
+    EXPECT_THROW(archive.write_document(create_document(5), file_path), io_x);
+
+    EXPECT_EQ(read_value(file_path), 3);
+    EXPECT_FALSE(std::filesystem::is_symlink(temporary_path));
+}
+
+TEST_F(serialization_tomlpp_archive_test_against_file_t, write_into_missing_directory_throws_io_x)
+{
+    EXPECT_THROW(archive.write_document(create_document(3), directory / "missing" / "file.toml"), io_x);
+}
+
+// a file cannot be renamed over a directory
+TEST_F(serialization_tomlpp_archive_test_against_file_t, failed_replacement_throws_io_x_and_removes_temporary_file)
+{
+    std::filesystem::create_directory(file_path);
+
+    EXPECT_THROW(archive.write_document(create_document(3), file_path), io_x);
+
+    EXPECT_TRUE(std::filesystem::is_directory(file_path));
+    EXPECT_FALSE(std::filesystem::exists(temporary_path));
 }
 
 TEST_F(serialization_tomlpp_archive_test_against_file_t, write_to_bad_stream_throws_io_x)
