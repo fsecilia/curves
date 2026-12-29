@@ -131,7 +131,7 @@ TEST_F(onset_fade_curve_integration_test_t, keeps_scaled_cusp_inside_support)
 {
     auto config = model::curves::synchronous_config_t{};
     config.sync_speed.value(0.5);
-    auto const curve = synchronous_t{model::curves::to_params<scalar_t>(config)};
+    auto const curve = synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value();
     auto const sut = fade(offset<transitions::smoothstep_t>(curve, 1.0, 0.0, 500.0), 1.0);
     EXPECT_THAT(sut.critical_points(), Contains(DoubleNear(1.001, 1e-15)));
 }

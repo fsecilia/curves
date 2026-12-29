@@ -115,7 +115,7 @@ struct onset_fade_integration_test_t : Test
         auto config = model::curves::synchronous_config_t{};
         config.sync_speed.value(sync_speed);
         config.smooth.value(smooth);
-        return synchronous_t{model::curves::to_params<scalar_t>(config)};
+        return synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value();
     }
 };
 

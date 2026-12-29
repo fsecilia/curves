@@ -14,7 +14,11 @@
 #include <crv/model/domain.hpp>
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/param.hpp>
+#include <cassert>
+#include <cmath>
 #include <complex>
+#include <expected>
+#include <limits>
 #include <vector>
 
 namespace crv::model::curves {
@@ -28,6 +32,20 @@ template <std::floating_point real_t> struct synchronous_params_t
     real_t sync_speed;
 
     constexpr auto operator==(synchronous_params_t const&) const noexcept -> bool = default;
+};
+
+/// reason that synchronous_params_t do not define a curve
+enum class synchronous_error_t : uint8_t
+{
+    motivity_not_finite,
+    motivity_below_one,
+    gamma_not_finite,
+    gamma_not_positive,
+    smooth_not_finite,
+    smooth_not_positive,
+    sync_speed_not_finite,
+    sync_speed_not_positive,
+    derived_parameter_not_finite, // gamma/log(motivity), 0.5/smooth, or its reciprocal
 };
 
 /// synchronous curve
@@ -49,6 +67,9 @@ template <std::floating_point real_t> struct synchronous_params_t
 /// The transition through p has a constant elasticity of response (f''(p) = g(g-1)/p^2).
 ///
 /// A Desmos graph is provided here: https://www.desmos.com/calculator/viiczscidh
+///
+/// \invariant All params are finite, motivity is at least 1, and the others are positive. Unit motivity is the constant
+/// curve f(x) = 1. The gain and exponents derived from them are finite.
 template <is_curve_scalar t_scalar_t> class synchronous_t
 {
 public:
@@ -57,6 +78,29 @@ public:
     using params_t = synchronous_params_t<real_t>;
 
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = synchronous_error_t;
+    using construction_result_t = std::expected<synchronous_t, error_t>;
+
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static constexpr auto construct(params_t const& params) -> construction_result_t
+    {
+        if (!std::isfinite(params.motivity)) return std::unexpected{error_t::motivity_not_finite};
+        if (params.motivity < real_t{1}) return std::unexpected{error_t::motivity_below_one};
+        if (!std::isfinite(params.gamma)) return std::unexpected{error_t::gamma_not_finite};
+        if (params.gamma <= real_t{0}) return std::unexpected{error_t::gamma_not_positive};
+        if (!std::isfinite(params.smooth)) return std::unexpected{error_t::smooth_not_finite};
+        if (params.smooth <= real_t{0}) return std::unexpected{error_t::smooth_not_positive};
+        if (!std::isfinite(params.sync_speed)) return std::unexpected{error_t::sync_speed_not_finite};
+        if (params.sync_speed <= real_t{0}) return std::unexpected{error_t::sync_speed_not_positive};
+
+        auto const result = synchronous_t{params};
+        if (!std::isfinite(std::real(result.G_)) || !std::isfinite(std::real(result.k_))
+            || !std::isfinite(std::real(result.r_)))
+        {
+            return std::unexpected{error_t::derived_parameter_not_finite};
+        }
+        return result;
+    }
 
     constexpr explicit synchronous_t(params_t const& params) noexcept
         : m_{static_cast<scalar_t>(params.motivity)}, p_{static_cast<scalar_t>(params.sync_speed)},

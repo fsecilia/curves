@@ -45,7 +45,7 @@ struct model_curves_synchronous_vector_test_t : TestWithParam<vector_t>
 {
     params_t const& params = GetParam().params;
 
-    sut_t const eval{params};
+    sut_t const eval = sut_t::construct(params).value();
 
     real_t const p = params.sync_speed;
     real_t const g = params.gamma;
@@ -134,7 +134,7 @@ INSTANTIATE_TEST_SUITE_P(
 // below x_origin_limit_threshold the curve has saturated to its floor: f = 1/m, not NaN, and every derivative is zero
 struct model_curves_synchronous_origin_test_t : Test
 {
-    sut_t const eval{params_t{2.0, 3.0, 0.5, 5.0}};
+    sut_t const eval = sut_t::construct(params_t{2.0, 3.0, 0.5, 5.0}).value();
 
     real_t const x = sut_t::calc_x_origin_limit_threshold();
     static constexpr auto tolerance = 1e-15;
@@ -191,7 +191,7 @@ TEST_F(model_curves_synchronous_origin_test_t, largest_finite_scalar_input_evalu
 
 struct model_curves_synchronous_unit_motivity_test_t : Test
 {
-    sut_t const eval{params_t{1.0, 3.0, 0.5, 5.0}};
+    sut_t const eval = sut_t::construct(params_t{1.0, 3.0, 0.5, 5.0}).value();
 };
 
 TEST_F(model_curves_synchronous_unit_motivity_test_t, value_is_constant_one)
@@ -211,7 +211,7 @@ TEST_F(model_curves_synchronous_unit_motivity_test_t, jet_derivative_is_zero)
 // each derivative order is differentiated by complex-step and compared to the next order down
 struct model_curves_synchronous_consistency_test_t : model_curves_synchronous_vector_test_t
 {
-    complex_sut_t const ceval{params};
+    complex_sut_t const ceval = complex_sut_t::construct(params).value();
 
     // multipliers of p giving x on both sides of the cusp
     //
@@ -327,7 +327,7 @@ INSTANTIATE_TEST_SUITE_P(
 struct model_curves_synchronous_critical_points_test_t : Test
 {
     static constexpr auto sync_speed = 5.0;
-    sut_t const eval{params_t{2.0, 3.0, 0.5, sync_speed}};
+    sut_t const eval = sut_t::construct(params_t{2.0, 3.0, 0.5, sync_speed}).value();
 };
 
 TEST_F(model_curves_synchronous_critical_points_test_t, smooth_limits_leave_only_cusp)
@@ -352,6 +352,99 @@ TEST(model_curves_synchronous_test, to_params_is_passthrough)
     auto const actual = to_params<real_t>(input);
 
     EXPECT_EQ(expected, actual);
+}
+
+//
+// construction
+//
+
+struct synchronous_admission_t
+{
+    char const* name;
+    synchronous_params_t<float_t> params;
+};
+
+struct model_curves_synchronous_admission_test_t : TestWithParam<synchronous_admission_t>
+{
+    using sut_t = synchronous_t<float_t>;
+};
+
+// the curve passes through 1 at the sync speed, including at unit motivity
+TEST_P(model_curves_synchronous_admission_test_t, constructs_curve_through_sync_speed)
+{
+    auto const& params = GetParam().params;
+    auto const result = sut_t::construct(params);
+    ASSERT_TRUE(result);
+    EXPECT_EQ((*result)(params.sync_speed), 1.0);
+}
+
+synchronous_admission_t const synchronous_admissions[] = {
+    {"unit_motivity", {1.0, 1.0, 0.5, 5.0}},
+    {"smallest_nonunit_motivity", {1.0 + std::numeric_limits<float_t>::epsilon(), 1000.0, 0.0625, 5.0}},
+    {"largest_motivity", {std::numeric_limits<float_t>::max(), 1.0, 0.5, 5.0}},
+    {"smallest_gamma", {1.5, std::numeric_limits<float_t>::denorm_min(), 0.5, 5.0}},
+    {"smooth_beyond_authored_range", {1.5, 1.0, 1000.0, 5.0}},
+    {"tiny_sync_speed", {1.5, 1.0, 0.5, 1e-100}},
+    {"largest_sync_speed", {1.5, 1.0, 0.5, std::numeric_limits<float_t>::max()}},
+};
+INSTANTIATE_TEST_SUITE_P(params, model_curves_synchronous_admission_test_t, ValuesIn(synchronous_admissions),
+    test_name_generator_t<synchronous_admission_t>{});
+
+struct synchronous_rejection_t
+{
+    char const* name;
+    synchronous_params_t<float_t> params;
+    synchronous_error_t error;
+};
+
+struct model_curves_synchronous_rejection_test_t : Test, WithParamInterface<synchronous_rejection_t>
+{
+    using sut_t = synchronous_t<float_t>;
+};
+
+TEST_P(model_curves_synchronous_rejection_test_t, reports_reason)
+{
+    auto const result = sut_t::construct(GetParam().params);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+}
+
+auto synchronous_rejections() -> std::vector<synchronous_rejection_t>
+{
+    using limits_t = std::numeric_limits<float_t>;
+    using enum synchronous_error_t;
+    auto constexpr nan = limits_t::quiet_NaN();
+    auto constexpr inf = limits_t::infinity();
+    auto constexpr max = limits_t::max();
+    auto constexpr denorm_min = limits_t::denorm_min();
+
+    return {
+        {"motivity_nan", {nan, 1.0, 0.5, 5.0}, motivity_not_finite},
+        {"motivity_infinity", {inf, 1.0, 0.5, 5.0}, motivity_not_finite},
+        {"motivity_just_below_one", {std::nextafter(1.0, 0.0), 1.0, 0.5, 5.0}, motivity_below_one},
+        {"gamma_nan", {1.5, nan, 0.5, 5.0}, gamma_not_finite},
+        {"gamma_infinity", {1.5, inf, 0.5, 5.0}, gamma_not_finite},
+        {"gamma_zero", {1.5, 0.0, 0.5, 5.0}, gamma_not_positive},
+        {"smooth_nan", {1.5, 1.0, nan, 5.0}, smooth_not_finite},
+        {"smooth_infinity", {1.5, 1.0, inf, 5.0}, smooth_not_finite},
+        {"smooth_zero", {1.5, 1.0, 0.0, 5.0}, smooth_not_positive},
+        {"sync_speed_nan", {1.5, 1.0, 0.5, nan}, sync_speed_not_finite},
+        {"sync_speed_infinity", {1.5, 1.0, 0.5, inf}, sync_speed_not_finite},
+        {"sync_speed_zero", {1.5, 1.0, 0.5, 0.0}, sync_speed_not_positive},
+        {"sync_speed_smallest_negative", {1.5, 1.0, 0.5, -denorm_min}, sync_speed_not_positive},
+        {"gain_overflows", {1.0 + limits_t::epsilon(), max, 0.5, 5.0}, derived_parameter_not_finite},
+        {"exponent_overflows", {1.5, 1.0, denorm_min, 5.0}, derived_parameter_not_finite},
+        {"reciprocal_exponent_overflows", {1.5, 1.0, max, 5.0}, derived_parameter_not_finite},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(params, model_curves_synchronous_rejection_test_t, ValuesIn(synchronous_rejections()),
+    test_name_generator_t<synchronous_rejection_t>{});
+
+TEST(model_curves_synchronous_test, complex_construction_reports_reason)
+{
+    auto const result = complex_sut_t::construct(params_t{0.5, 1.0, 0.5, 5.0});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), synchronous_error_t::motivity_below_one);
 }
 
 } // namespace

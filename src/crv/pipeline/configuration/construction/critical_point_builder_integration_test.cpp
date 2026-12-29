@@ -305,7 +305,7 @@ struct critical_point_builder_composed_curve_test_t : critical_point_builder_int
         config.sync_speed.value(sync_speed);
         return {warp_t::construct(offset, width, {}).value(),
             scaled_curve_t{input_affine_t::construct(scale, 0).value(),
-                synchronous_t{model::curves::to_params<scalar_t>(config)}}};
+                synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value()}};
     }
 
     // reports the authored gain, integrating a sensitivity over panels that shrink toward the shared point
