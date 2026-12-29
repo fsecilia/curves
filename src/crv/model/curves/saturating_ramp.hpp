@@ -146,7 +146,7 @@ public:
         auto const x = primal(input);
         assert(real(x) >= real_t{0} && "saturating_ramp_t: input must be nonnegative");
 
-        auto const t = x * rate_;
+        auto const t = to_knee_multiple(x);
         auto const z = pow(t, k_);
 
         if (real(t) <= real_t{1})
@@ -218,9 +218,46 @@ public:
 private:
     explicit saturating_ramp_t(params_t const& params) noexcept
         : baseline_{params.baseline}, limit_{params.limit}, delta_{params.limit - params.baseline},
-          slope_{params.slope}, rate_{params.slope / delta_}, k_{params.sharpness}, r_{real_t{1} / params.sharpness},
-          log_rate_{std::log(params.slope) - std::log(delta_)}, profile_{params.profile}
+          slope_{params.slope}, rate_{split(params.slope) / split(delta_)}, k_{params.sharpness},
+          r_{real_t{1} / params.sharpness}, log_rate_{std::log(params.slope) - std::log(delta_)},
+          profile_{params.profile}
     {}
+
+    /// value split into a significand and a power of 2, whose quotient cannot overflow or underflow
+    struct scaled_t
+    {
+        real_t significand;
+        int exponent;
+
+        /// divides the parts separately
+        friend auto operator/(scaled_t num, scaled_t den) noexcept -> scaled_t
+        {
+            return {num.significand / den.significand, num.exponent - den.exponent};
+        }
+    };
+
+    static auto split(real_t value) noexcept -> scaled_t
+    {
+        auto exponent = 0;
+        auto const significand = std::frexp(value, &exponent);
+        return {significand, exponent};
+    }
+
+    /// calculates t = slope*x/delta
+    ///
+    /// t can be representable even when slope/delta is not. If delta is small enough, the quotient overflows, and
+    /// multiplying it by x = 0 would give NaN rather than 0. Combine the significands instead, and add the exponents.
+    /// Only the final ldexp can overflow or underflow, and it does so only when t does. Wherever the quotient is a
+    /// normal number and so is t, this rounds exactly as x*(slope/delta) does.
+    [[nodiscard]] auto to_knee_multiple(scalar_t x) const noexcept -> scalar_t
+    {
+        auto const scale = [this](real_t part) {
+            auto const [significand, exponent] = split(part);
+            return std::ldexp(significand * rate_.significand, exponent + rate_.exponent);
+        };
+        if constexpr (is_complex<scalar_t>) return {scale(x.real()), scale(x.imag())};
+        else return scale(x);
+    }
 
     /// admits only named enumerators, which transition() relies on
     static constexpr auto is_valid(saturating_ramp_profile_t profile) noexcept -> bool
@@ -286,7 +323,7 @@ private:
     real_t limit_;
     real_t delta_; // limit - baseline
     real_t slope_;
-    real_t rate_; // dt/dx = slope/delta
+    scaled_t rate_; // dt/dx = slope/delta
     real_t k_; // sharpness
     real_t r_; // 1/sharpness
     real_t log_rate_; // log(slope/delta), formed without the quotient, which can overflow

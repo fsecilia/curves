@@ -413,41 +413,26 @@ auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
 INSTANTIATE_TEST_SUITE_P(configs, pipeline_compiler_invalid_curve_test_t, ValuesIn(invalid_curve_cases()),
     test_name_generator_t<invalid_curve_case_t>{});
 
-// The rise of this ramp is valid but so small that slope/rise overflows, which makes the ramp NaN at the origin. This
-// follows an evaluation failure of a real curve through the production compiler. Synthetic curves cover the other
-// samples.
-struct pipeline_compiler_evaluation_failure_test_t : pipeline_compiler_test_t,
-                                                     WithParamInterface<model::curve_interpretation_t>
+// The rise of this ramp is so small that slope/rise overflows, but the curve is valid and nearly constant.
+struct pipeline_compiler_tiny_rise_test_t : pipeline_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
 {};
 
-TEST_P(pipeline_compiler_evaluation_failure_test_t, reports_nan_at_origin_and_recovers)
+TEST_P(pipeline_compiler_tiny_rise_test_t, compiles_to_constant_gain)
 {
-    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<float_t>;
-
     profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
     auto& config = std::get<3>(profile.curves.configs);
-    auto const valid = config.specific;
     config.interpretation.value(GetParam());
     config.specific.baseline.value(0.0);
     config.specific.limit.value(1e-320);
 
     auto const result = sut(device, profile);
 
-    ASSERT_FALSE(result);
-    auto const& error = std::get<1>(result.error()).detail;
-    ASSERT_TRUE(std::holds_alternative<evaluation_diagnostic_t>(error));
-    EXPECT_EQ(std::get<evaluation_diagnostic_t>(error),
-        (evaluation_diagnostic_t{
-            .reason = shaping::curve_evaluation_error_t::nan,
-            .operation = shaping::curve_evaluation_operation_t::evaluation,
-            .coordinate = 0.0,
-        }));
-
-    config.specific = valid;
-    EXPECT_TRUE(sut(device, profile));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(gain_at(*result, 0.0), 0.0);
+    EXPECT_EQ(gain_at(*result, 100.0), 0.0);
 }
 
-INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_evaluation_failure_test_t,
+INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_tiny_rise_test_t,
     Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
 
 // Places a critical point just below the domain end, which leaves a very narrow final interval. Where quadrature cannot

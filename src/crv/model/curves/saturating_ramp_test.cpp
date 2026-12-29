@@ -287,6 +287,55 @@ TEST_P(model_curves_saturating_ramp_range_test_t, reaches_limit_when_z_overflows
 INSTANTIATE_TEST_SUITE_P(profiles, model_curves_saturating_ramp_range_test_t,
     Values(profile_t::arctan, profile_t::tanh, profile_t::exponential));
 
+// Here slope/delta overflows, although slope*x/delta does not near the origin. delta is 2^-1070 and slope is 2^9, so
+// the knee is at 2^-1079, below the smallest positive input.
+struct model_curves_saturating_ramp_tiny_rise_test_t : model_curves_saturating_ramp_test_t,
+                                                       WithParamInterface<profile_t>
+{
+    static constexpr auto rise = real_t{0x1p-1070};
+    static constexpr auto slope = real_t{0x1p9};
+
+    sut_t const sut = sut_t::construct(
+        params_t{.baseline = 0.0, .limit = rise, .slope = slope, .sharpness = 1.0, .profile = GetParam()})
+                          .value();
+};
+
+TEST_P(model_curves_saturating_ramp_tiny_rise_test_t, starts_at_baseline_with_authored_slope)
+{
+    EXPECT_EQ(sut(jet_t{0.0, df}), (jet_t{0.0, slope * df}));
+}
+
+TEST_P(model_curves_saturating_ramp_tiny_rise_test_t, reaches_limit)
+{
+    EXPECT_EQ(sut(jet_t{1.0, df}), (jet_t{rise, 0.0}));
+}
+
+INSTANTIATE_TEST_SUITE_P(profiles, model_curves_saturating_ramp_tiny_rise_test_t,
+    Values(profile_t::arctan, profile_t::tanh, profile_t::exponential));
+
+// The value depends only on slope*x and delta. Moving a power of 2 from x to the slope leaves it unchanged, even where
+// slope/delta overflows.
+struct model_curves_saturating_ramp_scale_test_t : model_curves_saturating_ramp_test_t, WithParamInterface<int>
+{
+    static constexpr auto x = real_t{1.5};
+
+    static auto create(real_t slope) -> sut_t
+    {
+        return sut_t::construct(
+            params_t{.baseline = 0.0, .limit = 0x1p-60, .slope = slope, .sharpness = 2.5, .profile = profile_t::tanh})
+            .value();
+    }
+};
+
+TEST_P(model_curves_saturating_ramp_scale_test_t, value_is_unchanged_by_moving_scale_from_input_to_slope)
+{
+    auto const expected = create(0x1p-60)(x);
+    EXPECT_EQ(create(std::ldexp(0x1p-60, GetParam()))(std::ldexp(x, -GetParam())), expected);
+}
+
+// slope/delta is 2 to each of these powers, and the last one overflows
+INSTANTIATE_TEST_SUITE_P(exponents, model_curves_saturating_ramp_scale_test_t, Values(-1010, 0, 1000, 1040));
+
 //
 // rawaccel parity
 //

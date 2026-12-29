@@ -94,42 +94,7 @@ TEST_F(session_model_integration_test_t, old_driver_bypass_failure_reaches_model
             .code = pipeline::control::error_code_t::bypass_unsupported, .native_error = ENOTTY}}}));
 }
 
-struct session_model_evaluation_integration_test_t : session_model_integration_test_t,
-                                                     WithParamInterface<model::curve_interpretation_t>
-{
-    // The rise is valid but so small that slope/rise overflows, which makes the ramp evaluate to NaN at the origin.
-    auto author_defective_curve() -> void
-    {
-        device.dpi.value(800);
-        profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
-        auto& config = std::get<3>(profile.curves.configs);
-        config.interpretation.value(GetParam());
-        config.specific.baseline.value(0.0);
-        config.specific.limit.value(1e-320);
-    }
-};
-
 // StrictMock rejects the apply request that a failed compilation must never send.
-TEST_P(session_model_evaluation_integration_test_t, failure_sends_nothing_and_corrected_curve_applies)
-{
-    auto const valid_profile = profile;
-    author_defective_curve();
-
-    auto const failed = sut.apply(device, profile);
-
-    ASSERT_FALSE(failed.has_value());
-    EXPECT_EQ(compiler_error_message(std::get<compiler_t::error_t>(failed.error())),
-        QString{"Curve evaluation failed at input 0: Not a number."});
-    Mock::VerifyAndClearExpectations(&mock_io);
-
-    EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
-        .WillOnce(Return(io_result_t{}));
-    EXPECT_TRUE(sut.apply(device, valid_profile).has_value());
-}
-
-INSTANTIATE_TEST_SUITE_P(interpretations, session_model_evaluation_integration_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
-
 struct invalid_curve_case_t
 {
     char const* name;
