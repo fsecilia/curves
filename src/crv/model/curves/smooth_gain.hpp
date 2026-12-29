@@ -68,6 +68,9 @@ enum class smooth_gain_error_t : uint8_t
 /// k may be 1 or less. The gain is still continuous at the origin, but its slope there is not zero, and for k < 1 it is
 /// infinite. Evaluation reports a zero slope at exactly 0 for every k.
 ///
+/// That zero is a finite stand-in, not the derivative. Compiled curves do not depend on it. They fit the transfer
+/// T(v) = v*g(v), whose slope at the origin is g(0) for every k, and take that from its limit rather than from here.
+///
 /// This curve started as a smooth transition between a tracking regime and flick regime. The original version
 /// interpolated between the logarithms of the regime gains using a normalized transition function H:
 ///
