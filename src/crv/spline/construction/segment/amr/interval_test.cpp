@@ -33,7 +33,7 @@ struct subdomain_t
 using segment_t = int_t;
 using sut_t = interval_t<subdomain_t, segment_t>;
 
-constexpr auto construct_sut(scalar_t weighted_error, x_t left_x) noexcept -> sut_t
+constexpr auto create_sut(scalar_t weighted_error, x_t left_x) noexcept -> sut_t
 {
     auto result = sut_t{};
     result.subdomain.left_x = left_x;
@@ -44,26 +44,26 @@ constexpr auto construct_sut(scalar_t weighted_error, x_t left_x) noexcept -> su
 
 constexpr auto sut = interval_priority_less_t{};
 
-static_assert(sut(construct_sut(0.0, x_t{100}), construct_sut(1.0, x_t{0})));
-static_assert(sut(construct_sut(5.0, x_t{1}), construct_sut(5.0, x_t{2})));
-static_assert(!sut(construct_sut(5.0, x_t{2}), construct_sut(5.0, x_t{1})));
+static_assert(sut(create_sut(0.0, x_t{100}), create_sut(1.0, x_t{0})));
+static_assert(sut(create_sut(5.0, x_t{1}), create_sut(5.0, x_t{2})));
+static_assert(!sut(create_sut(5.0, x_t{2}), create_sut(5.0, x_t{1})));
 
-constexpr auto construct_required(x_t left_x) noexcept -> sut_t
+constexpr auto create_required(x_t left_x) noexcept -> sut_t
 {
     auto result = sut_t{};
     result.subdomain.left_x = left_x;
     return result;
 }
 
-static_assert(sut(construct_sut(100.0, x_t{0}), construct_required(x_t{1})));
-static_assert(!sut(construct_required(x_t{1}), construct_sut(100.0, x_t{0})));
+static_assert(sut(create_sut(100.0, x_t{0}), create_required(x_t{1})));
+static_assert(!sut(create_required(x_t{1}), create_sut(100.0, x_t{0})));
 
 #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
 TEST(spline_interval_priority_less, death_by_nonfinite_weighted_error)
 {
     auto const nan = std::numeric_limits<scalar_t>::quiet_NaN();
-    EXPECT_DEBUG_DEATH(sut(construct_sut(nan, x_t{0}), construct_sut(0.0, x_t{0})), "isfinite");
+    EXPECT_DEBUG_DEATH(sut(create_sut(nan, x_t{0}), create_sut(0.0, x_t{0})), "isfinite");
 }
 
 #endif // #if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG

@@ -78,14 +78,14 @@ struct shaping_input_affine_curve_test_t : Test
     static_assert(is_curve<curve_t, scalar_t>);
 
     using sut_t = input_affine_curve_t<transform_t, curve_t>;
-    auto construct() -> sut_t
+    auto create() -> sut_t
     {
         InSequence sequence;
         EXPECT_CALL(mock_curve, input_domain()).WillOnce(Return(input_domain_t::full()));
         EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Return(input_domain_t::full()));
         return {transform_t{&mock_transform}, curve_t{&mock_curve}};
     }
-    sut_t sut = construct();
+    sut_t sut = create();
 };
 
 TEST_F(shaping_input_affine_curve_test_t, composes_scalar_transform_before_curve)
@@ -133,12 +133,12 @@ struct shaping_input_affine_log_native_curve_test_t : shaping_input_affine_curve
     };
 
     using log_sut_t = input_affine_curve_t<transform_t, log_native_curve_t>;
-    auto construct_log() -> log_sut_t
+    auto create_log() -> log_sut_t
     {
         EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Return(input_domain_t::full()));
         return {transform_t{&mock_transform}, log_native_curve_t{&mock_log_curve}};
     }
-    log_sut_t log_sut = construct_log();
+    log_sut_t log_sut = create_log();
 
     static_assert(is_log_native_curve<log_sut_t, scalar_t>);
     static_assert(!is_log_native_curve<sut_t, scalar_t>);

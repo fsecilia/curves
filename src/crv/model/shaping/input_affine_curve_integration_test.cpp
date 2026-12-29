@@ -38,7 +38,7 @@ struct identity_curve_t
 
 using sut_t = input_affine_curve_t<transform_t, identity_curve_t>;
 
-[[nodiscard]] auto construct_sut(scalar_t scale, scalar_t shift, input_domain_t domain = input_domain_t::full(),
+[[nodiscard]] auto create_sut(scalar_t scale, scalar_t shift, input_domain_t domain = input_domain_t::full(),
     std::vector<scalar_t> points = {}) -> sut_t
 {
     return {std::move(transform_t::construct(scale, shift)).value(), identity_curve_t{domain, std::move(points)}};
@@ -46,30 +46,30 @@ using sut_t = input_affine_curve_t<transform_t, identity_curve_t>;
 
 TEST(input_affine_curve_integration_test_t, composes_real_transform_for_scalar)
 {
-    EXPECT_EQ(construct_sut(3.0, 2.0)(5.0), 9.0);
+    EXPECT_EQ(create_sut(3.0, 2.0)(5.0), 9.0);
 }
 
 TEST(input_affine_curve_integration_test_t, composes_real_transform_for_jet)
 {
-    EXPECT_EQ(construct_sut(2.0, 3.0)(jet_t{5.0, 7.0}), (jet_t{4.0, 14.0}));
+    EXPECT_EQ(create_sut(2.0, 3.0)(jet_t{5.0, 7.0}), (jet_t{4.0, 14.0}));
 }
 
 TEST(input_affine_domain_integration_test_t, maps_ordinary_interval_exactly)
 {
-    auto const sut = construct_sut(2.0, 1.0, {-4.0, 10.0});
+    auto const sut = create_sut(2.0, 1.0, {-4.0, 10.0});
     auto const first = std::nextafter(-1.0, std::numeric_limits<scalar_t>::lowest());
     EXPECT_EQ(sut.input_domain(), (input_domain_t{first, 6.0}));
 }
 
 TEST(input_affine_domain_integration_test_t, resolves_expanding_scale)
 {
-    auto const sut = construct_sut(4.0, 0.0, {-8.0, 12.0});
+    auto const sut = create_sut(4.0, 0.0, {-8.0, 12.0});
     EXPECT_EQ(sut.input_domain(), (input_domain_t{-2.0, 3.0}));
 }
 
 TEST(input_affine_domain_integration_test_t, resolves_contracting_scale)
 {
-    auto const sut = construct_sut(0.5, 0.0, {-2.0, 3.0});
+    auto const sut = create_sut(0.5, 0.0, {-2.0, 3.0});
     EXPECT_EQ(sut.input_domain(), (input_domain_t{-4.0, 6.0}));
 }
 
@@ -89,7 +89,7 @@ TEST(input_affine_domain_integration_test_t, supports_negative_outer_interval)
 
 TEST(input_affine_domain_integration_test_t, preserves_empty_nested_domain)
 {
-    EXPECT_TRUE(construct_sut(2.0, 1.0, {}).input_domain().empty());
+    EXPECT_TRUE(create_sut(2.0, 1.0, {}).input_domain().empty());
 }
 
 TEST(input_affine_domain_integration_test_t, forward_representability_limits_outer_interval)
@@ -143,20 +143,20 @@ TEST(input_affine_domain_integration_test_t, returned_last_is_exact_forward_boun
 
 TEST(input_affine_curve_integration_test_t, inverse_maps_multiple_critical_points)
 {
-    auto const sut = construct_sut(2.0, 1.0, input_domain_t::full(), {2.0, 6.0});
+    auto const sut = create_sut(2.0, 1.0, input_domain_t::full(), {2.0, 6.0});
     EXPECT_EQ(sut.critical_points(), (std::vector<scalar_t>{2.0, 4.0}));
 }
 
 // halving the input scale doubles the preimage, which the largest scalar cannot represent
 TEST(input_affine_curve_integration_test_t, omits_finite_critical_point_without_representable_inverse)
 {
-    auto const sut = construct_sut(0.5, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::max(), 6.0});
+    auto const sut = create_sut(0.5, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::max(), 6.0});
     EXPECT_EQ(sut.critical_points(), (std::vector<scalar_t>{5.0, 13.0}));
 }
 
 TEST(input_affine_curve_integration_test_t, rejects_nonfinite_critical_point)
 {
-    auto const sut = construct_sut(2.0, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::infinity()});
+    auto const sut = create_sut(2.0, 1.0, input_domain_t::full(), {2.0, std::numeric_limits<scalar_t>::infinity()});
     EXPECT_THAT([&] { static_cast<void>(sut.critical_points()); },
         throws_diagnostic<critical_point_error_t>(critical_point_error_t{
             .reason = critical_point_error_reason_t::positive_infinity,

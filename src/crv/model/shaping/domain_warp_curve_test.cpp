@@ -89,14 +89,14 @@ struct shaping_domain_warp_curve_test_t : Test
     static_assert(is_curve<curve_t, scalar_t>);
 
     using sut_t = domain_warp_curve_t<transform_t, curve_t>;
-    auto construct() -> sut_t
+    auto create() -> sut_t
     {
         InSequence sequence;
         EXPECT_CALL(mock_curve, input_domain()).WillOnce(Return(input_domain_t::full()));
         EXPECT_CALL(mock_transform, preimage(input_domain_t::full())).WillOnce(Return(input_domain_t::full()));
         return {transform_t{&mock_transform}, curve_t{&mock_curve}};
     }
-    sut_t sut = construct();
+    sut_t sut = create();
 };
 
 TEST_F(shaping_domain_warp_curve_test_t, delegates_scalar_composition_to_transform)

@@ -22,35 +22,35 @@ namespace {
 
 using scalar_t = float_t;
 
-/// constructs the curve that a default config authors
+/// creates the curve that a default config authors
 template <typename config_t> struct default_config_case_t
 {
     using curve_t = config_t::template curve_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t::construct(to_params<scalar_t>(config_t{})).value(); }
+    static auto create() -> curve_t { return curve_t::construct(to_params<scalar_t>(config_t{})).value(); }
 };
 
-/// constructs the default log-normal separately, because its conversion can fail
+/// creates the default log-normal separately, because its conversion can fail
 struct log_normal_case_t
 {
     using curve_t = log_normal_t<scalar_t>;
-    static auto construct() -> curve_t
+    static auto create() -> curve_t
     {
         return curve_t::construct(to_params<scalar_t>(log_normal_config_t{}).value()).value();
     }
 };
 
-/// constructs expm1 directly, because it has no config
+/// creates expm1 directly, because it has no config
 struct expm1_case_t
 {
     using curve_t = expm1_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t::construct({.speed_scale = 4.0}).value(); }
+    static auto create() -> curve_t { return curve_t::construct({.speed_scale = 4.0}).value(); }
 };
 
-/// constructs a reversed hyperbola directly, because it has no config
+/// creates a reversed hyperbola directly, because it has no config
 struct reversed_hyperbola_case_t
 {
     using curve_t = reversed_hyperbola_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t::construct({.pole_speed = 4.0, .numerator = 3.0}).value(); }
+    static auto create() -> curve_t { return curve_t::construct({.pole_speed = 4.0, .numerator = 3.0}).value(); }
 };
 
 template <typename case_t> struct evaluate_log_test_t : Test
@@ -63,7 +63,7 @@ template <typename case_t> struct evaluate_log_test_t : Test
     static constexpr auto dx = scalar_t{1.3};
     static constexpr auto log_x = jet_t{-0.9942522733438669, dx / x};
 
-    curve_t sut = case_t::construct();
+    curve_t sut = case_t::create();
 
     static_assert(is_log_native_curve<curve_t, scalar_t>);
 };

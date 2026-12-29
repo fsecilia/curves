@@ -16,29 +16,29 @@ using scalar_t = float_t;
 using jet_t = crv::jet_t<scalar_t>;
 using sut_t = output_scale_t<scalar_t>;
 
-[[nodiscard]] auto construct_sut(scalar_t scale) -> sut_t
+[[nodiscard]] auto create_sut(scalar_t scale) -> sut_t
 {
     return std::move(sut_t::construct(scale)).value();
 }
 
 TEST(shaping_transforms_output_scale_test_t, scales_scalar)
 {
-    EXPECT_EQ(construct_sut(2.5).apply(4.0), 10.0);
+    EXPECT_EQ(create_sut(2.5).apply(4.0), 10.0);
 }
 
 TEST(shaping_transforms_output_scale_test_t, identity_scale_leaves_scalar_unchanged)
 {
-    EXPECT_EQ(construct_sut(1.0).apply(4.0), 4.0);
+    EXPECT_EQ(create_sut(1.0).apply(4.0), 4.0);
 }
 
 TEST(shaping_transforms_output_scale_test_t, fractional_scale_contracts_scalar)
 {
-    EXPECT_EQ(construct_sut(0.5).apply(4.0), 2.0);
+    EXPECT_EQ(create_sut(0.5).apply(4.0), 2.0);
 }
 
 TEST(shaping_transforms_output_scale_test_t, scales_jet_primal_and_tangent)
 {
-    EXPECT_EQ(construct_sut(2.0).apply(jet_t{3.0, 5.0}), (jet_t{6.0, 10.0}));
+    EXPECT_EQ(create_sut(2.0).apply(jet_t{3.0, 5.0}), (jet_t{6.0, 10.0}));
 }
 
 TEST(shaping_transforms_output_scale_test_t, rejects_zero_scale)
@@ -64,8 +64,8 @@ struct shaping_transforms_output_scale_limits_test_t : Test
     static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
     static constexpr auto boundary = max_value / scalar_t{2};
 
-    sut_t const doubling = construct_sut(2.0);
-    sut_t const halving = construct_sut(0.5);
+    sut_t const doubling = create_sut(2.0);
+    sut_t const halving = create_sut(0.5);
 };
 
 TEST_F(shaping_transforms_output_scale_limits_test_t, reaches_largest_finite_output)
@@ -94,7 +94,7 @@ TEST_F(shaping_transforms_output_scale_limits_test_t, overflow_is_visible_when_q
     auto const scale = scalar_t{0x1.de3e04415dfd8p+9};
     auto const output = scalar_t{0x1.1211ff8299ce2p+1014};
     ASSERT_LE(output, max_value / scale);
-    EXPECT_EQ(construct_sut(scale).apply(output), inf_value);
+    EXPECT_EQ(create_sut(scale).apply(output), inf_value);
 }
 
 TEST_F(shaping_transforms_output_scale_limits_test_t, contraction_preserves_positive_infinity)

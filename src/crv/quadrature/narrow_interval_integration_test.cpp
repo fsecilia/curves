@@ -57,7 +57,7 @@ struct quadrature_narrow_interval_integration_test_t : Test
     static auto above(scalar_t x) -> scalar_t { return std::nextafter(x, 2 * x); }
 
     // seeds the narrow interval as its own partition, which the seeder accepts as valid
-    static auto construct(step_t const& step, scalar_t left, scalar_t right, scalar_t domain_end) -> receipt_t
+    static auto create(step_t const& step, scalar_t left, scalar_t right, scalar_t domain_end) -> receipt_t
     {
         return factory_t{}(step, domain_end, domain_end * relative_tolerance, std::array{left, right}).receipt;
     }
@@ -135,13 +135,13 @@ struct quadrature_narrow_construction_integration_test_t : quadrature_narrow_int
 // the rule integrates this side exactly, but construction still cannot assess that
 TEST_P(quadrature_narrow_construction_integration_test_t, partition_above_step_cannot_be_assessed)
 {
-    EXPECT_THAT([&] { construct({.location = k}, k, above(k), domain_end); }, cannot_assess(k, above(k)));
+    EXPECT_THAT([&] { create({.location = k}, k, above(k), domain_end); }, cannot_assess(k, above(k)));
 }
 
 // this was once reported as exhausted refinement, although nothing could be refined
 TEST_P(quadrature_narrow_construction_integration_test_t, partition_below_step_cannot_be_assessed)
 {
-    EXPECT_THAT([&] { construct({.location = k}, below(k), k, domain_end); }, cannot_assess(below(k), k));
+    EXPECT_THAT([&] { create({.location = k}, below(k), k, domain_end); }, cannot_assess(below(k), k));
 }
 
 // This once claimed convergence while the true error exceeded the interval's share of the tolerance. One child repeated
@@ -154,7 +154,7 @@ TEST_P(quadrature_narrow_construction_integration_test_t, small_step_no_longer_c
     auto const width = k - left;
     ASSERT_GT(rule.integrate(left, k, step) - width, 5 * relative_tolerance * width);
 
-    EXPECT_THAT([&] { construct(step, left, k, domain_end); }, cannot_assess(left, k));
+    EXPECT_THAT([&] { create(step, left, k, domain_end); }, cannot_assess(left, k));
 }
 
 // One more representable scalar makes the midpoint strict. This once claimed convergence too, because the parent's
@@ -169,7 +169,7 @@ TEST_P(quadrature_narrow_construction_integration_test_t, small_step_with_strict
     auto const area = rule.integrate(left, middle, step) + rule.integrate(middle, k, step);
     ASSERT_GT(area - width, 2 * relative_tolerance * width);
 
-    EXPECT_THAT([&] { construct(step, left, k, domain_end); },
+    EXPECT_THAT([&] { create(step, left, k, domain_end); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
             .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = k}));
 }
@@ -181,7 +181,7 @@ TEST_P(quadrature_narrow_construction_integration_test_t, wider_unresolved_seed_
     for (auto step = 0; step < 117; ++step) left = below(left);
     ASSERT_FALSE(rule.resolves(left, k));
 
-    EXPECT_THAT([&] { construct({.location = k, .jump = 1e-9}, left, k, domain_end); },
+    EXPECT_THAT([&] { create({.location = k, .jump = 1e-9}, left, k, domain_end); },
         throws_diagnostic<adaptive_error_t<scalar_t>>(adaptive_error_t<scalar_t>{
             .reason = adaptive_error_reason_t::unresolved_parent_geometry, .left = left, .right = k}));
 }
@@ -483,7 +483,7 @@ INSTANTIATE_TEST_SUITE_P(residuals, quadrature_residual_step_query_integration_t
 TEST_F(quadrature_narrow_interval_integration_test_t, interval_wider_than_minimum_cannot_be_assessed)
 {
     constexpr auto k = scalar_t{4096};
-    EXPECT_THAT([&] { construct({.location = k}, below(k), k, scalar_t{8192}); }, cannot_assess(below(k), k));
+    EXPECT_THAT([&] { create({.location = k}, below(k), k, scalar_t{8192}); }, cannot_assess(below(k), k));
 }
 
 } // namespace

@@ -22,7 +22,7 @@ using jet_t = crv::jet_t<scalar_t>;
 using transition_t = transitions::smoothstep_t;
 using sut_t = domain_warp_t<scalar_t, transition_t>;
 
-[[nodiscard]] auto construct_sut(scalar_t hold_width, scalar_t transition_width) -> sut_t
+[[nodiscard]] auto create_sut(scalar_t hold_width, scalar_t transition_width) -> sut_t
 {
     return std::move(sut_t::construct(hold_width, transition_width, transition_t{})).value();
 }
@@ -176,48 +176,48 @@ TEST(shaping_transforms_domain_warp_transition_geometry_test_t, zero_transition_
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, input_below_hold_maps_to_exact_zero)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(1.0), 0.0);
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(1.0), 0.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, input_at_hold_boundary_maps_to_exact_zero)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(2.0), 0.0);
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(2.0), 0.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, transition_uses_scaled_antiderivative)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(4.0), 4.0 * transition_t{}.antiderivative(0.5));
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(4.0), 4.0 * transition_t{}.antiderivative(0.5));
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, support_endpoint_returns_exact_transition_endpoint_output)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(6.0), 2.0);
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(6.0), 2.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, progression_preserves_symmetric_half_width_lag)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(10.0), 6.0);
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(10.0), 6.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, zero_transition_width_holds_through_boundary)
 {
-    EXPECT_EQ(construct_sut(2.0, 0.0).apply(2.0), 0.0);
+    EXPECT_EQ(create_sut(2.0, 0.0).apply(2.0), 0.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, zero_transition_width_releases_immediately_after_boundary)
 {
     auto const input = std::nextafter(scalar_t{2}, std::numeric_limits<scalar_t>::infinity());
-    EXPECT_EQ(construct_sut(2.0, 0.0).apply(input), input - scalar_t{2});
+    EXPECT_EQ(create_sut(2.0, 0.0).apply(input), input - scalar_t{2});
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, zero_hold_and_transition_is_ordinary_progression_for_positive_input)
 {
-    EXPECT_EQ(construct_sut(0.0, 0.0).apply(3.0), 3.0);
+    EXPECT_EQ(create_sut(0.0, 0.0).apply(3.0), 3.0);
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, zero_hold_begins_transition_at_origin)
 {
-    EXPECT_EQ(construct_sut(0.0, 4.0).apply(2.0), 4.0 * transition_t{}.antiderivative(0.5));
+    EXPECT_EQ(create_sut(0.0, 4.0).apply(2.0), 4.0 * transition_t{}.antiderivative(0.5));
 }
 
 TEST(shaping_transforms_domain_warp_scalar_test_t, non_symmetric_endpoint_integral_derives_continuous_lag)
@@ -228,35 +228,35 @@ TEST(shaping_transforms_domain_warp_scalar_test_t, non_symmetric_endpoint_integr
 
 TEST(shaping_transforms_domain_warp_domain_test_t, rejects_nonfinite_transform_input)
 {
-    EXPECT_FALSE(construct_sut(1.0, 1.0).try_apply(std::numeric_limits<scalar_t>::infinity()));
+    EXPECT_FALSE(create_sut(1.0, 1.0).try_apply(std::numeric_limits<scalar_t>::infinity()));
 }
 
 TEST(shaping_transforms_domain_warp_jet_test_t, hold_has_exact_zero_tangent)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(jet_t{1.0, 7.0}), (jet_t{0.0, 0.0}));
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(jet_t{1.0, 7.0}), (jet_t{0.0, 0.0}));
 }
 
 TEST(shaping_transforms_domain_warp_jet_test_t, transition_uses_analytic_transition_value_for_tangent)
 {
-    auto const actual = construct_sut(2.0, 4.0).apply(jet_t{4.0, 7.0});
+    auto const actual = create_sut(2.0, 4.0).apply(jet_t{4.0, 7.0});
     EXPECT_EQ(actual.df, transition_t{}.value(0.5) * 7.0);
 }
 
 TEST(shaping_transforms_domain_warp_jet_test_t, support_endpoint_uses_progression_tangent)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(jet_t{6.0, 7.0}), (jet_t{2.0, 7.0}));
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(jet_t{6.0, 7.0}), (jet_t{2.0, 7.0}));
 }
 
 TEST(shaping_transforms_domain_warp_jet_test_t, post_transition_preserves_input_tangent)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).apply(jet_t{10.0, 7.0}), (jet_t{6.0, 7.0}));
+    EXPECT_EQ(create_sut(2.0, 4.0).apply(jet_t{10.0, 7.0}), (jet_t{6.0, 7.0}));
 }
 
 TEST(shaping_transforms_domain_warp_jet_test_t, tiny_transition_width_avoids_reciprocal_tangent_overflow)
 {
     auto const width = std::numeric_limits<scalar_t>::min();
     auto const input = jet_t{width / scalar_t{2}, std::numeric_limits<scalar_t>::max()};
-    auto const actual = construct_sut(0.0, width).apply(input);
+    auto const actual = create_sut(0.0, width).apply(input);
     EXPECT_TRUE(std::isfinite(actual.df));
 }
 
@@ -287,14 +287,14 @@ struct shaping_transforms_domain_warp_curve_apply_test_t : Test
 TEST_F(shaping_transforms_domain_warp_curve_apply_test_t,
     exact_hold_jet_evaluates_nested_scalar_at_zero_without_nested_jet)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     EXPECT_CALL(mock_curve, scalar(scalar_t{0})).WillOnce(Return(scalar_t{5}));
     EXPECT_EQ(sut.apply(curve_t{&mock_curve}, jet_t{1.0, 7.0}), (jet_t{5.0, 0.0}));
 }
 
 TEST_F(shaping_transforms_domain_warp_curve_apply_test_t, scalar_propagates_nested_failure)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     EXPECT_CALL(mock_curve, scalar(0.0)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, 1.0)); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -302,7 +302,7 @@ TEST_F(shaping_transforms_domain_warp_curve_apply_test_t, scalar_propagates_nest
 
 TEST_F(shaping_transforms_domain_warp_curve_apply_test_t, jet_propagates_nested_failure)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     EXPECT_CALL(mock_curve, jet((jet_t{3.0, 5.0}))).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{7.0, 5.0})); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -310,7 +310,7 @@ TEST_F(shaping_transforms_domain_warp_curve_apply_test_t, jet_propagates_nested_
 
 TEST_F(shaping_transforms_domain_warp_curve_apply_test_t, held_jet_propagates_nested_failure)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     EXPECT_CALL(mock_curve, scalar(0.0)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.apply(curve_t{&mock_curve}, jet_t{1.0, 5.0})); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -466,23 +466,23 @@ TEST_F(shaping_transforms_domain_warp_log_apply_test_t, log_native_curve_uses_li
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, preserves_empty_nested_domain)
 {
-    EXPECT_TRUE(construct_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>{}).empty());
+    EXPECT_TRUE(create_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>{}).empty());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, full_nested_domain_keeps_full_outer_domain)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>::full()),
+    EXPECT_EQ(create_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>::full()),
         model::input_domain_t<scalar_t>::full());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, domain_entirely_below_zero_is_unreachable)
 {
-    EXPECT_TRUE(construct_sut(2.0, 4.0).preimage({-2.0, -1.0}).empty());
+    EXPECT_TRUE(create_sut(2.0, 4.0).preimage({-2.0, -1.0}).empty());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_only_domain_ends_at_actual_hold_frontier)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{0.0, 0.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -494,7 +494,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_only_domain_end
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_inside_transition_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{0.375, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
@@ -505,7 +505,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_insid
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_at_release_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{2.0, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
@@ -516,7 +516,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_at_re
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_after_release_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{3.0, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
@@ -527,7 +527,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_after
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_inside_transition_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{0.0, 0.375};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -538,7 +538,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_insid
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_at_release_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{0.0, 2.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -549,7 +549,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_at_re
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_after_release_is_exact)
 {
-    auto const sut = construct_sut(2.0, 4.0);
+    auto const sut = create_sut(2.0, 4.0);
     auto const nested = model::input_domain_t<scalar_t>{0.0, 3.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -560,7 +560,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_after
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_transition_width_resolves_delayed_progression)
 {
-    auto const sut = construct_sut(2.0, 0.0);
+    auto const sut = create_sut(2.0, 0.0);
     auto const nested = model::input_domain_t<scalar_t>{0.0, 3.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -573,7 +573,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_transition_widt
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_transition_width_skipped_singleton_is_unreachable)
 {
     auto const denorm = std::numeric_limits<scalar_t>::denorm_min();
-    EXPECT_TRUE(construct_sut(2.0, 0.0).preimage({denorm, denorm}).empty());
+    EXPECT_TRUE(create_sut(2.0, 0.0).preimage({denorm, denorm}).empty());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, positive_domain_above_maximum_warp_output_is_unreachable)
@@ -581,7 +581,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, positive_domain_abov
     auto const max = std::numeric_limits<scalar_t>::max();
     auto const hold_width = max / scalar_t{4};
     auto const transition_width = max / scalar_t{4};
-    EXPECT_TRUE(construct_sut(hold_width, transition_width).preimage({max, max}).empty());
+    EXPECT_TRUE(create_sut(hold_width, transition_width).preimage({max, max}).empty());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, non_symmetric_transition_uses_actual_release_geometry)
@@ -597,48 +597,48 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, non_symmetric_transi
 
 TEST(shaping_transforms_domain_warp_critical_points_test_t, zero_transition_width_contributes_hold_boundary_only)
 {
-    EXPECT_EQ(construct_sut(2.0, 0.0).critical_points(), (std::vector<scalar_t>{2.0}));
+    EXPECT_EQ(create_sut(2.0, 0.0).critical_points(), (std::vector<scalar_t>{2.0}));
 }
 
 TEST(shaping_transforms_domain_warp_critical_points_test_t, positive_transition_width_contributes_both_boundaries)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).critical_points(), (std::vector<scalar_t>{2.0, 6.0}));
+    EXPECT_EQ(create_sut(2.0, 4.0).critical_points(), (std::vector<scalar_t>{2.0, 6.0}));
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, negative_nested_point_is_unreachable)
 {
-    EXPECT_FALSE(construct_sut(2.0, 4.0).try_preimage_critical_point(-1.0));
+    EXPECT_FALSE(create_sut(2.0, 4.0).try_preimage_critical_point(-1.0));
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, zero_nested_point_has_no_unique_preimage)
 {
-    EXPECT_FALSE(construct_sut(2.0, 4.0).try_preimage_critical_point(0.0));
+    EXPECT_FALSE(create_sut(2.0, 4.0).try_preimage_critical_point(0.0));
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, transition_point_is_inverted_through_antiderivative)
 {
     auto const nested_point = scalar_t{4} * transition_t{}.antiderivative(scalar_t{0.5});
-    EXPECT_EQ(construct_sut(2.0, 4.0).try_preimage_critical_point(nested_point), scalar_t{4});
+    EXPECT_EQ(create_sut(2.0, 4.0).try_preimage_critical_point(nested_point), scalar_t{4});
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, transition_output_endpoint_returns_exact_support_endpoint)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).try_preimage_critical_point(2.0), scalar_t{6});
+    EXPECT_EQ(create_sut(2.0, 4.0).try_preimage_critical_point(2.0), scalar_t{6});
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, post_transition_point_uses_translated_inverse)
 {
-    EXPECT_EQ(construct_sut(2.0, 4.0).try_preimage_critical_point(3.0), scalar_t{7});
+    EXPECT_EQ(create_sut(2.0, 4.0).try_preimage_critical_point(3.0), scalar_t{7});
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, zero_width_positive_point_uses_delayed_translation)
 {
-    EXPECT_EQ(construct_sut(2.0, 0.0).try_preimage_critical_point(3.0), scalar_t{5});
+    EXPECT_EQ(create_sut(2.0, 0.0).try_preimage_critical_point(3.0), scalar_t{5});
 }
 
 TEST(shaping_transforms_domain_warp_preimage_test_t, unrepresentable_post_transition_preimage_is_omitted)
 {
-    EXPECT_FALSE(construct_sut(1.0, 2.0).try_preimage_critical_point(std::numeric_limits<scalar_t>::max()));
+    EXPECT_FALSE(create_sut(1.0, 2.0).try_preimage_critical_point(std::numeric_limits<scalar_t>::max()));
 }
 
 struct domain_warp_exception_test_t : Test
@@ -673,7 +673,7 @@ struct domain_warp_exception_test_t : Test
         auto antiderivative(jet_t u) const -> jet_t { return mock->jet_antiderivative(u); }
     };
     using sut_t = domain_warp_t<scalar_t, transition_t>;
-    auto construct() -> sut_t
+    auto create() -> sut_t
     {
         EXPECT_CALL(mock_transition, antiderivative(1.0)).WillOnce(Return(0.5));
         return sut_t::construct(2.0, 4.0, transition_t{&mock_transition}).value();
@@ -689,7 +689,7 @@ TEST_F(domain_warp_exception_test_t, construction_propagates_endpoint_integral_f
 
 TEST_F(domain_warp_exception_test_t, scalar_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Throw(failure));
     EXPECT_THAT(
         [&] { static_cast<void>(sut.apply(4.0)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -697,7 +697,7 @@ TEST_F(domain_warp_exception_test_t, scalar_propagates_integral_failure)
 
 TEST_F(domain_warp_exception_test_t, checked_scalar_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Throw(failure));
     EXPECT_THAT(
         [&] { static_cast<void>(sut.try_apply(4.0)); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -705,7 +705,7 @@ TEST_F(domain_warp_exception_test_t, checked_scalar_propagates_integral_failure)
 
 TEST_F(domain_warp_exception_test_t, jet_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.apply(jet_t{4.0, 5.0})); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -713,7 +713,7 @@ TEST_F(domain_warp_exception_test_t, jet_propagates_integral_failure)
 
 TEST_F(domain_warp_exception_test_t, jet_propagates_value_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     InSequence sequence;
     EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Return(0.125));
     EXPECT_CALL(mock_transition, value(0.5)).WillOnce(Throw(failure));
@@ -723,7 +723,7 @@ TEST_F(domain_warp_exception_test_t, jet_propagates_value_failure)
 
 TEST_F(domain_warp_exception_test_t, lower_domain_search_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.375)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.preimage({0.375, 4.0})); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -731,7 +731,7 @@ TEST_F(domain_warp_exception_test_t, lower_domain_search_propagates_integral_fai
 
 TEST_F(domain_warp_exception_test_t, upper_domain_search_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.375)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.preimage({0.0, 0.375})); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -739,7 +739,7 @@ TEST_F(domain_warp_exception_test_t, upper_domain_search_propagates_integral_fai
 
 TEST_F(domain_warp_exception_test_t, critical_point_search_propagates_integral_failure)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_CALL(mock_transition, antiderivative(0.375)).WillOnce(Throw(failure));
     EXPECT_THAT([&] { static_cast<void>(sut.try_preimage_critical_point(0.375)); },
         Throws<exception_t>(Field(&exception_t::code, failure.code)));
@@ -747,7 +747,7 @@ TEST_F(domain_warp_exception_test_t, critical_point_search_propagates_integral_f
 
 TEST_F(domain_warp_exception_test_t, exterior_branches_do_not_call_transition)
 {
-    auto const sut = construct();
+    auto const sut = create();
     EXPECT_EQ(sut.apply(1.0), 0.0);
     EXPECT_EQ(sut.apply(jet_t{1.0, 5.0}), (jet_t{0.0, 0.0}));
     EXPECT_EQ(sut.apply(6.0), 2.0);
