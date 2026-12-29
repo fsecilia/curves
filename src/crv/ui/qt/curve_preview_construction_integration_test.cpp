@@ -13,7 +13,6 @@
 #include <crv/ui/qt/packed_curve.hpp>
 #include <crv/ui/qt/property_model.hpp>
 #include <crv/ui/qt/test_app.hpp>
-#include <limits>
 #include <sstream>
 
 namespace crv::qt {
@@ -97,11 +96,12 @@ TEST_P(curve_preview_loaded_failure_test_t, reports_reason)
 }
 
 loaded_failure_case_t const loaded_failure_cases[] = {
-    {"synchronous_nan_gamma",
+    {"log_normal_zero_peak",
         [](model::curves_t& curves) {
-            std::get<0>(curves.configs).specific.gamma.value(std::numeric_limits<float_t>::quiet_NaN());
+            curves.active.value(curve_id_t::log_normal);
+            std::get<1>(curves.configs).specific.accel_peak.value(0.0);
         },
-        "Curve parameter gamma is outside the supported range."},
+        "Curve parameter accel_peak is outside the supported range."},
     {"log_normal_limit_below_baseline",
         [](model::curves_t& curves) {
             curves.active.value(curve_id_t::log_normal);

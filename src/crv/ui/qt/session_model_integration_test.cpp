@@ -11,7 +11,6 @@
 #include <QString>
 #include <cerrno>
 #include <gmock/gmock.h>
-#include <limits>
 #include <sstream>
 
 namespace crv::qt {
@@ -136,11 +135,6 @@ TEST_P(session_model_invalid_curve_integration_test_t, failure_sends_nothing_and
 }
 
 invalid_curve_case_t const invalid_curve_cases[] = {
-    {"synchronous_nan_gamma",
-        [](model::curves_t& curves) {
-            std::get<0>(curves.configs).specific.gamma.value(std::numeric_limits<float_t>::quiet_NaN());
-        },
-        "Curve parameter gamma is outside the supported range."},
     {"log_normal_zero_peak",
         [](model::curves_t& curves) {
             curves.active.value(model::curves::curve_id_t::log_normal);

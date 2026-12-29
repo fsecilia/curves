@@ -6,6 +6,7 @@
 #include "reader_adapter.hpp"
 #include <crv/serialization/exceptions.hpp>
 #include <crv/test/test.hpp>
+#include <format>
 #include <gmock/gmock.h>
 
 namespace crv {
@@ -82,6 +83,28 @@ TEST_F(serialization_tomlpp_reader_adapter_test_t, throws_on_scalar_type_mismatc
     // value is unchanged
     EXPECT_DOUBLE_EQ(original_value, value);
 }
+
+struct serialization_tomlpp_reader_adapter_nonfinite_test_t : serialization_tomlpp_reader_adapter_test_t,
+                                                              WithParamInterface<char const*>
+{};
+
+TEST_P(serialization_tomlpp_reader_adapter_nonfinite_test_t, throws_with_location_and_leaves_value_unchanged)
+{
+    auto const table = parse(std::format("key = {}", GetParam()));
+    auto sut = sut_t{table};
+
+    auto const original_value = 1.0;
+    auto value = original_value;
+
+    EXPECT_THAT(
+        [&] { sut.read("key", value); }, ThrowsMessage<parse_x>(StrEq("1:7: value for key \"key\" is not finite")));
+
+    // value is unchanged
+    EXPECT_EQ(original_value, value);
+}
+
+INSTANTIATE_TEST_SUITE_P(literals, serialization_tomlpp_reader_adapter_nonfinite_test_t,
+    Values("nan", "+nan", "-nan", "inf", "+inf", "-inf"));
 
 TEST_F(serialization_tomlpp_reader_adapter_test_t, translates_enum_from_string)
 {

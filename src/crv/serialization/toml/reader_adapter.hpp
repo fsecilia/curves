@@ -10,6 +10,8 @@
 #include <crv/reflection/enum.hpp>
 #include <crv/serialization/toml/concepts.hpp>
 #include <crv/serialization/toml/error_reporting.hpp>
+#include <cmath>
+#include <concepts>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -23,9 +25,13 @@ class reader_adapter_t
 public:
     explicit reader_adapter_t(toml::table const& table) noexcept : table_{table} {}
 
-    /// reads dst under key if present; reports error if types do not match
+    /// reads dst under key if present; reports error if types do not match or value is not finite
+    ///
+    /// Toml has literals for nan and inf, but no setting has a use for them. Constraints would pass nan through and
+    /// silently clamp inf.
     ///
     /// \throws if key is present, but types do not match
+    /// \throws if key is present, but is a nonfinite float
     /// \returns true if key is present and matches type
     template <is_toml_primitive value_t> auto read(std::string_view key, value_t& dst) -> bool
     {
@@ -34,6 +40,13 @@ public:
 
         auto value = node->value<value_t>();
         if (!value) report_error(std::format("type mismatch for key \"{}\"", key), node->source());
+        if constexpr (std::floating_point<value_t>)
+        {
+            if (!std::isfinite(*value))
+            {
+                report_error(std::format("value for key \"{}\" is not finite", key), node->source());
+            }
+        }
 
         dst = std::move(*value);
         return true;
