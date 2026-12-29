@@ -36,7 +36,7 @@ static auto report_error(serialization::parse_x const& exception) -> void
 
 static auto report_error(serialization::io_x const& exception) -> void
 {
-    report_error(QString::fromStdString(CRV_TR("Could not write config file.\n\n{}", exception.what())));
+    report_error(QString::fromStdString(CRV_TR("Could not access config file.\n\n{}", exception.what())));
 }
 
 static auto find_config_path() -> std::filesystem::path
@@ -59,7 +59,8 @@ static auto create_config_store() -> std::unique_ptr<model::config_store_t>
         find_config_path(), store_t::deserializer_t{}, store_t::serializer_t{std::move(archive)});
 }
 
-static auto load_model(model::config_store_t& store, model::root_t& root) noexcept -> bool
+/// loads the config, or reports why it could not and returns false
+static auto load_model(model::config_store_t& store, model::root_t& root) -> bool
 {
     try
     {

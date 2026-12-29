@@ -4,7 +4,6 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "config_store.hpp"
-#include <crv/serialization/exceptions.hpp>
 #include <crv/test/test.hpp>
 #include <fstream>
 #include <iterator>
@@ -64,6 +63,24 @@ TEST_F(config_store_integration_test_t, save_creates_directory_and_round_trips)
     sut.save(root);
 
     EXPECT_EQ(sut.load(), root);
+}
+
+// a file where the directory belongs
+TEST_F(config_store_integration_test_t, save_throws_io_x_when_directory_cannot_be_created)
+{
+    std::filesystem::create_directories(root_directory);
+    std::ofstream{path.parent_path()} << "not a directory";
+
+    EXPECT_THROW(sut.save(root_t{}), serialization::io_x);
+}
+
+// a symlink to itself cannot be checked, which is different from being missing
+TEST_F(config_store_integration_test_t, load_throws_io_x_when_path_cannot_be_checked)
+{
+    std::filesystem::create_directories(path.parent_path());
+    std::filesystem::create_symlink(path, path);
+
+    EXPECT_THROW(static_cast<void>(sut.load()), serialization::io_x);
 }
 
 TEST_F(config_store_integration_test_t, load_or_create_returns_default_when_file_is_missing)
