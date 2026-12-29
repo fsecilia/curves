@@ -112,14 +112,14 @@ TEST_F(domain_warp_critical_point_integration_test_t, outer_wrapper_preserves_in
 
 TEST(domain_warp_power_law_integration_test_t, exact_hold_avoids_fractional_power_law_singular_jet)
 {
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     auto const sut = domain_warp_curve_t<warp_t, power_law_t>{construct_warp(1.0, 1.0), raw};
     EXPECT_EQ(sut(jet_t{0.5, 1.0}), (jet_t{0.0, 0.0}));
 }
 
 TEST(domain_warp_power_law_integration_test_t, transition_release_resumes_ordinary_jet_composition)
 {
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     auto const warp = construct_warp(1.0, 1.0);
     auto const sut = domain_warp_curve_t<warp_t, power_law_t>{warp, raw};
     auto const input = jet_t{1.5, 1.0};
@@ -128,7 +128,7 @@ TEST(domain_warp_power_law_integration_test_t, transition_release_resumes_ordina
 
 TEST(domain_warp_power_law_integration_test_t, transition_release_has_finite_tangent_at_representative_interior_point)
 {
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     auto const sut = domain_warp_curve_t<warp_t, power_law_t>{construct_warp(1.0, 1.0), raw};
     EXPECT_TRUE(std::isfinite(sut(jet_t{1.5, 1.0}).df));
 }
@@ -141,7 +141,7 @@ static_assert(is_curve<shaped_power_law_t, scalar_t>);
 
 [[nodiscard]] auto construct_warp_affine_power_law() -> shaped_power_law_t
 {
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     auto affine = affine_power_law_t{affine_transform_t::construct(1.0, -0.25).value(), raw};
     return {construct_warp(1.0, 0.0), std::move(affine)};
 }
@@ -159,7 +159,7 @@ TEST(domain_warp_input_affine_power_law_integration_test_t, enclosing_hold_exten
 
 TEST(domain_warp_input_affine_power_law_integration_test_t, post_hold_evaluation_preserves_warp_then_affine_order)
 {
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     EXPECT_EQ(construct_warp_affine_power_law()(1.5), raw(0.75));
 }
 
@@ -264,8 +264,8 @@ struct domain_warp_nast_integration_test_t : Test
         -> curve_evaluator_t<warped_power_law_t>
     {
         using params_t = model::curves::power_law_params_t<scalar_t>;
-        return curve_evaluator_t{warped_power_law_t{
-            construct_transform(hold, release), power_law_t{params_t{.unit_speed = 1.0, .power = power}}}};
+        return curve_evaluator_t{warped_power_law_t{construct_transform(hold, release),
+            power_law_t::construct(params_t{.unit_speed = 1.0, .power = power}).value()}};
     }
 
     static auto rejects(curve_evaluation_error_t reason, scalar_t coordinate)
@@ -301,8 +301,8 @@ struct domain_warp_nast_scaled_curve_test_t : domain_warp_nast_integration_test_
     {
         using params_t = model::curves::power_law_params_t<scalar_t>;
         return {construct_transform(16.0, 1.0),
-            scaled_power_law_t{
-                affine_t::construct(scale, 0.0).value(), power_law_t{params_t{.unit_speed = 1.0, .power = power}}}};
+            scaled_power_law_t{affine_t::construct(scale, 0.0).value(),
+                power_law_t::construct(params_t{.unit_speed = 1.0, .power = power}).value()}};
     }
 };
 
@@ -390,7 +390,7 @@ struct domain_warp_nast_expm1_test_t : domain_warp_nast_integration_test_t
     static constexpr auto input = scalar_t{0.00135};
 
     sut_t sut{construct_transform(0.0, 1.0),
-        expm1_t{expm1_t::params_t{.speed_scale = std::numeric_limits<scalar_t>::denorm_min()}}};
+        expm1_t::construct(expm1_t::params_t{.speed_scale = std::numeric_limits<scalar_t>::denorm_min()}).value()};
 };
 
 TEST_F(domain_warp_nast_expm1_test_t, value_survives_underflow_of_warped_coordinate)
@@ -414,7 +414,9 @@ struct domain_warp_nast_near_pole_test_t : domain_warp_nast_integration_test_t
     static constexpr auto input = scalar_t{0.4};
 
     curve_evaluator_t<warped_curve_t> sut{warped_curve_t{construct_transform(0.0, 1.0),
-        reversed_hyperbola_t{reversed_hyperbola_t::params_t{.pole_speed = 0.028816224884855572, .numerator = 1e-18}}}};
+        reversed_hyperbola_t::construct(
+            reversed_hyperbola_t::params_t{.pole_speed = 0.028816224884855572, .numerator = 1e-18})
+            .value()}};
 };
 
 TEST_F(domain_warp_nast_near_pole_test_t, scalar_is_rejected)

@@ -12,6 +12,7 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <expected>
 #include <limits>
 #include <vector>
 
@@ -24,6 +25,15 @@ template <std::floating_point real_t> struct reversed_hyperbola_params_t
     real_t numerator;
 
     constexpr auto operator==(reversed_hyperbola_params_t const&) const noexcept -> bool = default;
+};
+
+/// reason that reversed_hyperbola_params_t do not define a curve
+enum class reversed_hyperbola_error_t : uint8_t
+{
+    pole_speed_not_finite,
+    pole_speed_not_positive,
+    numerator_not_finite,
+    numerator_not_positive,
 };
 
 /// left branch of a hyperbola with a finite input pole
@@ -39,18 +49,25 @@ template <std::floating_point real_t> struct reversed_hyperbola_params_t
 ///
 /// The output can overflow before the pole when c is large. It can also stay finite at the last input when c is
 /// moderate, because the distance to the pole is never zero there.
+///
+/// \invariant a and c are finite and positive.
 template <std::floating_point t_scalar_t> class reversed_hyperbola_t
 {
 public:
     using scalar_t = t_scalar_t;
     using params_t = reversed_hyperbola_params_t<scalar_t>;
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = reversed_hyperbola_error_t;
+    using construction_result_t = std::expected<reversed_hyperbola_t, error_t>;
 
-    explicit reversed_hyperbola_t(params_t const& params) noexcept
-        : a_{params.pole_speed}, c_{params.numerator}, log_a_{std::log(params.pole_speed)}
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static auto construct(params_t const& params) -> construction_result_t
     {
-        assert(std::isfinite(a_) && a_ > scalar_t{0} && "reversed_hyperbola_t: a must be finite and positive");
-        assert(std::isfinite(c_) && c_ > scalar_t{0} && "reversed_hyperbola_t: c must be finite and positive");
+        if (!std::isfinite(params.pole_speed)) return std::unexpected{error_t::pole_speed_not_finite};
+        if (params.pole_speed <= scalar_t{0}) return std::unexpected{error_t::pole_speed_not_positive};
+        if (!std::isfinite(params.numerator)) return std::unexpected{error_t::numerator_not_finite};
+        if (params.numerator <= scalar_t{0}) return std::unexpected{error_t::numerator_not_positive};
+        return reversed_hyperbola_t{params};
     }
 
     [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
@@ -94,6 +111,10 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    explicit reversed_hyperbola_t(params_t const& params) noexcept
+        : a_{params.pole_speed}, c_{params.numerator}, log_a_{std::log(params.pole_speed)}
+    {}
+
     /// distance to the pole as a fraction of a, 1 - x/a, or NaN if log(x) does not determine it
     ///
     /// A small relative change e in x changes the distance, and with it the value, by about e/distance relative.

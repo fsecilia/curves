@@ -170,7 +170,7 @@ TEST(input_affine_power_law_integration_test_t, propagates_power_law_input_domai
     using power_law_t = model::curves::power_law_t<scalar_t>;
     using curve_t = input_affine_curve_t<transform_t, power_law_t>;
 
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 256.0}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 256.0}).value();
     auto const transform = transform_t::construct(2.0, 1.0).value();
     auto const sut = curve_t{transform, raw};
 
@@ -183,7 +183,7 @@ TEST(input_affine_power_law_integration_test_t, preserves_power_law_left_scalar_
     using power_law_t = model::curves::power_law_t<scalar_t>;
     using curve_t = input_affine_curve_t<transform_t, power_law_t>;
 
-    auto const raw = power_law_t{power_law_t::params_t{1.0, 0.5}};
+    auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();
     auto const transform = transform_t::construct(2.0, 1.0).value();
     auto const sut = curve_t{transform, raw};
 

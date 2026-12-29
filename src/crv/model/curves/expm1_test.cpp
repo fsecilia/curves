@@ -33,7 +33,7 @@ struct model_curves_expm1_test_t : Test
 
     static constexpr auto p = scalar_t{4};
 
-    sut_t const sut{params_t{.speed_scale = p}};
+    sut_t const sut = sut_t::construct(params_t{.speed_scale = p}).value();
 };
 
 //
@@ -78,20 +78,20 @@ TEST_F(model_curves_expm1_test_t, increases_away_from_origin)
 TEST_F(model_curves_expm1_test_t, preserves_input_below_unit_precision)
 {
     auto const input = limits_t::epsilon() / 256;
-    EXPECT_EQ(sut_t{params_t{.speed_scale = 1.0}}(input), input);
+    EXPECT_EQ(sut_t::construct(params_t{.speed_scale = 1.0}).value()(input), input);
 }
 
 // z + z^2/2 is exactly representable here, and the next term is below half an ulp. exp(z) - 1 loses the second term.
 TEST_F(model_curves_expm1_test_t, preserves_second_order_term_of_small_input)
 {
     auto const z = std::ldexp(scalar_t{1}, -(limits_t::digits / 2 + 4));
-    EXPECT_EQ(sut_t{params_t{.speed_scale = 1.0}}(z), z + z * z / 2);
+    EXPECT_EQ(sut_t::construct(params_t{.speed_scale = 1.0}).value()(z), z + z * z / 2);
 }
 
 TEST_F(model_curves_expm1_test_t, preserves_smallest_positive_input)
 {
     auto const input = limits_t::denorm_min();
-    EXPECT_EQ(sut_t{params_t{.speed_scale = 1.0}}(input), input);
+    EXPECT_EQ(sut_t::construct(params_t{.speed_scale = 1.0}).value()(input), input);
 }
 
 TEST_F(model_curves_expm1_test_t, final_coordinate_overflows_at_ordinary_scale)
@@ -101,7 +101,7 @@ TEST_F(model_curves_expm1_test_t, final_coordinate_overflows_at_ordinary_scale)
 
 TEST_F(model_curves_expm1_test_t, final_coordinate_is_finite_at_largest_scale)
 {
-    EXPECT_DOUBLE_EQ(sut_t{params_t{.speed_scale = max}}(max), e - 1);
+    EXPECT_DOUBLE_EQ(sut_t::construct(params_t{.speed_scale = max}).value()(max), e - 1);
 }
 
 //
@@ -118,7 +118,7 @@ struct expm1_jet_t
 
 struct model_curves_expm1_tangent_test_t : model_curves_expm1_test_t, WithParamInterface<expm1_jet_t>
 {
-    sut_t const sut{params_t{.speed_scale = GetParam().speed_scale}};
+    sut_t const sut = sut_t::construct(params_t{.speed_scale = GetParam().speed_scale}).value();
 };
 
 TEST_P(model_curves_expm1_tangent_test_t, primal_matches_scalar)
@@ -188,7 +188,7 @@ INSTANTIATE_TEST_SUITE_P(
 // The growth factor is exactly 1 at the origin, so the tangent is dx/p rounded once.
 struct model_curves_expm1_origin_tangent_test_t : model_curves_expm1_test_t, WithParamInterface<expm1_jet_t>
 {
-    sut_t const sut{params_t{.speed_scale = GetParam().speed_scale}};
+    sut_t const sut = sut_t::construct(params_t{.speed_scale = GetParam().speed_scale}).value();
 };
 
 TEST_P(model_curves_expm1_origin_tangent_test_t, checked_jet_is_exact)
@@ -253,7 +253,7 @@ struct model_curves_expm1_integration_test_t : model_curves_expm1_test_t
             .reason = reason, .operation = shaping::curve_evaluation_operation_t::evaluation, .coordinate = coordinate};
     }
 
-    curve_t const curve{sut_t{params_t{.speed_scale = p}}};
+    curve_t const curve{sut_t::construct(params_t{.speed_scale = p}).value()};
 };
 
 TEST_F(model_curves_expm1_integration_test_t, admits_origin)
@@ -337,35 +337,54 @@ INSTANTIATE_TEST_SUITE_P(inputs, model_curves_expm1_outside_domain_test_t,
         std::numeric_limits<float_t>::quiet_NaN()));
 
 //
-// construction preconditions
-//
-// These are debug assertions. Release builds do not check them.
+// construction
 //
 
 struct model_curves_expm1_valid_scale_test_t : model_curves_expm1_test_t, WithParamInterface<float_t>
 {};
 
-TEST_P(model_curves_expm1_valid_scale_test_t, is_accepted)
+TEST_P(model_curves_expm1_valid_scale_test_t, is_admitted)
 {
-    EXPECT_EQ((sut_t{params_t{.speed_scale = GetParam()}}(scalar_t{0})), scalar_t{0});
+    EXPECT_TRUE(sut_t::construct(params_t{.speed_scale = GetParam()}));
 }
 
 INSTANTIATE_TEST_SUITE_P(boundaries, model_curves_expm1_valid_scale_test_t,
     Values(std::numeric_limits<float_t>::denorm_min(), model_curves_expm1_test_t::max));
 
-#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
+struct expm1_rejection_t
+{
+    char const* name;
+    float_t speed_scale;
+    expm1_error_t error;
+};
 
-struct model_curves_expm1_invalid_scale_test_t : model_curves_expm1_test_t, WithParamInterface<float_t>
+struct model_curves_expm1_rejection_test_t : model_curves_expm1_test_t, WithParamInterface<expm1_rejection_t>
 {};
 
-TEST_P(model_curves_expm1_invalid_scale_test_t, asserts)
+TEST_P(model_curves_expm1_rejection_test_t, reports_reason)
 {
-    EXPECT_DEATH((sut_t{params_t{.speed_scale = GetParam()}}), "p must be finite and positive");
+    auto const result = sut_t::construct(params_t{.speed_scale = GetParam().speed_scale});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
 }
 
-INSTANTIATE_TEST_SUITE_P(scales, model_curves_expm1_invalid_scale_test_t,
-    Values(0.0, -std::numeric_limits<float_t>::denorm_min(), model_curves_expm1_test_t::inf,
-        -model_curves_expm1_test_t::inf, std::numeric_limits<float_t>::quiet_NaN()));
+expm1_rejection_t const expm1_rejections[] = {
+    {"nan", std::numeric_limits<float_t>::quiet_NaN(), expm1_error_t::speed_scale_not_finite},
+    {"infinity", model_curves_expm1_test_t::inf, expm1_error_t::speed_scale_not_finite},
+    {"negative_infinity", -model_curves_expm1_test_t::inf, expm1_error_t::speed_scale_not_finite},
+    {"zero", 0.0, expm1_error_t::speed_scale_not_positive},
+    {"smallest_negative", -std::numeric_limits<float_t>::denorm_min(), expm1_error_t::speed_scale_not_positive},
+};
+INSTANTIATE_TEST_SUITE_P(params, model_curves_expm1_rejection_test_t, ValuesIn(expm1_rejections),
+    test_name_generator_t<expm1_rejection_t>{});
+
+//
+// evaluation preconditions
+//
+// These are debug assertions. Release builds do not check them.
+//
+
+#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
 TEST_F(model_curves_expm1_test_t, negative_input_asserts)
 {

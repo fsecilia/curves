@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <expected>
 #include <limits>
 #include <vector>
 
@@ -22,6 +23,13 @@ template <std::floating_point real_t> struct expm1_params_t
     real_t speed_scale;
 
     constexpr auto operator==(expm1_params_t const&) const noexcept -> bool = default;
+};
+
+/// reason that expm1_params_t do not define a curve
+enum class expm1_error_t : uint8_t
+{
+    speed_scale_not_finite,
+    speed_scale_not_positive,
 };
 
 /// exponential curve through the origin
@@ -37,16 +45,23 @@ template <std::floating_point real_t> struct expm1_params_t
 ///
 /// Rounding x/p limits accuracy at large outputs. A relative error of e in the quotient becomes a relative error of
 /// about e*x/p in exp(x/p).
+///
+/// \invariant p is finite and positive.
 template <std::floating_point t_scalar_t> class expm1_t
 {
 public:
     using scalar_t = t_scalar_t;
     using params_t = expm1_params_t<scalar_t>;
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = expm1_error_t;
+    using construction_result_t = std::expected<expm1_t, error_t>;
 
-    explicit expm1_t(params_t const& params) noexcept : p_{params.speed_scale}, log_p_{std::log(params.speed_scale)}
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static auto construct(params_t const& params) -> construction_result_t
     {
-        assert(std::isfinite(p_) && p_ > scalar_t{0} && "expm1_t: p must be finite and positive");
+        if (!std::isfinite(params.speed_scale)) return std::unexpected{error_t::speed_scale_not_finite};
+        if (params.speed_scale <= scalar_t{0}) return std::unexpected{error_t::speed_scale_not_positive};
+        return expm1_t{params};
     }
 
     [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
@@ -87,6 +102,8 @@ public:
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    explicit expm1_t(params_t const& params) noexcept : p_{params.speed_scale}, log_p_{std::log(params.speed_scale)} {}
+
     /// multiplies the input tangent by the slope, (y + 1)/p
     ///
     /// The product can be representable even when the slope, or any other partial product, is not. Split each

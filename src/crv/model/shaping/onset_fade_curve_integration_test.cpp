@@ -44,7 +44,7 @@ struct onset_fade_curve_integration_test_t : Test
     // starts vertically at its origin
     static auto steep_curve() -> power_law_t
     {
-        return power_law_t{power_law_t::params_t{.unit_speed = 10.0, .power = 0.1}};
+        return power_law_t::construct(power_law_t::params_t{.unit_speed = 10.0, .power = 0.1}).value();
     }
 
     template <typename transition_t, typename curve_t>

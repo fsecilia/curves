@@ -45,7 +45,7 @@ struct float128_curves_reversed_hyperbola_test_t : Test
 
     static auto make_curve(scalar_t pole_speed, scalar_t numerator) -> curve_t
     {
-        return curve_t{sut_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
+        return curve_t{sut_t::construct(params_t{.pole_speed = pole_speed, .numerator = numerator}).value()};
     }
 
     // 2^(max_exponent*numerator/16)

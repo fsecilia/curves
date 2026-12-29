@@ -29,7 +29,7 @@ struct model_curves_reversed_hyperbola_test_t : Test
     static constexpr auto max = limits_t::max();
     static constexpr auto denorm_min = limits_t::denorm_min();
 
-    sut_t const sut{params_t{.pole_speed = 8.0, .numerator = 4.0}};
+    sut_t const sut = sut_t::construct(params_t{.pole_speed = 8.0, .numerator = 4.0}).value();
 };
 
 //
@@ -49,7 +49,7 @@ struct reversed_hyperbola_jet_t
 struct model_curves_reversed_hyperbola_jet_test_t : model_curves_reversed_hyperbola_test_t,
                                                     WithParamInterface<reversed_hyperbola_jet_t>
 {
-    sut_t const sut{GetParam().params};
+    sut_t const sut = sut_t::construct(GetParam().params).value();
 };
 
 TEST_P(model_curves_reversed_hyperbola_jet_test_t, scalar_is_exact)
@@ -152,7 +152,7 @@ struct model_curves_reversed_hyperbola_tangent_test_t : model_curves_reversed_hy
 
 TEST_P(model_curves_reversed_hyperbola_tangent_test_t, origin_matches_reference)
 {
-    auto const sut = shaping::curve_evaluator_t{sut_t{GetParam().params}};
+    auto const sut = shaping::curve_evaluator_t{sut_t::construct(GetParam().params).value()};
     EXPECT_DOUBLE_EQ(tangent(sut(jet_t{0.0, GetParam().input_tangent})), GetParam().expected);
 }
 
@@ -187,7 +187,7 @@ struct model_curves_reversed_hyperbola_domain_test_t : model_curves_reversed_hyp
                                                        WithParamInterface<float_t>
 {
     scalar_t pole = GetParam();
-    input_domain_t domain = sut_t{params_t{.pole_speed = pole, .numerator = 1.0}}.input_domain();
+    input_domain_t domain = sut_t::construct(params_t{.pole_speed = pole, .numerator = 1.0}).value().input_domain();
 };
 
 TEST_P(model_curves_reversed_hyperbola_domain_test_t, starts_at_origin)
@@ -212,7 +212,7 @@ INSTANTIATE_TEST_SUITE_P(poles, model_curves_reversed_hyperbola_domain_test_t,
 
 TEST_F(model_curves_reversed_hyperbola_test_t, smallest_pole_has_singleton_domain)
 {
-    auto const smallest = sut_t{params_t{.pole_speed = denorm_min, .numerator = 1.0}};
+    auto const smallest = sut_t::construct(params_t{.pole_speed = denorm_min, .numerator = 1.0}).value();
     EXPECT_EQ(smallest.input_domain(), (input_domain_t{0.0, 0.0}));
 }
 
@@ -239,7 +239,7 @@ struct model_curves_reversed_hyperbola_integration_test_t : model_curves_reverse
 
     static auto make_curve(scalar_t pole_speed, scalar_t numerator) -> curve_t
     {
-        return curve_t{sut_t{params_t{.pole_speed = pole_speed, .numerator = numerator}}};
+        return curve_t{sut_t::construct(params_t{.pole_speed = pole_speed, .numerator = numerator}).value()};
     }
 
     scalar_t const last = std::nextafter(pole, scalar_t{0});
@@ -387,9 +387,7 @@ INSTANTIATE_TEST_SUITE_P(inputs, model_curves_reversed_hyperbola_outside_domain_
         std::numeric_limits<float_t>::quiet_NaN()));
 
 //
-// construction preconditions
-//
-// These are debug assertions. Release builds do not check them.
+// construction
 //
 
 struct model_curves_reversed_hyperbola_valid_params_test_t : model_curves_reversed_hyperbola_test_t,
@@ -397,33 +395,63 @@ struct model_curves_reversed_hyperbola_valid_params_test_t : model_curves_revers
 {};
 
 // f(0) = c/a
-TEST_P(model_curves_reversed_hyperbola_valid_params_test_t, are_accepted)
+TEST_P(model_curves_reversed_hyperbola_valid_params_test_t, are_admitted)
 {
-    EXPECT_EQ((sut_t{params_t{.pole_speed = GetParam(), .numerator = GetParam()}}(scalar_t{0})), scalar_t{1});
+    auto const result = sut_t::construct(params_t{.pole_speed = GetParam(), .numerator = GetParam()});
+    ASSERT_TRUE(result);
+    EXPECT_EQ((*result)(scalar_t{0}), scalar_t{1});
 }
 
 INSTANTIATE_TEST_SUITE_P(boundaries, model_curves_reversed_hyperbola_valid_params_test_t,
     Values(model_curves_reversed_hyperbola_test_t::denorm_min, model_curves_reversed_hyperbola_test_t::max));
 
-#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
+struct reversed_hyperbola_rejection_t
+{
+    char const* name;
+    reversed_hyperbola_params_t<float_t> params;
+    reversed_hyperbola_error_t error;
+};
 
-struct model_curves_reversed_hyperbola_invalid_param_test_t : model_curves_reversed_hyperbola_test_t,
-                                                              WithParamInterface<float_t>
+struct model_curves_reversed_hyperbola_rejection_test_t : model_curves_reversed_hyperbola_test_t,
+                                                          WithParamInterface<reversed_hyperbola_rejection_t>
 {};
 
-TEST_P(model_curves_reversed_hyperbola_invalid_param_test_t, pole_speed_asserts)
+TEST_P(model_curves_reversed_hyperbola_rejection_test_t, reports_reason)
 {
-    EXPECT_DEATH((sut_t{params_t{.pole_speed = GetParam(), .numerator = 1.0}}), "a must be finite and positive");
+    auto const result = sut_t::construct(GetParam().params);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
 }
 
-TEST_P(model_curves_reversed_hyperbola_invalid_param_test_t, numerator_asserts)
+auto reversed_hyperbola_rejections() -> std::vector<reversed_hyperbola_rejection_t>
 {
-    EXPECT_DEATH((sut_t{params_t{.pole_speed = 1.0, .numerator = GetParam()}}), "c must be finite and positive");
-}
+    using fixture_t = model_curves_reversed_hyperbola_test_t;
+    using enum reversed_hyperbola_error_t;
+    auto constexpr nan = fixture_t::limits_t::quiet_NaN();
 
-INSTANTIATE_TEST_SUITE_P(params, model_curves_reversed_hyperbola_invalid_param_test_t,
-    Values(0.0, -model_curves_reversed_hyperbola_test_t::denorm_min, model_curves_reversed_hyperbola_test_t::inf,
-        -model_curves_reversed_hyperbola_test_t::inf, std::numeric_limits<float_t>::quiet_NaN()));
+    return {
+        {"pole_speed_nan", {nan, 1.0}, pole_speed_not_finite},
+        {"pole_speed_infinity", {fixture_t::inf, 1.0}, pole_speed_not_finite},
+        {"pole_speed_negative_infinity", {-fixture_t::inf, 1.0}, pole_speed_not_finite},
+        {"pole_speed_zero", {0.0, 1.0}, pole_speed_not_positive},
+        {"pole_speed_smallest_negative", {-fixture_t::denorm_min, 1.0}, pole_speed_not_positive},
+        {"numerator_nan", {1.0, nan}, numerator_not_finite},
+        {"numerator_infinity", {1.0, fixture_t::inf}, numerator_not_finite},
+        {"numerator_negative_infinity", {1.0, -fixture_t::inf}, numerator_not_finite},
+        {"numerator_zero", {1.0, 0.0}, numerator_not_positive},
+        {"numerator_smallest_negative", {1.0, -fixture_t::denorm_min}, numerator_not_positive},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(params, model_curves_reversed_hyperbola_rejection_test_t,
+    ValuesIn(reversed_hyperbola_rejections()), test_name_generator_t<reversed_hyperbola_rejection_t>{});
+
+//
+// evaluation preconditions
+//
+// These are debug assertions. Release builds do not check them.
+//
+
+#if defined CRV_ENABLE_DEATH_TESTS && !defined NDEBUG
 
 TEST_F(model_curves_reversed_hyperbola_test_t, negative_input_asserts)
 {

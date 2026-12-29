@@ -106,7 +106,7 @@ struct onset_fade_integration_test_t : Test
     static auto power_law(scalar_t power)
     {
         using power_law_t = model::curves::power_law_t<scalar_t>;
-        return power_law_t{power_law_t::params_t{.unit_speed = 10.0, .power = power}};
+        return power_law_t::construct(power_law_t::params_t{.unit_speed = 10.0, .power = power}).value();
     }
 
     static auto synchronous(scalar_t sync_speed, scalar_t smooth)

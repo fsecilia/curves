@@ -66,7 +66,7 @@ struct shaping_limited_curve_power_law_integration_test_t : Test
 
     static auto construct_power_law(scalar_t power = scalar_t{1}, scalar_t unit_speed = scalar_t{1}) -> power_law_t
     {
-        return power_law_t{params_t{.unit_speed = unit_speed, .power = power}};
+        return power_law_t::construct(params_t{.unit_speed = unit_speed, .power = power}).value();
     }
 
     static auto construct_upper(scalar_t bound, scalar_t delta_y) -> upper_t

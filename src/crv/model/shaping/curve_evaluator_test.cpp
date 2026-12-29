@@ -338,7 +338,7 @@ struct curve_evaluator_power_law_integration_test_t : Test
         return {.reason = reason, .operation = curve_evaluation_operation_t::evaluation, .coordinate = coordinate};
     }
 
-    curve_evaluator_t<power_law_t> curve{power_law_t{params_t{.unit_speed = 1.0, .power = 0.5}}};
+    curve_evaluator_t<power_law_t> curve{power_law_t::construct(params_t{.unit_speed = 1.0, .power = 0.5}).value()};
 };
 
 TEST_F(curve_evaluator_power_law_integration_test_t, scalar_origin_is_valid)
@@ -365,13 +365,15 @@ TEST_F(curve_evaluator_power_law_integration_test_t, away_from_origin_returns_fi
 
 TEST_F(curve_evaluator_power_law_integration_test_t, overflowing_scalar_remains_valid_evidence)
 {
-    auto const overflowing_curve = curve_evaluator_t{power_law_t{params_t{.unit_speed = 1.0, .power = 1024.0}}};
+    auto const overflowing_curve
+        = curve_evaluator_t{power_law_t::construct(params_t{.unit_speed = 1.0, .power = 1024.0}).value()};
     EXPECT_EQ(overflowing_curve(scalar_t{4}), std::numeric_limits<scalar_t>::infinity());
 }
 
 TEST_F(curve_evaluator_power_law_integration_test_t, overflowing_jet_is_rejected)
 {
-    auto const overflowing_curve = curve_evaluator_t{power_law_t{params_t{.unit_speed = 1.0, .power = 1024.0}}};
+    auto const overflowing_curve
+        = curve_evaluator_t{power_law_t::construct(params_t{.unit_speed = 1.0, .power = 1024.0}).value()};
     EXPECT_THAT([&] { static_cast<void>(overflowing_curve(jet_t{4.0, 1.0})); },
         throws_diagnostic<diagnostic_t>(failure(curve_evaluation_error_t::positive_infinite_primal, 4.0)));
 }

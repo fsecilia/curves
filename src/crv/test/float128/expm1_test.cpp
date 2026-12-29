@@ -50,7 +50,7 @@ struct float128_curves_expm1_test_t : Test
         EXPECT_LE(fabsq(actual - expected), 4 * limits_t::epsilon() * fabsq(expected)) << actual << " vs " << expected;
     }
 
-    curve_t const curve{sut_t{params_t{.speed_scale = p}}};
+    curve_t const curve{sut_t::construct(params_t{.speed_scale = p}).value()};
 };
 
 TEST_F(float128_curves_expm1_test_t, origin_is_exact)
@@ -99,7 +99,7 @@ TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_where_slope_overflows
 // dx/p stays subnormal before it is multiplied by exp(11000), so it loses digits. The reference is exp(11000)*4/3.
 TEST_F(float128_curves_expm1_test_t, large_growth_restores_subnormal_tangent)
 {
-    auto const sut = curve_t{sut_t{params_t{.speed_scale = 0.75Q}}};
+    auto const sut = curve_t{sut_t::construct(params_t{.speed_scale = 0.75Q}).value()};
     auto const expected = 2.31334109237031801285123343646618912927143e4777Q * limits_t::denorm_min();
     expect_close(tangent(sut(jet_t{8250.0Q, -limits_t::denorm_min()})), -expected);
 }
@@ -109,12 +109,12 @@ TEST_F(float128_curves_expm1_test_t, origin_tangent_survives_subnormal_reciproca
 {
     auto const p = ldexpq(1.5Q, limits_t::max_exponent - 1);
     auto const expected = ldexpq(scalar_t{8} / 3, 1 - limits_t::max_exponent);
-    EXPECT_EQ(tangent(curve_t{sut_t{params_t{.speed_scale = p}}}(jet_t{0.0Q, 4.0Q})), expected);
+    EXPECT_EQ(tangent(curve_t{sut_t::construct(params_t{.speed_scale = p}).value()}(jet_t{0.0Q, 4.0Q})), expected);
 }
 
 TEST_F(float128_curves_expm1_test_t, zero_tangent_is_valid_at_smallest_scale)
 {
-    auto const sut = curve_t{sut_t{params_t{.speed_scale = limits_t::denorm_min()}}};
+    auto const sut = curve_t{sut_t::construct(params_t{.speed_scale = limits_t::denorm_min()}).value()};
     EXPECT_TRUE(sut(jet_t{0.0Q, 0.0Q}) == (jet_t{0.0Q, 0.0Q}));
 }
 
@@ -131,7 +131,7 @@ TEST_F(float128_curves_expm1_test_t, overflowing_value_is_rejected_with_zero_tan
 
 TEST_F(float128_curves_expm1_test_t, final_coordinate_is_finite_at_largest_scale)
 {
-    expect_close(curve_t{sut_t{params_t{.speed_scale = limits_t::max()}}}(limits_t::max()), e - 1);
+    expect_close(curve_t{sut_t::construct(params_t{.speed_scale = limits_t::max()}).value()}(limits_t::max()), e - 1);
 }
 
 // The float64 tests claim specific overflows. The same inputs stay finite here, so compare them with the float64 limit.

@@ -29,18 +29,25 @@ template <typename config_t> struct default_config_case_t
     static auto construct() -> curve_t { return curve_t{to_params<scalar_t>(config_t{})}; }
 };
 
+/// constructs the default power law
+struct power_law_case_t
+{
+    using curve_t = power_law_t<scalar_t>;
+    static auto construct() -> curve_t { return curve_t::construct(to_params<scalar_t>(power_law_config_t{})).value(); }
+};
+
 /// constructs expm1 directly, because it has no config
 struct expm1_case_t
 {
     using curve_t = expm1_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t{{.speed_scale = 4.0}}; }
+    static auto construct() -> curve_t { return curve_t::construct({.speed_scale = 4.0}).value(); }
 };
 
 /// constructs a reversed hyperbola directly, because it has no config
 struct reversed_hyperbola_case_t
 {
     using curve_t = reversed_hyperbola_t<scalar_t>;
-    static auto construct() -> curve_t { return curve_t{{.pole_speed = 4.0, .numerator = 3.0}}; }
+    static auto construct() -> curve_t { return curve_t::construct({.pole_speed = 4.0, .numerator = 3.0}).value(); }
 };
 
 template <typename case_t> struct evaluate_log_test_t : Test
@@ -58,7 +65,7 @@ template <typename case_t> struct evaluate_log_test_t : Test
     static_assert(is_log_native_curve<curve_t, scalar_t>);
 };
 
-using cases_t = Types<default_config_case_t<power_law_config_t>, default_config_case_t<synchronous_config_t>,
+using cases_t = Types<power_law_case_t, default_config_case_t<synchronous_config_t>,
     default_config_case_t<log_normal_config_t>, default_config_case_t<smooth_gain_config_t>, expm1_case_t,
     reversed_hyperbola_case_t, default_config_case_t<saturating_ramp_config_t>>;
 TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
@@ -109,7 +116,7 @@ struct evaluate_log_below_normal_input_test_t : Test
 
 TEST_F(evaluate_log_below_normal_input_test_t, expm1_with_smallest_speed_scale)
 {
-    auto const sut = expm1_t<scalar_t>{expm1_params_t<scalar_t>{.speed_scale = denorm_min}};
+    auto const sut = expm1_t<scalar_t>::construct(expm1_params_t<scalar_t>{.speed_scale = denorm_min}).value();
     expect_near_relative(sut.evaluate_log(jet_t{-745.0, 1.0}), jet_t{0.7704790283768383, 1.0113864060546776});
 }
 
@@ -117,7 +124,8 @@ TEST_F(evaluate_log_below_normal_input_test_t, reversed_hyperbola_with_subnormal
 {
     using params_t = reversed_hyperbola_params_t<scalar_t>;
     auto const sut
-        = reversed_hyperbola_t<scalar_t>{params_t{.pole_speed = 8 * denorm_min, .numerator = 8 * denorm_min}};
+        = reversed_hyperbola_t<scalar_t>::construct(params_t{.pole_speed = 8 * denorm_min, .numerator = 8 * denorm_min})
+              .value();
     expect_near_relative(sut.evaluate_log(jet_t{-745.0, 1.0}), jet_t{1.0768972113493074, 0.0828103924626074});
 }
 
@@ -145,8 +153,9 @@ struct reversed_hyperbola_near_pole_test_t : Test
     static constexpr auto least_distance = error_bound / sqrt_epsilon;
 
     // unit pole, so log(x) is log(1 - distance)
-    reversed_hyperbola_t<scalar_t> const sut{
-        reversed_hyperbola_params_t<scalar_t>{.pole_speed = 1.0, .numerator = 1.0}};
+    reversed_hyperbola_t<scalar_t> const sut = reversed_hyperbola_t<scalar_t>::construct(
+        reversed_hyperbola_params_t<scalar_t>{.pole_speed = 1.0, .numerator = 1.0})
+                                                   .value();
 };
 
 TEST_F(reversed_hyperbola_near_pole_test_t, scalar_is_accurate_at_least_distance)

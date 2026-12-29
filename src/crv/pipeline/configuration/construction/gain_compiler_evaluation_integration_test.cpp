@@ -1275,8 +1275,9 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
     auto expect_narrow_hyperbola_failure(interpretation_t interpretation, x_t pole_distance, scalar_t numerator) -> void
     {
         expect_failure(interpretation,
-            reversed_hyperbola_t{
-                {.pole_speed = domain_end + from_fixed<scalar_t>(pole_distance), .numerator = numerator}},
+            reversed_hyperbola_t::construct(
+                {.pole_speed = domain_end + from_fixed<scalar_t>(pole_distance), .numerator = numerator})
+                .value(),
             {domain_end - from_fixed<scalar_t>(pole_distance_fixed)}, last_interval);
     }
 };
@@ -1284,13 +1285,14 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 // the scaled slope exceeds the largest scalar by about 40%, which is far more than exp can be wrong by
 TEST_F(gain_compiler_steep_curve_test_t, expm1_gain_overflows_scaled_tangent)
 {
-    expect_failure(interpretation_t::gain, expm1_t{{.speed_scale = 0.3667}}, {}, right_tangent_over_domain);
+    expect_failure(
+        interpretation_t::gain, expm1_t::construct({.speed_scale = 0.3667}).value(), {}, right_tangent_over_domain);
 }
 
 TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_gain_overflows_scaled_tangent)
 {
     expect_failure(interpretation_t::gain,
-        reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 1024}}, {},
+        reversed_hyperbola_t::construct({.pole_speed = domain_end + 1, .numerator = max_value / 1024}).value(), {},
         right_tangent_over_domain);
 }
 
@@ -1298,7 +1300,7 @@ TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_gain_overflows_scale
 TEST_F(gain_compiler_steep_curve_test_t, reversed_hyperbola_sensitivity_overflows_scaled_tangent)
 {
     expect_failure(interpretation_t::sensitivity,
-        reversed_hyperbola_t{{.pole_speed = domain_end + 1, .numerator = max_value / 128}}, {},
+        reversed_hyperbola_t::construct({.pole_speed = domain_end + 1, .numerator = max_value / 128}).value(), {},
         right_tangent_over_domain);
 }
 

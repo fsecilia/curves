@@ -159,7 +159,7 @@ struct limiter_transition_exception_test_t : Test
     {
         EXPECT_CALL(mock_transition, antiderivative(0.5)).WillOnce(Return(half_integral));
         auto limiter = limiter_t::construct(2.0, 0.5, transition_t{{}, &mock_transition}).value();
-        return {std::move(limiter), curve_t{model::curves::power_law_params_t<scalar_t>{1.0, 1.0}}};
+        return {std::move(limiter), curve_t::construct(model::curves::power_law_params_t<scalar_t>{1.0, 1.0}).value()};
     }
     sut_t sut = construct();
 

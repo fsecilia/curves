@@ -14,6 +14,7 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <expected>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -29,6 +30,15 @@ template <std::floating_point real_t> struct power_law_params_t
     constexpr auto operator==(power_law_params_t const&) const noexcept -> bool = default;
 };
 
+/// reason that power_law_params_t do not define a curve
+enum class power_law_error_t : uint8_t
+{
+    unit_speed_not_finite,
+    unit_speed_not_positive,
+    power_not_finite,
+    power_negative,
+};
+
 /// power-law curve
 ///
 ///     f(x) = (x/p)^g
@@ -38,18 +48,25 @@ template <std::floating_point real_t> struct power_law_params_t
 ///
 /// For 0 < g < 1, the value is continuous there but the derivative has a vertical asymptote as x approaches 0. Scalar
 /// evaluation is well-defined, but a jet at the origin has a nonfinite tangent for that parameter range.
+///
+/// \invariant p is finite and positive, and g is finite and nonnegative. There is no smallest positive g.
 template <std::floating_point t_scalar_t> class power_law_t
 {
 public:
     using scalar_t = t_scalar_t;
     using params_t = power_law_params_t<scalar_t>;
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = power_law_error_t;
+    using construction_result_t = std::expected<power_law_t, error_t>;
 
-    explicit power_law_t(params_t const& params) noexcept
-        : p_{params.unit_speed}, g_{params.power}, log_p_{std::log(params.unit_speed)}
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static auto construct(params_t const& params) -> construction_result_t
     {
-        assert(std::isfinite(p_) && p_ > scalar_t{0} && "power_law_t: p must be finite and positive");
-        assert(std::isfinite(g_) && g_ >= scalar_t{0} && "power_law_t: g must be finite and nonnegative");
+        if (!std::isfinite(params.unit_speed)) return std::unexpected{error_t::unit_speed_not_finite};
+        if (params.unit_speed <= scalar_t{0}) return std::unexpected{error_t::unit_speed_not_positive};
+        if (!std::isfinite(params.power)) return std::unexpected{error_t::power_not_finite};
+        if (params.power < scalar_t{0}) return std::unexpected{error_t::power_negative};
+        return power_law_t{params};
     }
 
     [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t
@@ -97,6 +114,10 @@ public:
     auto critical_points() const -> std::vector<scalar_t> { return {}; }
 
 private:
+    explicit power_law_t(params_t const& params) noexcept
+        : p_{params.unit_speed}, g_{params.power}, log_p_{std::log(params.unit_speed)}
+    {}
+
     scalar_t p_;
     scalar_t g_;
     scalar_t log_p_;
