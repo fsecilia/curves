@@ -56,9 +56,12 @@ public:
     };
 
     using node_keys_t = std::array<x_t, node_key_count>;
-    struct alignas(32) node_t
+
+    /// one slot per branch, aligned so that a node never straddles cache lines
+    struct alignas(branching_factor * sizeof(x_t)) node_t
     {
         node_keys_t keys;
+        x_t reserved{}; // the keys need one slot less; named so that it is always zero
 
         auto operator<=>(node_t const&) const noexcept -> auto = default;
         auto operator==(node_t const&) const noexcept -> bool = default;
@@ -315,9 +318,18 @@ private:
         return nodes_[node_location.node_index].keys[node_location.key_offset];
     }
 
+    // This is not std::hardware_constructive_interference_size, because userspace and the driver must agree on it.
+    static constexpr auto cache_line_size = uint_t{64};
+
     x_t x_max_;
     int_t segment_count_;
-    alignas(64) nodes_t nodes_;
+
+    // The reserved members fill the gaps before and after the nodes, so that they are always zero. Userspace sends the
+    // object representation of the locator to the driver. Unnamed padding would carry whatever was on the stack, such
+    // as addresses.
+    std::array<uint8_t, cache_line_size - sizeof(x_max_) - sizeof(segment_count_)> reserved_{};
+    alignas(cache_line_size) nodes_t nodes_;
+    std::array<uint8_t, cache_line_size - sizeof(nodes_) % cache_line_size> reserved_tail_{};
 };
 
 } // namespace crv::spline

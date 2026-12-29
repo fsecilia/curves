@@ -152,6 +152,19 @@ private:
     static_assert(sizeof(gain_t) >= sizeof(crv_control_gain_v1_t));
     static_assert(std::is_trivially_copyable_v<runtime_config_t>);
     static_assert(std::is_trivially_copyable_v<gain_t>);
+
+    // nothing sent to the driver may contain padding, because padding is uninitialized
+    static_assert(std::has_unique_object_representations_v<runtime_config_t>);
+    static_assert(std::has_unique_object_representations_v<gain_t::segment_locator_t>);
+    static_assert(std::has_unique_object_representations_v<gain_t::segment_t::packed_segment_t>);
+    static_assert(sizeof(gain_t::segment_t) == sizeof(gain_t::segment_t::packed_segment_t)); // the rest is stateless
+    static_assert(sizeof(gain_t::segments_t) == sizeof(gain_t::segment_t) * gain_t::max_segment_count);
+    static_assert(std::has_unique_object_representations_v<gain_t::extended_tangent_t>);
+    static_assert(offsetof(gain_t, segments) == sizeof(gain_t::segment_locator_t));
+    static_assert(offsetof(gain_t, extend_final_tangent) == offsetof(gain_t, segments) + sizeof(gain_t::segments_t));
+    static_assert(
+        sizeof(crv_control_gain_v1_t) == offsetof(gain_t, extend_final_tangent) + sizeof(gain_t::extended_tangent_t));
+
     static_assert(sizeof(uint_t) <= sizeof(crv_u64_t));
     static_assert(sizeof(crv_control_configuration_v1_t) <= ~crv_u32_t{});
 

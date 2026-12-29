@@ -7,7 +7,11 @@
 #include <crv/kernel/control/ioctl.h>
 #include <crv/pipeline.hpp>
 #include <crv/test/test.hpp>
+#include <algorithm>
+#include <array>
 #include <gmock/gmock.h>
+#include <memory>
+#include <span>
 
 namespace crv::pipeline::control {
 namespace {
@@ -274,6 +278,23 @@ TEST_F(client_test_t, apply_passes_runtime_gain_representation)
 
     EXPECT_EQ(
         std::memcmp(&captured_apply.configuration.gain, &runtime.gain, sizeof(captured_apply.configuration.gain)), 0);
+}
+
+// The locator is constructed in dirty memory, as it would be on the stack. Bytes that belong to no value must still be
+// zero when they are sent.
+TEST_F(client_test_t, apply_sends_no_uninitialized_bytes)
+{
+    using locator_t = pipeline_t::gain_t::segment_locator_t;
+    static constexpr auto dirty = std::byte{0xa5};
+
+    auto keys = std::array<locator_t::x_t, locator_t::total_key_count>{};
+    std::ranges::fill(std::as_writable_bytes(std::span{&runtime.gain.segment_locator, 1}), dirty);
+    std::construct_at(&runtime.gain.segment_locator, keys, locator_t::x_t{1}, 1);
+    capture_apply();
+
+    static_cast<void>(sut.apply(attachment_id_t{1}, runtime));
+
+    EXPECT_FALSE(std::ranges::contains(std::as_bytes(std::span{&captured_apply.configuration, 1}), dirty));
 }
 
 TEST_F(client_test_t, apply_encodes_configuration_size)
