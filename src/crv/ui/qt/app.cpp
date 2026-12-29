@@ -94,13 +94,7 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
 
     auto result = std::unique_ptr<app_t>{new app_t{argc, argv}};
 
-    if (!result->translator_.load(QLocale(), "", "", ":/i18n"))
-    {
-        result.reset();
-        return result;
-    }
-
-    QCoreApplication::installTranslator(&result->translator_);
+    i18n::qt::install_translation(result->translator_, QLocale{}, ":/i18n");
     i18n::provider(result->provider_);
 
     result->store_ = create_config_store();
