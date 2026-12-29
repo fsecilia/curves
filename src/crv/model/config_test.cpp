@@ -108,6 +108,37 @@ TEST(model_test, round_trip)
     EXPECT_EQ(expected_root, actual_root);
 };
 
+//
+// curve sections
+//
+
+struct curve_section_test_t : Test
+{
+    static auto load_gamma(char const* document) -> float_t
+    {
+        auto root = root_t{};
+        auto in = std::istringstream{document};
+        serialization::tomlpp::deserializer_t{}(in, root);
+        return std::get<0>(root.profile.curves.configs).specific.gamma.value();
+    }
+};
+
+TEST_F(curve_section_test_t, loads_from_curves_section)
+{
+    EXPECT_EQ(load_gamma("[default_profile.curves.synchronous]\n"
+                         "gamma = 7.0\n"),
+        7.0);
+}
+
+// older files have an empty configs section beside the curves
+TEST_F(curve_section_test_t, ignores_empty_configs_section)
+{
+    EXPECT_EQ(load_gamma("[default_profile.curves.configs]\n"
+                         "[default_profile.curves.synchronous]\n"
+                         "gamma = 7.0\n"),
+        7.0);
+}
+
 struct curve_interpretation_config_test_t : Test
 {
     curves_t curves;

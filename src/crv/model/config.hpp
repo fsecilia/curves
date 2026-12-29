@@ -167,12 +167,10 @@ struct curves_t
     constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
     {
         inspector.inspect(self.active);
-        inspector.inspect_section("configs", [&](auto&&) {
-            tuple::enumerate(self.configs, [&](int_t id, auto&& curve_config) {
-                auto const curve_id = static_cast<curves::curve_id_t>(id);
-                inspector.inspect_section(*reflection::to_string(curve_id),
-                    [&](auto&& section_inspector) { curve_config.reflect(section_inspector); });
-            });
+        tuple::enumerate(self.configs, [&](int_t id, auto&& curve_config) {
+            auto const curve_id = static_cast<curves::curve_id_t>(id);
+            inspector.inspect_section(*reflection::to_string(curve_id),
+                [&](auto&& section_inspector) { curve_config.reflect(section_inspector); });
         });
 
         return std::forward<inspector_t>(inspector);
