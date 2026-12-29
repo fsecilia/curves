@@ -10,6 +10,7 @@
 #include <crv/tuple.hpp>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <variant>
 #include <vector>
 
@@ -355,9 +356,42 @@ TEST_P(pipeline_compiler_invalid_curve_test_t, reports_reason_and_recovers)
 auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
 {
     using curve_id_t = model::curves::curve_id_t;
+    using model::curves::authored_parameter_error_t;
+    using model::curves::log_normal_error_t;
+    using model::curves::saturating_ramp_error_t;
     using model::curves::smooth_gain_error_t;
 
     return {
+        {"synchronous_nan_smooth",
+            [](model::curves_t& curves) {
+                std::get<0>(curves.configs).specific.smooth.value(std::numeric_limits<float_t>::quiet_NaN());
+            },
+            authored_parameter_error_t{"smooth"}},
+        {"log_normal_zero_peak",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::log_normal);
+                std::get<1>(curves.configs).specific.accel_peak.value(0.0);
+            },
+            authored_parameter_error_t{"accel_peak"}},
+        {"log_normal_limit_below_baseline",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::log_normal);
+                std::get<1>(curves.configs).specific.limit.value(0.5);
+            },
+            log_normal_error_t::limit_not_above_baseline},
+        {"saturating_ramp_limit_below_baseline",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::saturating_ramp);
+                std::get<3>(curves.configs).specific.limit.value(0.5);
+            },
+            saturating_ramp_error_t::limit_not_above_baseline},
+        {"saturating_ramp_unknown_profile",
+            [](model::curves_t& curves) {
+                curves.active.value(curve_id_t::saturating_ramp);
+                std::get<3>(curves.configs)
+                    .specific.profile.value(static_cast<model::curves::saturating_ramp_profile_t>(99));
+            },
+            saturating_ramp_error_t::profile_invalid},
         {"smooth_gain_reversed_gains",
             [](model::curves_t& curves) {
                 curves.active.value(curve_id_t::smooth_gain);

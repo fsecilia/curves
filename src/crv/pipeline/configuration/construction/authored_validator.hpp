@@ -8,15 +8,9 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/log_normal.hpp>
-#include <crv/model/curves/saturating_ramp.hpp>
-#include <crv/model/curves/smooth_gain.hpp>
-#include <crv/model/curves/synchronous.hpp>
 #include <crv/pipeline.hpp>
-#include <crv/reflection/enum.hpp>
 #include <crv/reflection/param.hpp>
 #include <crv/tuple.hpp>
-#include <cmath>
 
 namespace crv::pipeline::configuration::construction {
 
@@ -36,20 +30,6 @@ enum class authored_validation_error_t : uint8_t
     positioning_mode,
     positioning_height,
     fixed_anchor_negative,
-    synchronous_motivity,
-    synchronous_gamma,
-    synchronous_smooth,
-    synchronous_sync_speed,
-    log_normal_baseline,
-    log_normal_limit,
-    log_normal_accel_peak,
-    log_normal_max_accel,
-    log_normal_parameters,
-    saturating_ramp_baseline,
-    saturating_ramp_limit,
-    saturating_ramp_slope,
-    saturating_ramp_sharpness,
-    saturating_ramp_profile,
 };
 
 struct authored_validation_result_t
@@ -60,6 +40,10 @@ struct authored_validation_result_t
     constexpr auto operator==(authored_validation_result_t const&) const noexcept -> bool = default;
 };
 
+// validates the device, the profile, the active curve selection, and what every curve config shares
+//
+// It does not check whether the active curve exists for its specific config. Only the curve knows that, so
+// authored_curve_factory_t reports it when the gain is compiled.
 template <typename t_half_life_builder_t> struct authored_validator_t
 {
     using half_life_builder_t = t_half_life_builder_t;
@@ -99,12 +83,13 @@ template <typename t_half_life_builder_t> struct authored_validator_t
 
         auto result = result_t{};
         tuple::visit_at(profile.curves.configs, static_cast<std::size_t>(curve_index),
-            [&](auto const& curve_config) { result = validate_curve(curve_config); });
+            [&](auto const& curve_config) { result = validate_curve_config(curve_config); });
         return result;
     }
 
 private:
-    template <typename curve_config_t> auto validate_curve(curve_config_t const& curve_config) const -> result_t
+    // validates what every curve shares; the specific config is checked where its curve is constructed
+    template <typename curve_config_t> static auto validate_curve_config(curve_config_t const& curve_config) -> result_t
     {
         auto const interpretation = curve_config.interpretation.value();
         if (interpretation != model::curve_interpretation_t::gain
@@ -113,30 +98,7 @@ private:
             return {.error = authored_validation_error_t::curve_interpretation};
         }
 
-        auto const common_result = validate_common(curve_config.common);
-        if (!common_result) return {.error = common_result.error};
-
-        using specific_t = typename curve_config_t::specific_curve_config_t;
-        if constexpr (std::same_as<specific_t, model::curves::synchronous_config_t>)
-        {
-            return validate_synchronous(curve_config.specific);
-        }
-        else if constexpr (std::same_as<specific_t, model::curves::log_normal_config_t>)
-        {
-            return validate_log_normal(curve_config.specific);
-        }
-        else if constexpr (std::same_as<specific_t, model::curves::saturating_ramp_config_t>)
-        {
-            return validate_saturating_ramp(curve_config.specific);
-        }
-        else
-        {
-            static_assert(std::same_as<specific_t, model::curves::smooth_gain_config_t>,
-                "authored_validator_t: unsupported curve config");
-
-            // accepts SmoothGain unchecked until curve-local construction owns authored validation
-            return {};
-        }
+        return validate_common(curve_config.common);
     }
 
     static auto validate_common(model::common_curve_config_t const& config) -> result_t
@@ -169,71 +131,6 @@ private:
                     return {.error = authored_validation_error_t::fixed_anchor_negative};
                 }
                 break;
-        }
-        return {};
-    }
-
-    static auto validate_synchronous(model::curves::synchronous_config_t const& config) -> result_t
-    {
-        if (!satisfies_constraint(config.motivity))
-        {
-            return {.error = authored_validation_error_t::synchronous_motivity};
-        }
-        if (!satisfies_constraint(config.gamma)) return {.error = authored_validation_error_t::synchronous_gamma};
-        if (!satisfies_constraint(config.smooth)) return {.error = authored_validation_error_t::synchronous_smooth};
-        if (!satisfies_constraint(config.sync_speed))
-        {
-            return {.error = authored_validation_error_t::synchronous_sync_speed};
-        }
-        return {};
-    }
-
-    static auto validate_log_normal(model::curves::log_normal_config_t const& config) -> result_t
-    {
-        if (!satisfies_constraint(config.baseline))
-        {
-            return {.error = authored_validation_error_t::log_normal_baseline};
-        }
-        if (!satisfies_constraint(config.limit) || config.limit.value() <= config.baseline.value())
-        {
-            return {.error = authored_validation_error_t::log_normal_limit};
-        }
-        if (!satisfies_constraint(config.accel_peak) || config.accel_peak.value() <= 0)
-        {
-            return {.error = authored_validation_error_t::log_normal_accel_peak};
-        }
-        if (!satisfies_constraint(config.max_accel) || config.max_accel.value() <= 0)
-        {
-            return {.error = authored_validation_error_t::log_normal_max_accel};
-        }
-
-        auto const params = model::curves::to_params<float_t>(config);
-        if (!params || !std::isfinite(params->baseline) || !std::isfinite(params->limit) || !std::isfinite(params->mu)
-            || !std::isfinite(params->sigma) || params->sigma <= 0)
-        {
-            return {.error = authored_validation_error_t::log_normal_parameters};
-        }
-        return {};
-    }
-
-    static auto validate_saturating_ramp(model::curves::saturating_ramp_config_t const& config) -> result_t
-    {
-        if (!satisfies_constraint(config.baseline))
-        {
-            return {.error = authored_validation_error_t::saturating_ramp_baseline};
-        }
-        if (!satisfies_constraint(config.limit) || config.limit.value() <= config.baseline.value())
-        {
-            return {.error = authored_validation_error_t::saturating_ramp_limit};
-        }
-        if (!satisfies_constraint(config.slope)) return {.error = authored_validation_error_t::saturating_ramp_slope};
-        if (!satisfies_constraint(config.sharpness))
-        {
-            return {.error = authored_validation_error_t::saturating_ramp_sharpness};
-        }
-        if (!reflection::to_string(config.profile.value()))
-        {
-            return {.error = authored_validation_error_t::saturating_ramp_profile};
         }
         return {};
     }

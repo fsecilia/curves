@@ -80,35 +80,6 @@ static auto authored_error_message(authored_error_t const& result) -> QString
             return QString::fromStdString(CRV_TR("Output positioning height is outside the supported range."));
         case error_t::fixed_anchor_negative:
             return QString::fromStdString(CRV_TR("A fixed output anchor cannot be negative."));
-        case error_t::synchronous_motivity:
-            return QString::fromStdString(CRV_TR("Synchronous motivity is outside the supported range."));
-        case error_t::synchronous_gamma:
-            return QString::fromStdString(CRV_TR("Synchronous gamma is outside the supported range."));
-        case error_t::synchronous_smooth:
-            return QString::fromStdString(CRV_TR("Synchronous smoothing is outside the supported range."));
-        case error_t::synchronous_sync_speed:
-            return QString::fromStdString(CRV_TR("Synchronous sync speed is outside the supported range."));
-        case error_t::log_normal_baseline:
-            return QString::fromStdString(CRV_TR("Log-normal baseline gain is outside the supported range."));
-        case error_t::log_normal_limit:
-            return QString::fromStdString(CRV_TR("Log-normal limit gain is outside the supported range."));
-        case error_t::log_normal_accel_peak:
-            return QString::fromStdString(CRV_TR("Log-normal acceleration peak is outside the supported range."));
-        case error_t::log_normal_max_accel:
-            return QString::fromStdString(CRV_TR("Log-normal maximum acceleration is outside the supported range."));
-        case error_t::log_normal_parameters:
-            return QString::fromStdString(CRV_TR("The log-normal parameters do not define a valid curve."));
-        case error_t::saturating_ramp_baseline:
-            return QString::fromStdString(CRV_TR("Saturating ramp baseline is outside the supported range."));
-        case error_t::saturating_ramp_limit:
-            return QString::fromStdString(
-                CRV_TR("Saturating ramp limit must be above the baseline and within the supported range."));
-        case error_t::saturating_ramp_slope:
-            return QString::fromStdString(CRV_TR("Saturating ramp slope is outside the supported range."));
-        case error_t::saturating_ramp_sharpness:
-            return QString::fromStdString(CRV_TR("Saturating ramp sharpness is outside the supported range."));
-        case error_t::saturating_ramp_profile:
-            return QString::fromStdString(CRV_TR("The selected saturating ramp profile is invalid."));
     }
 
     assert(false && "unexpected successful authored validation result in compiler error");

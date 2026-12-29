@@ -142,100 +142,28 @@ TEST_F(authored_validator_test_t, still_rejects_unimplemented_ceiling)
     EXPECT_EQ(validate().error, authored_validation_error_t::unsupported_shaping);
 }
 
-TEST_F(authored_validator_test_t, accepts_synchronous_unit_motivity)
+// Each of these specific configs has no curve. The validator does not know that, whichever curve is active.
+struct authored_validator_specific_config_test_t : authored_validator_test_t,
+                                                   WithParamInterface<model::curves::curve_id_t>
 {
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.specific.motivity.value(1.0);
-    EXPECT_TRUE(validate());
-}
-
-TEST_F(authored_validator_test_t, rejects_log_normal_zero_peak)
-{
-    profile.curves.active.value(model::curves::curve_id_t::log_normal);
-    auto& log_normal = std::get<1>(profile.curves.configs);
-    log_normal.specific.accel_peak.value(0.0);
-    EXPECT_EQ(validate().error, authored_validation_error_t::log_normal_accel_peak);
-}
-
-TEST_F(authored_validator_test_t, rejects_log_normal_nonpositive_scale)
-{
-    profile.curves.active.value(model::curves::curve_id_t::log_normal);
-    auto& log_normal = std::get<1>(profile.curves.configs);
-    log_normal.specific.baseline.value(2.0);
-    log_normal.specific.limit.value(1.0);
-    EXPECT_EQ(validate().error, authored_validation_error_t::log_normal_limit);
-}
-
-TEST_F(authored_validator_test_t, accepts_smooth_gain_while_curve_specific_validation_is_deferred)
-{
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
-    auto& smooth_gain = std::get<2>(profile.curves.configs);
-    smooth_gain.specific.v_50.value(1.0);
-    smooth_gain.specific.elasticity.value(1.25);
-    EXPECT_TRUE(validate());
-}
-
-struct authored_validator_saturating_ramp_test_t : authored_validator_test_t
-{
-    using saturating_ramp_config_t = model::curves::saturating_ramp_config_t;
-    using saturating_ramp_profile_t = model::curves::saturating_ramp_profile_t;
-
-    static constexpr auto nan = std::numeric_limits<float_t>::quiet_NaN();
-
-    saturating_ramp_config_t& config = std::get<3>(profile.curves.configs).specific;
-
-    authored_validator_saturating_ramp_test_t()
+    authored_validator_specific_config_test_t()
     {
-        profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
+        std::get<0>(profile.curves.configs).specific.gamma.value(std::numeric_limits<float_t>::quiet_NaN());
+        std::get<1>(profile.curves.configs).specific.accel_peak.value(0.0);
+        std::get<2>(profile.curves.configs).specific.g_f.value(0.5);
+        std::get<3>(profile.curves.configs).specific.limit.value(0.5);
+        profile.curves.active.value(GetParam());
     }
 };
 
-TEST_F(authored_validator_saturating_ramp_test_t, accepts_defaults)
+TEST_P(authored_validator_specific_config_test_t, leaves_specific_config_to_its_curve)
 {
     EXPECT_TRUE(validate());
 }
 
-TEST_F(authored_validator_saturating_ramp_test_t, accepts_zero_baseline)
-{
-    config.baseline.value(0.0);
-    EXPECT_TRUE(validate());
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_baseline)
-{
-    config.baseline.value(nan);
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_baseline);
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_limit)
-{
-    config.limit.value(nan);
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_limit);
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_limit_equal_to_baseline)
-{
-    config.limit.value(config.baseline.value());
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_limit);
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_slope)
-{
-    config.slope.value(nan);
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_slope);
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_nonfinite_sharpness)
-{
-    config.sharpness.value(nan);
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_sharpness);
-}
-
-TEST_F(authored_validator_saturating_ramp_test_t, rejects_invalid_profile)
-{
-    config.profile.value(static_cast<saturating_ramp_profile_t>(99));
-    EXPECT_EQ(validate().error, authored_validation_error_t::saturating_ramp_profile);
-}
+INSTANTIATE_TEST_SUITE_P(curves, authored_validator_specific_config_test_t,
+    Values(model::curves::curve_id_t::synchronous, model::curves::curve_id_t::log_normal,
+        model::curves::curve_id_t::smooth_gain, model::curves::curve_id_t::saturating_ramp));
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

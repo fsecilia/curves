@@ -64,6 +64,7 @@ public:
     using quality_report_t = construction_compiler_t::quality_report_t;
     using product_t = construction_compiler_t::product_t;
 
+    /// validates everything except the active curve's specific config, which only compilation constructs
     auto validate(model::device_t const& device, model::profile_t const& profile) const -> validation_result_t
     {
         return compiler_.validate_authored(device, profile);

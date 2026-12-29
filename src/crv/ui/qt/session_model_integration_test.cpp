@@ -11,6 +11,7 @@
 #include <QString>
 #include <cerrno>
 #include <gmock/gmock.h>
+#include <limits>
 #include <sstream>
 
 namespace crv::qt {
@@ -170,6 +171,23 @@ TEST_P(session_model_invalid_curve_integration_test_t, failure_sends_nothing_and
 }
 
 invalid_curve_case_t const invalid_curve_cases[] = {
+    {"synchronous_nan_gamma",
+        [](model::curves_t& curves) {
+            std::get<0>(curves.configs).specific.gamma.value(std::numeric_limits<float_t>::quiet_NaN());
+        },
+        "Curve parameter gamma is outside the supported range."},
+    {"log_normal_zero_peak",
+        [](model::curves_t& curves) {
+            curves.active.value(model::curves::curve_id_t::log_normal);
+            std::get<1>(curves.configs).specific.accel_peak.value(0.0);
+        },
+        "Curve parameter accel_peak is outside the supported range."},
+    {"saturating_ramp_limit_below_baseline",
+        [](model::curves_t& curves) {
+            curves.active.value(model::curves::curve_id_t::saturating_ramp);
+            std::get<3>(curves.configs).specific.limit.value(0.5);
+        },
+        "Saturating ramp limit must be finite and above the baseline."},
     {"smooth_gain_reversed_gains",
         [](model::curves_t& curves) {
             curves.active.value(model::curves::curve_id_t::smooth_gain);
