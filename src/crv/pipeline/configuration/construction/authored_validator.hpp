@@ -9,7 +9,6 @@
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline.hpp>
-#include <crv/reflection/param.hpp>
 #include <crv/tuple.hpp>
 
 namespace crv::pipeline::configuration::construction {
@@ -53,19 +52,19 @@ template <typename t_half_life_builder_t> struct authored_validator_t
 
     auto operator()(model::device_t const& device, model::profile_t const& profile) const -> result_t
     {
-        if (!satisfies_constraint(device.dpi) || device.dpi.value() == 0)
+        if (!device.dpi.satisfies_constraint() || device.dpi.value() == 0)
         {
             return {.error = authored_validation_error_t::dpi};
         }
-        if (!satisfies_constraint(profile.output_dpi) || profile.output_dpi.value() == 0
+        if (!profile.output_dpi.satisfies_constraint() || profile.output_dpi.value() == 0
             || static_cast<uint128_t>(profile.output_dpi.value())
                 > static_cast<uint128_t>(device.dpi.value()) * pipeline_t::max_output_scale)
         {
             return {.error = authored_validation_error_t::output_dpi};
         }
-        if (!satisfies_constraint(device.rotation)) return {.error = authored_validation_error_t::rotation};
-        if (!satisfies_constraint(profile.anisotropy)) return {.error = authored_validation_error_t::anisotropy};
-        if (!satisfies_constraint(profile.filter_halflife))
+        if (!device.rotation.satisfies_constraint()) return {.error = authored_validation_error_t::rotation};
+        if (!profile.anisotropy.satisfies_constraint()) return {.error = authored_validation_error_t::anisotropy};
+        if (!profile.filter_halflife.satisfies_constraint())
         {
             return {.error = authored_validation_error_t::filter_half_life};
         }
@@ -110,8 +109,8 @@ private:
             return {.error = authored_validation_error_t::unsupported_shaping};
         }
 
-        if (!satisfies_constraint(config.scale.output)) return {.error = authored_validation_error_t::output_scale};
-        if (!satisfies_constraint(config.anchor.height))
+        if (!config.scale.output.satisfies_constraint()) return {.error = authored_validation_error_t::output_scale};
+        if (!config.anchor.height.satisfies_constraint())
         {
             return {.error = authored_validation_error_t::positioning_height};
         }

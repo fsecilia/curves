@@ -30,7 +30,7 @@ struct constraint_inspector_t
 
     template <typename param_t> constexpr auto inspect(param_t const& param) -> void
     {
-        if (!error && !satisfies_constraint(param)) error = authored_parameter_error_t{.parameter = param.name()};
+        if (!error && !param.satisfies_constraint()) error = authored_parameter_error_t{.parameter = param.name()};
     }
 };
 

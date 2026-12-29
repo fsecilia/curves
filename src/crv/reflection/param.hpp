@@ -41,6 +41,12 @@ public:
 
     constexpr auto constraint() const noexcept -> constraint_t const& { return constraint_; }
 
+    /// tests whether applying the constraint again would leave the value unchanged
+    ///
+    /// A value can violate the constraint that admitted it. Clamping returns NaN unchanged, and NaN never equals
+    /// itself, so NaN is always a violation.
+    constexpr auto satisfies_constraint() const noexcept -> bool { return constraint_(value_) == value_; }
+
     constexpr auto reflect(this auto&& self, auto&& inspector) -> decltype(auto)
     {
         inspector.inspect(std::forward<decltype(self)>(self));
@@ -54,15 +60,5 @@ private:
     value_t value_;
     constraint_t constraint_;
 };
-
-/// tests whether applying the param's own constraint would leave its value unchanged
-///
-/// A value can violate the constraint that admitted it. Clamping returns NaN unchanged, and NaN never equals itself, so
-/// NaN is always a violation.
-template <typename value_t, typename constraint_t>
-constexpr auto satisfies_constraint(param_t<value_t, constraint_t> const& param) noexcept -> bool
-{
-    return param.constraint()(param.value()) == param.value();
-}
 
 } // namespace crv::reflection
