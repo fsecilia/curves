@@ -15,6 +15,7 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <expected>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -32,6 +33,21 @@ template <std::floating_point real_t> struct smooth_gain_params_t
     constexpr auto operator==(smooth_gain_params_t const&) const noexcept -> bool = default;
 };
 
+/// reason that smooth_gain_params_t do not define a curve
+enum class smooth_gain_error_t : uint8_t
+{
+    g_t_not_finite,
+    g_t_not_positive,
+    g_f_not_finite,
+    g_f_not_above_g_t,
+    v_50_not_finite,
+    v_50_not_positive,
+    elasticity_not_finite,
+    elasticity_not_positive,
+    hill_exponent_not_finite, // elasticity is too large, or log(g_f/g_t) rounds to 0
+    hill_exponent_not_positive, // elasticity is too small
+};
+
 /// two-zone gain with a log-logistic transition in log gain
 ///
 ///     L = log(g_f/g_t)
@@ -46,8 +62,11 @@ template <std::floating_point real_t> struct smooth_gain_params_t
 ///     E(v) = v*g'(v)/g(v) = 4*elasticity*H(v)*(1 - H(v))
 ///     E(v_50) = elasticity
 ///
-/// Valid params require 0 < g_t < g_f, v_50 > 0, elasticity > 0, and k > 1. The final condition keeps the exact
-/// origin joined to the low-gain side with zero first derivative.
+/// \invariant All params are finite, with 0 < g_t < g_f, v_50 > 0, and elasticity > 0. The Hill exponent k derived from
+/// them is finite and positive.
+///
+/// k may be 1 or less. The gain is still continuous at the origin, but its slope there is not zero, and for k < 1 it is
+/// infinite. Evaluation reports a zero slope at exactly 0 for every k.
 ///
 /// This curve started as a smooth transition between a tracking regime and flick regime. The original version
 /// interpolated between the logarithms of the regime gains using a normalized transition function H:
@@ -79,29 +98,36 @@ public:
     using scalar_t = t_scalar_t;
     using params_t = smooth_gain_params_t<scalar_t>;
     using jet_t = crv::jet_t<scalar_t>;
+    using error_t = smooth_gain_error_t;
+    using construction_result_t = std::expected<smooth_gain_t, error_t>;
+
+    /// constructs a curve from params that satisfy the invariant
+    [[nodiscard]] static auto construct(params_t const& params) -> construction_result_t
+    {
+        if (!std::isfinite(params.g_t)) return std::unexpected{error_t::g_t_not_finite};
+        if (params.g_t <= scalar_t{0}) return std::unexpected{error_t::g_t_not_positive};
+        if (!std::isfinite(params.g_f)) return std::unexpected{error_t::g_f_not_finite};
+        if (params.g_f <= params.g_t) return std::unexpected{error_t::g_f_not_above_g_t};
+        if (!std::isfinite(params.v_50)) return std::unexpected{error_t::v_50_not_finite};
+        if (params.v_50 <= scalar_t{0}) return std::unexpected{error_t::v_50_not_positive};
+        if (!std::isfinite(params.elasticity)) return std::unexpected{error_t::elasticity_not_finite};
+        if (params.elasticity <= scalar_t{0}) return std::unexpected{error_t::elasticity_not_positive};
+
+        auto const result = smooth_gain_t{params};
+        if (!std::isfinite(result.k_)) return std::unexpected{error_t::hill_exponent_not_finite};
+        if (result.k_ <= scalar_t{0}) return std::unexpected{error_t::hill_exponent_not_positive};
+        return result;
+    }
 
     explicit smooth_gain_t(params_t const& params) noexcept
         : g_t_{params.g_t}, v_50_{params.v_50}, elasticity_{params.elasticity}
     {
-        using std::isfinite;
         using std::log;
-
-        assert(isfinite(g_t_) && g_t_ > scalar_t{0} && "smooth_gain_t: g_t must be finite and positive");
-        assert(isfinite(params.g_f) && params.g_f > g_t_ && "smooth_gain_t: g_f must be finite and greater than g_t");
-        assert(isfinite(v_50_) && v_50_ > scalar_t{0} && "smooth_gain_t: v_50 must be finite and positive");
-        assert(isfinite(elasticity_) && elasticity_ > scalar_t{0}
-            && "smooth_gain_t: elasticity must be finite and positive");
 
         log_g_t_ = log(g_t_);
         log_gain_delta_ = log(params.g_f) - log_g_t_;
         log_v_50_ = log(v_50_);
         k_ = scalar_t{4} * elasticity_ / log_gain_delta_;
-
-// the ui has no way to enforce this yet
-#if 0
-        assert(isfinite(k_) && k_ > scalar_t{1}
-            && "smooth_gain_t: elasticity must keep the derived Hill exponent greater than one");
-#endif
     }
 
     template <typename value_t> [[nodiscard]] auto operator()(value_t input) const noexcept -> value_t

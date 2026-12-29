@@ -9,6 +9,7 @@
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace crv::model::curves {
 namespace {
@@ -29,7 +30,7 @@ struct smooth_gain_test_t : Test
     static constexpr auto tolerance = real_t{1e-12};
 
     params_t const params{g_t, g_f, v_50, elasticity};
-    sut_t const sut{params};
+    sut_t const sut = sut_t::construct(params).value();
 };
 
 TEST_F(smooth_gain_test_t, returns_tracking_gain_at_origin)
@@ -111,6 +112,92 @@ TEST_F(smooth_gain_test_t, config_converts_to_params)
 
     EXPECT_EQ(to_params<real_t>(config), (params_t{0.75, 3.0, 12.0, 1.25}));
 }
+
+//
+// construction
+//
+
+struct smooth_gain_admission_t
+{
+    char const* name;
+    smooth_gain_params_t<float_t> params;
+};
+
+struct smooth_gain_admission_test_t : TestWithParam<smooth_gain_admission_t>
+{
+    using sut_t = smooth_gain_t<float_t>;
+};
+
+TEST_P(smooth_gain_admission_test_t, constructs_curve_from_tracking_gain)
+{
+    auto const& params = GetParam().params;
+    auto const result = sut_t::construct(params);
+    ASSERT_TRUE(result);
+    EXPECT_EQ((*result)(0.0), params.g_t);
+}
+
+smooth_gain_admission_t const smooth_gain_admissions[] = {
+    {"unit_hill_exponent", {1.0, std::numbers::e, 5.0, 0.25}},
+    {"fractional_hill_exponent", {0.2, 5.0, 0.5, 0.5}},
+    {"smallest_elasticity", {2.0 / 3.0, 1.5, 5.0, std::numeric_limits<float_t>::denorm_min()}},
+    {"largest_midpoint", {2.0 / 3.0, 1.5, std::numeric_limits<float_t>::max(), 1.0}},
+    {"widest_gain_ratio", {std::numeric_limits<float_t>::denorm_min(), std::numeric_limits<float_t>::max(), 5.0, 1.0}},
+};
+INSTANTIATE_TEST_SUITE_P(params, smooth_gain_admission_test_t, ValuesIn(smooth_gain_admissions),
+    test_name_generator_t<smooth_gain_admission_t>{});
+
+struct smooth_gain_rejection_t
+{
+    char const* name;
+    smooth_gain_params_t<float_t> params;
+    smooth_gain_error_t error;
+};
+
+struct smooth_gain_rejection_test_t : Test, WithParamInterface<smooth_gain_rejection_t>
+{
+    using sut_t = smooth_gain_t<float_t>;
+};
+
+TEST_P(smooth_gain_rejection_test_t, reports_reason)
+{
+    auto const result = sut_t::construct(GetParam().params);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+}
+
+auto smooth_gain_rejections() -> std::vector<smooth_gain_rejection_t>
+{
+    using limits_t = std::numeric_limits<float_t>;
+    using enum smooth_gain_error_t;
+    auto constexpr nan = limits_t::quiet_NaN();
+    auto constexpr inf = limits_t::infinity();
+    auto constexpr max = limits_t::max();
+    auto constexpr denorm_min = limits_t::denorm_min();
+
+    return {
+        {"g_t_nan", {nan, 1.5, 5.0, 1.0}, g_t_not_finite},
+        {"g_t_infinity", {inf, 1.5, 5.0, 1.0}, g_t_not_finite},
+        {"g_t_zero", {0.0, 1.5, 5.0, 1.0}, g_t_not_positive},
+        {"g_t_negative", {-1.0, 1.5, 5.0, 1.0}, g_t_not_positive},
+        {"g_f_nan", {0.5, nan, 5.0, 1.0}, g_f_not_finite},
+        {"g_f_infinity", {0.5, inf, 5.0, 1.0}, g_f_not_finite},
+        {"equal_gains", {1.5, 1.5, 5.0, 1.0}, g_f_not_above_g_t},
+        {"reversed_gains", {1.5, 0.5, 5.0, 1.0}, g_f_not_above_g_t},
+        {"v_50_nan", {0.5, 1.5, nan, 1.0}, v_50_not_finite},
+        {"v_50_infinity", {0.5, 1.5, inf, 1.0}, v_50_not_finite},
+        {"v_50_zero", {0.5, 1.5, 0.0, 1.0}, v_50_not_positive},
+        {"v_50_smallest_negative", {0.5, 1.5, -denorm_min, 1.0}, v_50_not_positive},
+        {"elasticity_nan", {0.5, 1.5, 5.0, nan}, elasticity_not_finite},
+        {"elasticity_infinity", {0.5, 1.5, 5.0, inf}, elasticity_not_finite},
+        {"elasticity_zero", {0.5, 1.5, 5.0, 0.0}, elasticity_not_positive},
+        {"hill_exponent_overflows", {0.5, 1.5, 5.0, max}, hill_exponent_not_finite},
+        // these gains differ by less than the rounding error of their logarithms
+        {"adjacent_gains_share_logarithm", {1e300, std::nextafter(1e300, inf), 5.0, 1.0}, hill_exponent_not_finite},
+        {"hill_exponent_underflows", {1e-300, 1e300, 5.0, denorm_min}, hill_exponent_not_positive},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(params, smooth_gain_rejection_test_t, ValuesIn(smooth_gain_rejections()),
+    test_name_generator_t<smooth_gain_rejection_t>{});
 
 } // namespace
 } // namespace crv::model::curves
