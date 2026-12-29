@@ -148,6 +148,7 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
 
         if (BUILD_TESTING)
             add_executable(float128_tests
+                authored_curve_test.cpp
                 curve_target_test.cpp
                 expm1_test.cpp
                 float128_test.cpp
