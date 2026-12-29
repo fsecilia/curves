@@ -47,7 +47,7 @@ struct ui_node_t
     std::function<auto(QVariant const&, bool)->void> push_command;
 };
 
-class property_model_t : public QAbstractListModel
+class qt_ui_api property_model_t : public QAbstractListModel
 {
     Q_OBJECT
 

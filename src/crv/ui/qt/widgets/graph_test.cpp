@@ -115,7 +115,7 @@ struct graph_test_t : Test
     {
         auto config = model::curves::synchronous_config_t{};
         config.motivity.value(motivity);
-        return model::curves::create_composed_curve<scalar_t>(config);
+        return model::curves::create_composed_curve<scalar_t>(config).value();
     }
 
     auto attach() -> void { graph.setParentItem(window.contentItem()); }

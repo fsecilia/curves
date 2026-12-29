@@ -19,7 +19,7 @@ struct packed_curve_test_t : Test
     i18n::scoped_provider_t scoped_provider{provider};
 
     composed_curve_t const curve
-        = model::curves::create_composed_curve<scalar_t>(model::curves::synchronous_config_t{});
+        = model::curves::create_composed_curve<scalar_t>(model::curves::synchronous_config_t{}).value();
     curve_preview_failure_t const failure{"failure"};
 };
 

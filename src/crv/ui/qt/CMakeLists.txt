@@ -12,11 +12,15 @@ set(qt_files main.cpp)
 set(qt_ui_files
     app.cpp
     app.hpp
+    authored_curve_message.cpp
+    authored_curve_message.hpp
     command/stack_adapter.cpp
     command/stack_adapter.hpp
     curve_evaluation_message.cpp
     curve_evaluation_message.hpp
     curve_preview.hpp
+    curve_preview_construction.cpp
+    curve_preview_construction.hpp
     curve_preview_model.cpp
     curve_preview_model.hpp
     graph_sample_message.cpp
@@ -181,7 +185,9 @@ if (BUILD_TESTING)
     # qt ui regression tests
     add_executable(qt_ui_regression_tests
         app_test.cpp
+        authored_curve_message_test.cpp
         command/stack_adapter_test.cpp
+        curve_preview_construction_integration_test.cpp
         curve_preview_integration_test.cpp
         curve_preview_model_test.cpp
         graph_sample_message_test.cpp

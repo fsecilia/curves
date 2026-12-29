@@ -6,11 +6,14 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/curves.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/shaped_curve.hpp>
 #include <crv/tuple.hpp>
 #include <crv/variant.hpp>
+#include <expected>
+#include <utility>
 
 namespace crv::model::curves {
 
@@ -36,13 +39,16 @@ template <typename variant_t> struct composed_curve_t
     }
 };
 
+/// creates a checked, composed curve from a specific config, or reports why the config has none
 template <typename scalar_t, typename config_t>
-constexpr auto create_composed_curve(config_t config) noexcept -> composed_curve_t<composed_curve_variant_t<scalar_t>>
+[[nodiscard]] auto create_composed_curve(config_t const& config)
+    -> std::expected<composed_curve_t<composed_curve_variant_t<scalar_t>>, authored_curve_error_t>
 {
-    using curve_t = config_t::template curve_t<scalar_t>;
-    using evaluated_curve_t = shaping::curve_evaluator_t<curve_t>;
+    auto curve = authored_curve_factory_t<scalar_t>{}(config);
+    if (!curve) return std::unexpected{std::move(curve.error())};
+
     return composed_curve_t<composed_curve_variant_t<scalar_t>>{
-        shaping::shaped_curve_builder_t{}(evaluated_curve_t{curve_t{to_params<scalar_t>(config)}})};
+        shaping::shaped_curve_builder_t{}(shaping::curve_evaluator_t{*std::move(curve)})};
 }
 
 } // namespace crv::model::curves

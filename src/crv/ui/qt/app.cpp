@@ -5,10 +5,10 @@
 
 #include "app.hpp"
 #include <crv/i18n.hpp>
-#include <crv/model/composed_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/serialization/exceptions.hpp>
 #include <crv/serialization/toml/toml.hpp>
+#include <crv/ui/qt/curve_preview_construction.hpp>
 #include <QStandardPaths>
 #include <cstdio>
 #include <cstdlib>
@@ -291,13 +291,10 @@ auto app_t::load_active_curve_model() -> void
     });
 }
 
-// constructs the preview curve from the active config and publishes it
+// publishes a preview of the active config, which replaces the previous curve even if construction fails
 auto app_t::update_curve_preview() -> void
 {
-    auto const target = static_cast<std::size_t>(model_root_.profile.curves.active.value());
-    tuple::visit_at(model_root_.profile.curves.configs, target, [&](auto const& curve_config) {
-        curve_preview_model_.publish({model::curves::create_composed_curve<float_t>(curve_config.specific)});
-    });
+    curve_preview_model_.publish(qt::create_curve_preview(model_root_.profile.curves));
 }
 
 auto app_t::update_dpi_state() -> void

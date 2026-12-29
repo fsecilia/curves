@@ -52,7 +52,7 @@ struct curves_test_t
         curve_config.gamma.value(1.25);
         curve_config.smooth.value(0.25);
         curve_config.sync_speed.value(0.75);
-        auto const curve = model::curves::create_composed_curve<reference_float_t>(curve_config);
+        auto const curve = model::curves::create_composed_curve<reference_float_t>(curve_config).value();
         auto const target = spline::gain_curve_target_t{curve};
         auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
