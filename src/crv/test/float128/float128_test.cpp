@@ -7,8 +7,13 @@
 #include <crv/math/inverse.hpp>
 #include <crv/math/limits.hpp>
 #include <crv/test/test.hpp>
+#include <array>
 #include <cmath>
+#include <complex>
+#include <format>
+#include <gmock/gmock.h>
 #include <sstream>
+#include <string>
 
 namespace crv {
 namespace {
@@ -127,6 +132,98 @@ TEST(float128_test_nextafter_t, nextafter_uses_float128_polyfill)
     auto const toward = float128_t{2};
 
     EXPECT_EQ(std::nextafter(from, toward), nextafterq(from, toward));
+}
+
+TEST(float128_classification_test_t, isinf_accepts_only_infinity)
+{
+    EXPECT_THAT(
+        (std::array{std::isinf(-inf), std::isinf(limits::max()), std::isinf(qnan)}), ElementsAre(true, false, false));
+}
+
+TEST(float128_classification_test_t, isnan_accepts_only_nan)
+{
+    EXPECT_THAT(
+        (std::array{std::isnan(qnan), std::isnan(inf), std::isnan(float128_t{0})}), ElementsAre(true, false, false));
+}
+
+TEST(float128_real_test_t, returns_its_argument_unrounded)
+{
+    EXPECT_EQ(std::real(limits::epsilon() + float128_t{1}), limits::epsilon() + float128_t{1});
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// elementary functions
+// --------------------------------------------------------------------------------------------------------------------
+
+struct float128_function_test_case_t
+{
+    char const* name;
+    float128_t (*function)(float128_t);
+    float128_t (*expected)(float128_t);
+};
+
+struct float128_function_test_t : TestWithParam<float128_function_test_case_t>
+{
+    // 0.3 is not exact in any binary format, so narrowing it changes every result here far more than the tolerance
+    static constexpr auto input = 0.3Q;
+    static constexpr auto tolerance = 4 * limits::epsilon();
+};
+
+// a library's own overloads need not round exactly as libquadmath does
+TEST_P(float128_function_test_t, preserves_float128_precision)
+{
+    auto const expected = GetParam().expected(input);
+    EXPECT_LE(fabsq(GetParam().function(input) - expected), tolerance * fabsq(expected));
+}
+
+float128_function_test_case_t const float128_function_test_cases[] = {
+    {"atan", [](float128_t x) -> float128_t { return std::atan(x); },
+        [](float128_t x) -> float128_t { return atanq(x); }},
+    {"cbrt", [](float128_t x) -> float128_t { return std::cbrt(x); },
+        [](float128_t x) -> float128_t { return cbrtq(x); }},
+    {"erf", [](float128_t x) -> float128_t { return std::erf(x); }, [](float128_t x) -> float128_t { return erfq(x); }},
+    {"exp", [](float128_t x) -> float128_t { return std::exp(x); }, [](float128_t x) -> float128_t { return expq(x); }},
+    {"log", [](float128_t x) -> float128_t { return std::log(x); }, [](float128_t x) -> float128_t { return logq(x); }},
+    {"tanh", [](float128_t x) -> float128_t { return std::tanh(x); },
+        [](float128_t x) -> float128_t { return tanhq(x); }},
+};
+INSTANTIATE_TEST_SUITE_P(cases, float128_function_test_t, ValuesIn(float128_function_test_cases),
+    test_name_generator_t<float128_function_test_case_t>{});
+
+// --------------------------------------------------------------------------------------------------------------------
+// std::format
+// --------------------------------------------------------------------------------------------------------------------
+
+struct float128_format_test_case_t
+{
+    char const* name;
+    float128_t input;
+    char const* expected;
+};
+
+struct float128_format_test_t : TestWithParam<float128_format_test_case_t>
+{};
+
+TEST_P(float128_format_test_t, writes_shortest_digits)
+{
+    EXPECT_EQ(std::format("[{}]", GetParam().input), GetParam().expected);
+}
+
+float128_format_test_case_t const float128_format_test_cases[] = {
+    {"zero", 0.0Q, "[0]"},
+    {"negative_zero", -0.0Q, "[-0]"},
+    {"exact", -1.5Q, "[-1.5]"},
+    {"inexact", 0.1Q, "[0.1]"},
+    {"infinity", -inf, "[-inf]"},
+    {"nan", qnan, "[nan]"},
+};
+INSTANTIATE_TEST_SUITE_P(cases, float128_format_test_t, ValuesIn(float128_format_test_cases),
+    test_name_generator_t<float128_format_test_case_t>{});
+
+TEST(float128_format_round_trip_test_t, preserves_a_value_that_needs_every_digit)
+{
+    auto const value = float128_t{1} + limits::epsilon();
+    EXPECT_EQ(strtoflt128(std::format("{}", value).c_str(), nullptr), value);
 }
 
 struct float128_expm1_test_t : Test

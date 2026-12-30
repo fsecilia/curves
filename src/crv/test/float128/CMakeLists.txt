@@ -4,21 +4,39 @@
 # optional 128-bit floating point support
 
 # handle clang ambiguities with thin polyfills
-option(polyfill_float128_exp2 "Define std::exp2(std::float128_t)" ON)
-option(polyfill_float128_expm1 "Define std::expm1(std::float128_t)" ON)
-option(polyfill_float128_frexp "Define std::frexp(std::float128_t, int*)" ON)
-option(polyfill_float128_isfinite "Define std::isfinite(std::float128_t)" ON)
-option(polyfill_float128_ldexp "Define std::ldexp(std::float128_t, int)" ON)
-option(polyfill_float128_llrint "Define std::llrint(std::float128_t) polyfill" ON)
-option(polyfill_float128_llround "Define std::llround(std::float128_t) polyfill" ON)
-option(polyfill_float128_log2 "Define std::log2(std::float128_t)" ON)
-option(polyfill_float128_nearbyint "Define std::nearbyint(std::float128_t) polyfill" ON)
-option(polyfill_float128_nextafter "Define std::nextafter(std::float128_t, std::float128_t) polyfill" ON)
-option(polyfill_float128_ostream_inserter "Define operator <<(std::ostream&, std::float128_t) polyfill" ON)
-option(polyfill_float128_pow "Define std::pow(std::float128_t) polyfill" ON)
-option(polyfill_float128_rint "Define std::rint(std::float128_t) polyfill" ON)
-option(polyfill_float128_round "Define std::round(std::float128_t) polyfill" ON)
-option(polyfill_float128_sqrt "Define std::sqrt(std::float128_t) polyfill" ON)
+#
+# Each of these supplies what a standard library omits for __float128, usually an overload of the std function with the
+# same name. Turn one off if the library gains its own.
+set(float128_polyfills
+    atan
+    cbrt
+    erf
+    exp
+    exp2
+    expm1
+    formatter
+    frexp
+    isfinite
+    isinf
+    isnan
+    ldexp
+    llrint
+    llround
+    log
+    log2
+    nearbyint
+    nextafter
+    ostream_inserter
+    pow
+    real
+    rint
+    round
+    sqrt
+    tanh
+)
+foreach(polyfill IN LISTS float128_polyfills)
+    option(polyfill_float128_${polyfill} "Define the ${polyfill} polyfill for std::float128_t" ON)
+endforeach()
 
 if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
     # libquadmath often lives in compiler-private directories omitted from ordinary CMake search paths.
@@ -86,65 +104,12 @@ if (BUILD_TESTING OR BUILD_ANALYSIS_TESTS)
         # fragile. Here, the polyfills header is explicitly included first from the commandline.
         target_compile_options(float128 PUBLIC "-include${CMAKE_CURRENT_SOURCE_DIR}/float128.hpp")
 
-        if (polyfill_float128_exp2)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_EXP2")
-        endif()
-
-        if (polyfill_float128_expm1)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_EXPM1")
-        endif()
-
-        if (polyfill_float128_frexp)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_FREXP")
-        endif()
-
-        if (polyfill_float128_isfinite)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_ISFINITE")
-        endif()
-
-        if (polyfill_float128_ldexp)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_LDEXP")
-        endif()
-
-        if (polyfill_float128_llrint)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_LLRINT")
-        endif()
-
-        if (polyfill_float128_llround)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_LLROUND")
-        endif()
-
-        if (polyfill_float128_log2)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_LOG2")
-        endif()
-
-        if (polyfill_float128_nearbyint)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_NEARBYINT")
-        endif()
-
-        if (polyfill_float128_nextafter)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_NEXTAFTER")
-        endif()
-
-        if (polyfill_float128_ostream_inserter)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_OSTREAM_INSERTER")
-        endif()
-
-        if (polyfill_float128_pow)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_POW")
-        endif()
-
-        if (polyfill_float128_rint)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_RINT")
-        endif()
-
-        if (polyfill_float128_round)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_ROUND")
-        endif()
-
-        if (polyfill_float128_sqrt)
-            target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_SQRT")
-        endif()
+        foreach(polyfill IN LISTS float128_polyfills)
+            if (polyfill_float128_${polyfill})
+                string(TOUPPER "${polyfill}" polyfill_upper)
+                target_compile_definitions(float128 PUBLIC "-DCRV_POLYFILL_FLOAT128_${polyfill_upper}")
+            endif()
+        endforeach()
 
         if (BUILD_TESTING)
             add_executable(float128_tests

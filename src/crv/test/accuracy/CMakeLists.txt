@@ -32,6 +32,12 @@ if (TARGET float128)
     )
     target_link_libraries(accuracy_rsqrt PRIVATE lib float128)
     set_target_properties(accuracy_rsqrt PROPERTIES CXX_EXTENSIONS TRUE)
+    # The references here widen double parameters on purpose, which is exact. Clang reports that as a promotion. This is set
+    # on the sources because options inherited from lib come after the target's own.
+    set_source_files_properties(quadrature.cpp sensitivity_quadrature.cpp PROPERTIES
+        COMPILE_OPTIONS "-Wno-double-promotion"
+    )
+
     add_executable(accuracy_quadrature
         quadrature.cpp
     )

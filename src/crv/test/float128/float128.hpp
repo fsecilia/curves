@@ -15,6 +15,12 @@
 #include <ostream>
 #endif
 
+#if defined CRV_POLYFILL_FLOAT128_FORMATTER
+#include <algorithm>
+#include <format>
+#include <string>
+#endif
+
 #if !defined __STDCPP_FLOAT128_T__
 
 using float128_t = __float128;
@@ -22,6 +28,34 @@ using float128_t = __float128;
 namespace std {
 
 using ::float128_t;
+
+#if defined CRV_POLYFILL_FLOAT128_ATAN
+inline auto atan(float128_t src) noexcept -> float128_t
+{
+    return atanq(src);
+}
+#endif
+
+#if defined CRV_POLYFILL_FLOAT128_CBRT
+inline auto cbrt(float128_t src) noexcept -> float128_t
+{
+    return cbrtq(src);
+}
+#endif
+
+#if defined CRV_POLYFILL_FLOAT128_ERF
+inline auto erf(float128_t src) noexcept -> float128_t
+{
+    return erfq(src);
+}
+#endif
+
+#if defined CRV_POLYFILL_FLOAT128_EXP
+inline auto exp(float128_t src) noexcept -> float128_t
+{
+    return expq(src);
+}
+#endif
 
 #if defined CRV_POLYFILL_FLOAT128_EXP2
 inline auto exp2(float128_t src) noexcept -> float128_t
@@ -51,6 +85,20 @@ inline auto isfinite(float128_t src) noexcept -> bool
 }
 #endif
 
+#if defined CRV_POLYFILL_FLOAT128_ISINF
+inline auto isinf(float128_t src) noexcept -> bool
+{
+    return isinfq(src) != 0;
+}
+#endif
+
+#if defined CRV_POLYFILL_FLOAT128_ISNAN
+inline auto isnan(float128_t src) noexcept -> bool
+{
+    return isnanq(src) != 0;
+}
+#endif
+
 #if defined CRV_POLYFILL_FLOAT128_LDEXP
 inline auto ldexp(float128_t src, int exponent) noexcept -> float128_t
 {
@@ -69,6 +117,13 @@ inline auto llrint(float128_t src) noexcept -> long long int
 inline auto llround(float128_t src) noexcept -> long long int
 {
     return llroundq(src);
+}
+#endif
+
+#if defined CRV_POLYFILL_FLOAT128_LOG
+inline auto log(float128_t src) noexcept -> float128_t
+{
+    return logq(src);
 }
 #endif
 
@@ -100,6 +155,13 @@ inline auto pow(float128_t src, float128_t exponent) noexcept -> float128_t
 }
 #endif
 
+#if defined CRV_POLYFILL_FLOAT128_REAL
+inline auto real(float128_t src) noexcept -> float128_t
+{
+    return src;
+}
+#endif
+
 #if defined CRV_POLYFILL_FLOAT128_RINT
 inline auto rint(float128_t src) noexcept -> float128_t
 {
@@ -121,7 +183,46 @@ inline auto sqrt(float128_t src) noexcept -> float128_t
 }
 #endif
 
+#if defined CRV_POLYFILL_FLOAT128_TANH
+inline auto tanh(float128_t src) noexcept -> float128_t
+{
+    return tanhq(src);
+}
+#endif
+
 } // namespace std
+
+#if defined CRV_POLYFILL_FLOAT128_FORMATTER
+
+namespace crv {
+
+/// writes the fewest significant digits that convert back to the same value
+auto to_shortest_string(float128_t src) -> std::string;
+
+} // namespace crv
+
+/// formats float128_t for diagnostics
+///
+/// Only an empty format specification is supported. Any other is a compile error rather than being ignored.
+template <> struct std::formatter<float128_t, char>
+{
+    constexpr auto parse(std::format_parse_context& context) const -> std::format_parse_context::iterator
+    {
+        auto const specification = context.begin();
+        if (specification != context.end() && *specification != '}')
+        {
+            throw std::format_error{"float128_t supports only an empty format specification"};
+        }
+        return specification;
+    }
+
+    template <typename context_t> auto format(float128_t src, context_t& context) const -> context_t::iterator
+    {
+        return std::ranges::copy(crv::to_shortest_string(src), context.out()).out;
+    }
+};
+
+#endif
 
 #endif // #if !defined __STDCPP_FLOAT128_T__
 

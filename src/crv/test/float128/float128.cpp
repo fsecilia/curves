@@ -43,3 +43,26 @@ auto operator<<(std::ostream& out, float128_t src) -> std::ostream&
 #endif
 
 } // namespace std
+
+#if defined CRV_POLYFILL_FLOAT128_FORMATTER && !defined __STDCPP_FLOAT128_T__
+
+namespace crv {
+
+auto to_shortest_string(float128_t src) -> std::string
+{
+    // This many significant digits always convert back to the same value, so the search below ends with an exact
+    // result. A NaN never compares equal, but it has the same text at every precision.
+    static constexpr auto max_digits = FLT128_DIG + 3;
+
+    std::array<char, 64> buffer{};
+    for (auto digits = 1; digits <= max_digits; ++digits)
+    {
+        quadmath_snprintf(buffer.data(), buffer.size(), "%.*Qg", digits, src);
+        if (strtoflt128(buffer.data(), nullptr) == src) break;
+    }
+    return buffer.data();
+}
+
+} // namespace crv
+
+#endif
