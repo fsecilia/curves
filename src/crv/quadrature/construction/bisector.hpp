@@ -111,6 +111,7 @@ struct bisector_t
 private:
     template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
     static constexpr auto estimate_child(integral_t const& integral, scalar_t left, scalar_t right)
+        -> primary_estimate_for_t<integral_t, scalar_t>
     {
         using enum adaptive_error_reason_t;
         auto result = primary_estimate(integral, left, right);

@@ -90,7 +90,9 @@ public:
 
 private:
     // integrates an assessable segment
-    static auto coarse_integral(is_construction_integral<scalar_t> auto const& integral, scalar_t left, scalar_t right)
+    template <is_construction_integral<scalar_t> integral_t>
+    static auto coarse_integral(integral_t const& integral, scalar_t left, scalar_t right)
+        -> primary_area_for_t<integral_t, scalar_t>
     {
         require_assessable(integral, left, right);
 

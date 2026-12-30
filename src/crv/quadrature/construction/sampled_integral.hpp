@@ -9,6 +9,7 @@
 #include <crv/quadrature/integral.hpp>
 #include <compare>
 #include <concepts>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -64,23 +65,29 @@ concept is_sampled_integral
 template <typename integral_t, typename scalar_t>
 concept is_construction_integral = is_integral<integral_t, scalar_t> || is_sampled_integral<integral_t, scalar_t>;
 
+// names the primary results for whichever construction path an integral takes
+template <typename integral_t, typename scalar_t>
+using primary_area_for_t = std::conditional_t<is_sampled_integral<integral_t, scalar_t>, sampled_area_t<scalar_t>,
+    primary_area_t<scalar_t, no_samples_t>>;
+template <typename integral_t, typename scalar_t>
+using primary_estimate_for_t = std::conditional_t<is_sampled_integral<integral_t, scalar_t>,
+    typename integral_t::estimate_t, primary_estimate_t<typename integral_t::estimate_t, no_samples_t>>;
+
 // presents the two primary results in the same form for common construction arithmetic
 template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
 constexpr auto primary_integral(integral_t const& integral, scalar_t left, scalar_t right)
+    -> primary_area_for_t<integral_t, scalar_t>
 {
     if constexpr (is_sampled_integral<integral_t, scalar_t>) return integral.integrate(left, right);
-    else return primary_area_t<scalar_t, no_samples_t>{.sum = integral.integrate(left, right)};
+    else return {.sum = integral.integrate(left, right)};
 }
 
 template <std::floating_point scalar_t, is_construction_integral<scalar_t> integral_t>
 constexpr auto primary_estimate(integral_t const& integral, scalar_t left, scalar_t right)
+    -> primary_estimate_for_t<integral_t, scalar_t>
 {
     if constexpr (is_sampled_integral<integral_t, scalar_t>) return integral.estimate(left, right);
-    else
-    {
-        return primary_estimate_t<typename integral_t::estimate_t, no_samples_t>{
-            .estimate = integral.estimate(left, right)};
-    }
+    else return {.estimate = integral.estimate(left, right)};
 }
 
 // records observations into a single operation's sample set
