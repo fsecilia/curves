@@ -4,7 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "domain_warp.hpp"
-#include <crv/model/domain.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/test/test.hpp>
 #include <crv/transitions/smoothstep.hpp>
 #include <cmath>
@@ -385,9 +385,9 @@ struct shaping_transforms_domain_warp_log_apply_test_t : Test
 
         [[nodiscard]] auto operator()(scalar_t x) const -> scalar_t { return mock->evaluate(jet_t{x}).f; }
         [[nodiscard]] auto operator()(jet_t x) const -> jet_t { return mock->evaluate(x); }
-        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t>
+        [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t>
         {
-            return model::input_domain_t<scalar_t>::full();
+            return curves::input_domain_t<scalar_t>::full();
         }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
@@ -466,13 +466,13 @@ TEST_F(shaping_transforms_domain_warp_log_apply_test_t, log_native_curve_uses_li
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, preserves_empty_nested_domain)
 {
-    EXPECT_TRUE(create_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>{}).empty());
+    EXPECT_TRUE(create_sut(2.0, 4.0).preimage(curves::input_domain_t<scalar_t>{}).empty());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, full_nested_domain_keeps_full_outer_domain)
 {
-    EXPECT_EQ(create_sut(2.0, 4.0).preimage(model::input_domain_t<scalar_t>::full()),
-        model::input_domain_t<scalar_t>::full());
+    EXPECT_EQ(create_sut(2.0, 4.0).preimage(curves::input_domain_t<scalar_t>::full()),
+        curves::input_domain_t<scalar_t>::full());
 }
 
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, domain_entirely_below_zero_is_unreachable)
@@ -483,7 +483,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, domain_entirely_belo
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_only_domain_ends_at_actual_hold_frontier)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 0.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 0.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -495,7 +495,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_only_domain_end
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_inside_transition_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.375, 4.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.375, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
 
@@ -506,7 +506,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_insid
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_at_release_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{2.0, 4.0};
+    auto const nested = curves::input_domain_t<scalar_t>{2.0, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
 
@@ -517,7 +517,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_at_re
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_after_release_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{3.0, 4.0};
+    auto const nested = curves::input_domain_t<scalar_t>{3.0, 4.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
 
@@ -528,7 +528,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, lower_endpoint_after
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_inside_transition_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 0.375};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 0.375};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -539,7 +539,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_insid
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_at_release_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 2.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 2.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -550,7 +550,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_at_re
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_after_release_is_exact)
 {
     auto const sut = create_sut(2.0, 4.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 3.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 3.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -561,7 +561,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, upper_endpoint_after
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, zero_transition_width_resolves_delayed_progression)
 {
     auto const sut = create_sut(2.0, 0.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 3.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 3.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -587,7 +587,7 @@ TEST(shaping_transforms_domain_warp_domain_preimage_test_t, positive_domain_abov
 TEST(shaping_transforms_domain_warp_domain_preimage_test_t, non_symmetric_transition_uses_actual_release_geometry)
 {
     auto const sut = endpoint_sut_t::construct(2.0, 4.0, endpoint_transition_t{0.25}).value();
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 1.0};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 1.0};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 

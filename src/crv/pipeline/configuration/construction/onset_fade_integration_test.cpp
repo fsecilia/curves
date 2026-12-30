@@ -9,10 +9,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
+#include <crv/curves/power_law/power_law.hpp>
+#include <crv/curves/synchronous/config.hpp>
+#include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/curves/power_law.hpp>
-#include <crv/model/curves/synchronous.hpp>
-#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>
@@ -39,7 +39,7 @@ struct onset_fade_integration_test_t : Test
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
-    using interpretation_t = model::curve_interpretation_t;
+    using interpretation_t = curves::curve_interpretation_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
     using fade_t = shaping::transforms::onset_fade_t<scalar_t>;
@@ -109,17 +109,17 @@ struct onset_fade_integration_test_t : Test
 
     static auto power_law(scalar_t power)
     {
-        using power_law_t = model::curves::power_law_t<scalar_t>;
+        using power_law_t = curves::power_law_t<scalar_t>;
         return power_law_t::construct(power_law_t::params_t{.unit_speed = 10.0, .power = power}).value();
     }
 
     static auto synchronous(scalar_t sync_speed, scalar_t smooth)
     {
-        using synchronous_t = model::curves::synchronous_t<scalar_t>;
-        auto config = model::curves::synchronous_config_t{};
+        using synchronous_t = curves::synchronous_t<scalar_t>;
+        auto config = curves::synchronous_config_t{};
         config.sync_speed.value(sync_speed);
         config.smooth.value(smooth);
-        return synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value();
+        return synchronous_t::construct(curves::to_params<scalar_t>(config)).value();
     }
 };
 
@@ -133,7 +133,7 @@ struct onset_fade_steep_case_t
     float_t power;
     float_t begin;
     float_t width;
-    model::curve_interpretation_t interpretation;
+    curves::curve_interpretation_t interpretation;
 };
 
 struct onset_fade_steep_integration_test_t : onset_fade_integration_test_t, WithParamInterface<onset_fade_steep_case_t>
@@ -149,12 +149,12 @@ TEST_P(onset_fade_steep_integration_test_t, faded_onset_fits)
 }
 
 onset_fade_steep_case_t const onset_fade_steep_cases[] = {
-    {"hard_gain", 0.1, 16.0, 0.0, model::curve_interpretation_t::gain},
-    {"hard_sensitivity", 0.1, 16.0, 0.0, model::curve_interpretation_t::sensitivity},
-    {"narrow_release_gain", 0.25, 0.1, 0.001, model::curve_interpretation_t::gain},
-    {"narrow_release_sensitivity", 0.1, 0.1, 0.001, model::curve_interpretation_t::sensitivity},
-    {"wide_release_gain", 0.1, 1.0, 1.0, model::curve_interpretation_t::gain},
-    {"wide_release_sensitivity", 0.05, 1.0, 1.0, model::curve_interpretation_t::sensitivity},
+    {"hard_gain", 0.1, 16.0, 0.0, curves::curve_interpretation_t::gain},
+    {"hard_sensitivity", 0.1, 16.0, 0.0, curves::curve_interpretation_t::sensitivity},
+    {"narrow_release_gain", 0.25, 0.1, 0.001, curves::curve_interpretation_t::gain},
+    {"narrow_release_sensitivity", 0.1, 0.1, 0.001, curves::curve_interpretation_t::sensitivity},
+    {"wide_release_gain", 0.1, 1.0, 1.0, curves::curve_interpretation_t::gain},
+    {"wide_release_sensitivity", 0.05, 1.0, 1.0, curves::curve_interpretation_t::sensitivity},
 };
 INSTANTIATE_TEST_SUITE_P(cases, onset_fade_steep_integration_test_t, ValuesIn(onset_fade_steep_cases),
     test_name_generator_t<onset_fade_steep_case_t>{});
@@ -170,9 +170,9 @@ TEST_P(onset_fade_steep_gain_integration_test_t, literal_onset_does_not_fit)
 }
 
 onset_fade_steep_case_t const onset_fade_steep_gain_cases[] = {
-    {"hard", 0.1, 16.0, 0.0, model::curve_interpretation_t::gain},
-    {"narrow_release", 0.25, 0.1, 0.001, model::curve_interpretation_t::gain},
-    {"wide_release", 0.1, 1.0, 1.0, model::curve_interpretation_t::gain},
+    {"hard", 0.1, 16.0, 0.0, curves::curve_interpretation_t::gain},
+    {"narrow_release", 0.25, 0.1, 0.001, curves::curve_interpretation_t::gain},
+    {"wide_release", 0.1, 1.0, 1.0, curves::curve_interpretation_t::gain},
 };
 INSTANTIATE_TEST_SUITE_P(cases, onset_fade_steep_gain_integration_test_t, ValuesIn(onset_fade_steep_gain_cases),
     test_name_generator_t<onset_fade_steep_case_t>{});
@@ -182,7 +182,7 @@ INSTANTIATE_TEST_SUITE_P(cases, onset_fade_steep_gain_integration_test_t, Values
 // --------------------------------------------------------------------------------------------------------------------
 
 struct onset_fade_interpretation_integration_test_t : onset_fade_integration_test_t,
-                                                      WithParamInterface<model::curve_interpretation_t>
+                                                      WithParamInterface<curves::curve_interpretation_t>
 {};
 
 // cells can shrink toward 0, so this onset needs no fade to fit, but a width always comes with one
@@ -213,7 +213,7 @@ TEST_P(onset_fade_interpretation_integration_test_t, fits_offset_adjacent_to_dom
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, onset_fade_interpretation_integration_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

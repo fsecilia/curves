@@ -5,8 +5,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "onset_fade_curve.hpp"
-#include <crv/model/curves/power_law.hpp>
-#include <crv/model/curves/synchronous.hpp>
+#include <crv/curves/power_law/power_law.hpp>
+#include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
@@ -30,8 +30,8 @@ struct onset_fade_curve_integration_test_t : Test
     using jet_t = crv::jet_t<scalar_t>;
     using fade_t = transforms::onset_fade_t<scalar_t>;
     using input_affine_t = transforms::input_affine_t<scalar_t>;
-    using power_law_t = model::curves::power_law_t<scalar_t>;
-    using synchronous_t = model::curves::synchronous_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
+    using synchronous_t = curves::synchronous_t<scalar_t>;
 
     template <typename transition_t, typename curve_t>
     using literal_t = domain_warp_curve_t<transforms::domain_warp_t<scalar_t, transition_t>,

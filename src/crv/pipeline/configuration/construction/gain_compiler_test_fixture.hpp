@@ -6,8 +6,8 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/rules.hpp>
@@ -42,9 +42,9 @@ struct gain_compiler_fixture_t : Test
         scalar_t level{};
 
         auto operator()(scalar_t) const noexcept -> scalar_t { return level; }
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
-            return model::input_domain_t<scalar_t>::full();
+            return curves::input_domain_t<scalar_t>::full();
         }
     };
     using curve_error_t = model::authored_curve_error_t;

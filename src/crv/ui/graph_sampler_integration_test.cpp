@@ -24,7 +24,7 @@ struct graph_sampler_integration_test_t : Test
 
 TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its_default_midpoint)
 {
-    auto const curve = model::create_composed_curve<scalar_t>(model::curves::smooth_gain_config_t{}).value();
+    auto const curve = model::create_composed_curve<scalar_t>(curves::smooth_gain_config_t{}).value();
     sampler.update(curve, 0.0, 10.0, 1);
 
     ASSERT_TRUE(sampler.result());
@@ -43,7 +43,7 @@ TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its
 TEST_F(graph_sampler_integration_test_t, reports_overflowing_smooth_gain_slope_and_recovers_after_edit)
 {
     static constexpr auto width = scalar_t{2e-318};
-    auto config = model::curves::smooth_gain_config_t{};
+    auto config = curves::smooth_gain_config_t{};
     config.g_t.value(1e-3);
     config.g_f.value(1e3);
     config.elasticity.value(1e-2);

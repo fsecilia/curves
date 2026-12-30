@@ -18,7 +18,7 @@ struct shaping_onset_fade_curve_test_t : Test
 {
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_curve_t
     {
@@ -42,7 +42,7 @@ struct shaping_onset_fade_curve_test_t : Test
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
-    static_assert(is_curve<curve_t, scalar_t>);
+    static_assert(curves::is_curve<curve_t, scalar_t>);
 
     struct mock_transform_t
     {
@@ -69,7 +69,7 @@ struct shaping_onset_fade_curve_test_t : Test
     };
 
     using sut_t = onset_fade_curve_t<transform_t, curve_t>;
-    static_assert(is_curve<sut_t, scalar_t>);
+    static_assert(curves::is_curve<sut_t, scalar_t>);
 
     sut_t const sut{transform_t{&mock_transform}, curve_t{&mock_curve}};
 

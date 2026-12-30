@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "common_output_builder.hpp"
+#include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
@@ -26,12 +26,12 @@ struct common_output_builder_test_t : Test
         using scalar_t = common_output_builder_test_t::scalar_t;
         scalar_t intercept{2};
         scalar_t slope{3};
-        model::input_domain_t<scalar_t> domain{0.0, 10.0};
+        curves::input_domain_t<scalar_t> domain{0.0, 10.0};
         std::vector<scalar_t> points{4};
 
         [[nodiscard]] auto operator()(scalar_t input) const noexcept -> scalar_t { return intercept + slope * input; }
         [[nodiscard]] auto operator()(jet_t input) const noexcept -> jet_t { return intercept + slope * input; }
-        [[nodiscard]] auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return domain; }
+        [[nodiscard]] auto input_domain() const noexcept -> curves::input_domain_t<scalar_t> { return domain; }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return points; }
     };
 
@@ -238,7 +238,7 @@ struct common_output_builder_failure_test_t : Test
 {
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
     using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
 
     struct mock_curve_t

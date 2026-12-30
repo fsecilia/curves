@@ -10,7 +10,7 @@
 namespace crv::qt {
 namespace {
 
-using namespace model::curves;
+using namespace curves;
 
 struct authored_curve_message_case_t
 {

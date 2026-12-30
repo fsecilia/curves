@@ -6,8 +6,8 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/domain.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/domain.hpp>
 #include <utility>
 #include <vector>
 
@@ -15,7 +15,7 @@ namespace crv::shaping {
 
 /// composes vertical output positioning over a nested curve
 template <typename t_transform_t, typename t_nested_curve_t>
-    requires is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
+    requires curves::is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
 class output_positioned_curve_t
 {
 public:
@@ -33,7 +33,7 @@ public:
     }
 
     /// output positioning leaves the nested input domain unchanged
-    [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return curve_.input_domain(); }
+    [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t> { return curve_.input_domain(); }
 
     /// output positioning leaves x-space critical points unchanged
     [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return curve_.critical_points(); }

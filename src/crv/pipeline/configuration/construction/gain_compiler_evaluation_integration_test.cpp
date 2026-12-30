@@ -9,10 +9,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
+#include <crv/curves/expm1/expm1.hpp>
+#include <crv/curves/reversed_hyperbola/reversed_hyperbola.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/curves/expm1.hpp>
-#include <crv/model/curves/reversed_hyperbola.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
@@ -39,7 +39,7 @@ using scalar_t = float_t;
 using jet_t = crv::jet_t<scalar_t>;
 using reason_t = shaping::curve_evaluation_error_t;
 using operation_t = shaping::curve_evaluation_operation_t;
-using interpretation_t = model::curve_interpretation_t;
+using interpretation_t = curves::curve_interpretation_t;
 
 constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
 constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
@@ -75,7 +75,7 @@ struct synthetic_evaluator_t
         return {(*this)(primal(x)), is_defective ? tangent_defect : slope * tangent(x)};
     }
 
-    auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, max_value}; }
+    auto input_domain() const noexcept -> curves::input_domain_t<scalar_t> { return {0.0, max_value}; }
     auto critical_points() const -> std::vector<scalar_t> { return knots; }
 };
 
@@ -1203,8 +1203,8 @@ TEST_F(gain_compiler_session_test_t, polynomial_overflow_sends_nothing_and_corre
 // are the production ones.
 struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 {
-    using expm1_t = model::curves::expm1_t<scalar_t>;
-    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t<scalar_t>;
+    using expm1_t = curves::expm1_t<scalar_t>;
+    using reversed_hyperbola_t = curves::reversed_hyperbola_t<scalar_t>;
     using polynomial_error_t = spline::segment_polynomial_error_t<scalar_t, x_t>;
     using polynomial_reason_t = spline::segment_polynomial_error_reason_t;
 
@@ -1217,7 +1217,7 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 
         auto operator()(scalar_t x) const -> scalar_t { return curve(x); }
         auto operator()(jet_t x) const -> jet_t { return curve(x); }
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return curve.input_domain(); }
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t> { return curve.input_domain(); }
         auto critical_points() const -> std::vector<scalar_t> { return knots; }
     };
 

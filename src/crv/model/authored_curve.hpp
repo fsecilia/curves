@@ -7,8 +7,8 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/authored_parameter.hpp>
 #include <crv/model/curves.hpp>
-#include <crv/model/curves/authored_parameter.hpp>
 #include <concepts>
 #include <expected>
 #include <utility>

@@ -4,14 +4,15 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "compiler.hpp"
+#include <crv/curves/log_normal/config.hpp>
+#include <crv/curves/saturating_ramp/config.hpp>
+#include <crv/curves/saturating_ramp/saturating_ramp.hpp>
+#include <crv/curves/smooth_gain/config.hpp>
+#include <crv/curves/synchronous/config.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/curves.hpp>
-#include <crv/model/curves/log_normal_config.hpp>
-#include <crv/model/curves/saturating_ramp_config.hpp>
-#include <crv/model/curves/smooth_gain_config.hpp>
-#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -36,11 +37,11 @@ namespace {
 // compiles one authored profile with the production compiler
 struct pipeline_compiler_integration_test_t : Test
 {
-    using interpretation_t = model::curve_interpretation_t;
-    using synchronous_config_t = model::curves::synchronous_config_t;
-    using log_normal_config_t = model::curves::log_normal_config_t;
-    using smooth_gain_config_t = model::curves::smooth_gain_config_t;
-    using saturating_ramp_config_t = model::curves::saturating_ramp_config_t;
+    using interpretation_t = curves::curve_interpretation_t;
+    using synchronous_config_t = curves::synchronous_config_t;
+    using log_normal_config_t = curves::log_normal_config_t;
+    using smooth_gain_config_t = curves::smooth_gain_config_t;
+    using saturating_ramp_config_t = curves::saturating_ramp_config_t;
 
     model::device_t device;
     model::profile_t profile;
@@ -293,7 +294,7 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_knot_near_domain_end)
 // With a sharp knee far past the domain, gain is the constant 1/motivity everywhere. Both interpretations compile the
 // same curve, but the end slope is only rounding, and its sign differs between them.
 struct pipeline_compiler_flat_synchronous_test_t : pipeline_compiler_gain_accuracy_test_t,
-                                                   WithParamInterface<model::curve_interpretation_t>
+                                                   WithParamInterface<curves::curve_interpretation_t>
 {
     // a few output units
     static constexpr auto flat_bound = scalar_t{1e-15};
@@ -322,8 +323,8 @@ TEST_P(pipeline_compiler_flat_synchronous_test_t, extension_stays_flat)
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_flat_synchronous_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity),
-    [](auto const& info) { return info.param == model::curve_interpretation_t::gain ? "gain" : "sensitivity"; });
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity),
+    [](auto const& info) { return info.param == curves::curve_interpretation_t::gain ? "gain" : "sensitivity"; });
 
 // Saturating Ramp has no critical point at its knee. These cover both ends of the sharpness range, where the knee is
 // most spread out and most abrupt, and a zero baseline, where gain passes through the origin.
@@ -331,7 +332,7 @@ INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_flat_synchronous_tes
 struct saturating_ramp_case_t
 {
     std::string_view name;
-    model::curves::saturating_ramp_profile_t profile;
+    curves::saturating_ramp_profile_t profile;
     float_t baseline;
     float_t sharpness;
 
@@ -365,16 +366,16 @@ TEST_P(pipeline_compiler_saturating_ramp_accuracy_test_t, sensitivity)
 }
 
 saturating_ramp_case_t const saturating_ramp_cases[] = {
-    {"arctan_least_sharp", model::curves::saturating_ramp_profile_t::arctan, 1.0, 0.125},
-    {"arctan_sharpest", model::curves::saturating_ramp_profile_t::arctan, 1.0, 16.0},
-    {"tanh_least_sharp", model::curves::saturating_ramp_profile_t::tanh, 1.0, 0.125},
-    {"tanh_sharpest", model::curves::saturating_ramp_profile_t::tanh, 1.0, 16.0},
-    {"exponential_least_sharp", model::curves::saturating_ramp_profile_t::exponential, 1.0, 0.125},
-    {"exponential_unit_sharpness", model::curves::saturating_ramp_profile_t::exponential, 1.0, 1.0},
-    {"exponential_sharpest", model::curves::saturating_ramp_profile_t::exponential, 1.0, 16.0},
-    {"arctan_through_origin", model::curves::saturating_ramp_profile_t::arctan, 0.0, 1.0},
-    {"tanh_through_origin", model::curves::saturating_ramp_profile_t::tanh, 0.0, 1.0},
-    {"exponential_through_origin", model::curves::saturating_ramp_profile_t::exponential, 0.0, 1.0},
+    {"arctan_least_sharp", curves::saturating_ramp_profile_t::arctan, 1.0, 0.125},
+    {"arctan_sharpest", curves::saturating_ramp_profile_t::arctan, 1.0, 16.0},
+    {"tanh_least_sharp", curves::saturating_ramp_profile_t::tanh, 1.0, 0.125},
+    {"tanh_sharpest", curves::saturating_ramp_profile_t::tanh, 1.0, 16.0},
+    {"exponential_least_sharp", curves::saturating_ramp_profile_t::exponential, 1.0, 0.125},
+    {"exponential_unit_sharpness", curves::saturating_ramp_profile_t::exponential, 1.0, 1.0},
+    {"exponential_sharpest", curves::saturating_ramp_profile_t::exponential, 1.0, 16.0},
+    {"arctan_through_origin", curves::saturating_ramp_profile_t::arctan, 0.0, 1.0},
+    {"tanh_through_origin", curves::saturating_ramp_profile_t::tanh, 0.0, 1.0},
+    {"exponential_through_origin", curves::saturating_ramp_profile_t::exponential, 0.0, 1.0},
 };
 INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accuracy_test_t,
     ValuesIn(saturating_ramp_cases), test_name_generator_t<saturating_ramp_case_t>{});
@@ -385,7 +386,7 @@ INSTANTIATE_TEST_SUITE_P(saturating_ramp, pipeline_compiler_saturating_ramp_accu
 // value at 0 until x is tiny, so it needs segments much narrower than 2^-16 there. The second group places its whole
 // transition below about 0.01.
 struct pipeline_compiler_near_origin_accuracy_test_t : pipeline_compiler_gain_accuracy_test_t,
-                                                       WithParamInterface<model::curve_interpretation_t>
+                                                       WithParamInterface<curves::curve_interpretation_t>
 {
     // Production splines can slightly exceed the gain tolerance off the estimator.
     static constexpr auto near_origin_bound = scalar_t{1.25} * spline_policy_t::spline_gain_tolerance;
@@ -470,7 +471,7 @@ TEST_P(pipeline_compiler_near_origin_accuracy_test_t, smooth_gain_midpoint_0_001
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_near_origin_accuracy_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 // checks the exact anchor at every nonzero segment origin of a near-origin profile
 //

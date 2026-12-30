@@ -11,7 +11,7 @@
 namespace crv::qt {
 namespace {
 
-using namespace model::curves;
+using namespace curves;
 
 auto message(authored_parameter_error_t const& error) -> std::string
 {

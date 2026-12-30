@@ -5,14 +5,14 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "float128.hpp"
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/curves/expm1.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/expm1/expm1.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 
-namespace crv::model::curves {
+namespace crv::curves {
 namespace {
 
 struct float128_curves_expm1_test_t : Test
@@ -158,4 +158,4 @@ TEST_F(float128_curves_expm1_float64_range_test_t, value_overflow_is_genuine)
 }
 
 } // namespace
-} // namespace crv::model::curves
+} // namespace crv::curves

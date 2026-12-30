@@ -182,7 +182,7 @@ TEST_F(pipeline_compiler_test_t, runtime_spline_keeps_quantized_critical_point_a
     EXPECT_EQ(result->runtime.gain.segment_locator.locate(sync_speed).origin, sync_speed);
 }
 
-struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
+struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
 {
     pipeline_compiler_quality_test_t()
     {
@@ -244,7 +244,7 @@ TEST_P(pipeline_compiler_quality_test_t, limited_curve_compiles_and_reports_exce
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_quality_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 // Valid sensitivity curves whose integration once failed or never finished. Their spline accuracy is not asserted.
 struct difficult_sensitivity_case_t
@@ -256,8 +256,8 @@ struct difficult_sensitivity_case_t
 struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t,
                                                         WithParamInterface<difficult_sensitivity_case_t>
 {
-    using synchronous_config_t = model::curves::synchronous_config_t;
-    using smooth_gain_config_t = model::curves::smooth_gain_config_t;
+    using synchronous_config_t = curves::synchronous_config_t;
+    using smooth_gain_config_t = curves::smooth_gain_config_t;
 
     // selects a curve as a sensitivity, and returns its configuration for further authoring
     template <typename config_t> static auto activate(model::curves_t& curves) -> model::curve_config_t<config_t>&
@@ -265,7 +265,7 @@ struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t
         static constexpr auto index = tuple::index_v<config_t, model::curve_configs_t>;
         curves.active.value(static_cast<model::curve_id_t>(index));
         auto& result = std::get<index>(curves.configs);
-        result.interpretation.value(model::curve_interpretation_t::sensitivity);
+        result.interpretation.value(curves::curve_interpretation_t::sensitivity);
         return result;
     }
 };
@@ -355,10 +355,10 @@ TEST_P(pipeline_compiler_invalid_curve_test_t, reports_reason_and_recovers)
 auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
 {
     using curve_id_t = model::curve_id_t;
-    using model::curves::authored_parameter_error_t;
-    using model::curves::log_normal_error_t;
-    using model::curves::saturating_ramp_error_t;
-    using model::curves::smooth_gain_error_t;
+    using curves::authored_parameter_error_t;
+    using curves::log_normal_error_t;
+    using curves::saturating_ramp_error_t;
+    using curves::smooth_gain_error_t;
 
     return {
         {"log_normal_zero_peak",
@@ -382,8 +382,7 @@ auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
         {"saturating_ramp_unknown_profile",
             [](model::curves_t& curves) {
                 curves.active.value(curve_id_t::saturating_ramp);
-                std::get<3>(curves.configs)
-                    .specific.profile.value(static_cast<model::curves::saturating_ramp_profile_t>(99));
+                std::get<3>(curves.configs).specific.profile.value(static_cast<curves::saturating_ramp_profile_t>(99));
             },
             saturating_ramp_error_t::profile_invalid},
         {"smooth_gain_reversed_gains",
@@ -408,7 +407,7 @@ INSTANTIATE_TEST_SUITE_P(configs, pipeline_compiler_invalid_curve_test_t, Values
     test_name_generator_t<invalid_curve_case_t>{});
 
 // The rise of this ramp is so small that slope/rise overflows, but the curve is valid and nearly constant.
-struct pipeline_compiler_tiny_rise_test_t : pipeline_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
+struct pipeline_compiler_tiny_rise_test_t : pipeline_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
 {};
 
 TEST_P(pipeline_compiler_tiny_rise_test_t, compiles_to_constant_gain)
@@ -427,7 +426,7 @@ TEST_P(pipeline_compiler_tiny_rise_test_t, compiles_to_constant_gain)
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, pipeline_compiler_tiny_rise_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 // Places a critical point just below the domain end, which leaves a very narrow final interval. Where quadrature cannot
 // resolve that interval, the integration partition omits the point. Synchronous is only a convenient way to do this,
@@ -440,7 +439,7 @@ struct pipeline_compiler_adjacent_knot_test_t : pipeline_compiler_test_t
 
     static auto below(float_t x) -> float_t { return std::nextafter(x, float_t{0}); }
 
-    auto compile(model::curve_interpretation_t interpretation, float_t sync_speed) -> compiler_t::result_t
+    auto compile(curves::curve_interpretation_t interpretation, float_t sync_speed) -> compiler_t::result_t
     {
         auto& synchronous = std::get<0>(profile.curves.configs);
         synchronous.interpretation.value(interpretation);
@@ -452,18 +451,18 @@ struct pipeline_compiler_adjacent_knot_test_t : pipeline_compiler_test_t
 // the interval has no interior scalar
 TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_knot_adjacent_to_domain_end)
 {
-    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, below(domain_end)));
+    EXPECT_TRUE(compile(curves::curve_interpretation_t::sensitivity, below(domain_end)));
 }
 
 TEST_F(pipeline_compiler_adjacent_knot_test_t, gain_does_not_integrate_the_interval)
 {
-    EXPECT_TRUE(compile(model::curve_interpretation_t::gain, below(domain_end)));
+    EXPECT_TRUE(compile(curves::curve_interpretation_t::gain, below(domain_end)));
 }
 
 // one interior scalar is enough to split the interval, but not to resolve the rule's samples of it
 TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_unresolved_knot)
 {
-    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, below(below(domain_end))));
+    EXPECT_TRUE(compile(curves::curve_interpretation_t::sensitivity, below(below(domain_end))));
 }
 
 // the interval's own samples are resolved, so its unresolved halves are accepted as a structural limit or converge
@@ -472,13 +471,13 @@ TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_resolved_inte
     auto knot = domain_end;
     for (auto step = 0; step < 150; ++step) knot = below(knot);
 
-    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, knot));
+    EXPECT_TRUE(compile(curves::curve_interpretation_t::sensitivity, knot));
 }
 
 // a knot at the domain end bounds no interval of its own
 TEST_F(pipeline_compiler_adjacent_knot_test_t, sensitivity_accepts_knot_at_domain_end)
 {
-    EXPECT_TRUE(compile(model::curve_interpretation_t::sensitivity, domain_end));
+    EXPECT_TRUE(compile(curves::curve_interpretation_t::sensitivity, domain_end));
 }
 
 } // namespace

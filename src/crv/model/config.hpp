@@ -7,7 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/concepts.hpp>
-#include <crv/model/curve_interpretation_reflection.hpp>
+#include <crv/curves/curve_interpretation_reflection.hpp>
 #include <crv/model/curves.hpp>
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/enum.hpp>
@@ -140,7 +140,8 @@ template <typename t_specific_curve_config_t> struct curve_config_t
 {
     using specific_curve_config_t = t_specific_curve_config_t;
 
-    param_t<curve_interpretation_t> interpretation{"interpretation", specific_curve_config_t::default_interpretation};
+    param_t<curves::curve_interpretation_t> interpretation{
+        "interpretation", specific_curve_config_t::default_interpretation};
     common_curve_config_t common;
     specific_curve_config_t specific;
 

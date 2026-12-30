@@ -199,7 +199,7 @@ TEST(shaping_transforms_input_affine_try_apply_test_t, matches_actual_contractin
 TEST(shaping_transforms_input_affine_preimage_test_t, maps_ordinary_interval)
 {
     auto const sut = create_sut(2.0, 1.0);
-    auto const nested = model::input_domain_t<scalar_t>{-4.0, 10.0};
+    auto const nested = curves::input_domain_t<scalar_t>{-4.0, 10.0};
     auto const domain = sut.preimage(nested);
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
@@ -212,12 +212,12 @@ TEST(shaping_transforms_input_affine_preimage_test_t, maps_ordinary_interval)
 
 TEST(shaping_transforms_input_affine_preimage_test_t, expanding_scale_resolves_exact_interval)
 {
-    EXPECT_EQ(create_sut(4.0, 0.0).preimage({-8.0, 12.0}), (model::input_domain_t<scalar_t>{-2.0, 3.0}));
+    EXPECT_EQ(create_sut(4.0, 0.0).preimage({-8.0, 12.0}), (curves::input_domain_t<scalar_t>{-2.0, 3.0}));
 }
 
 TEST(shaping_transforms_input_affine_preimage_test_t, contracting_scale_resolves_exact_interval)
 {
-    EXPECT_EQ(create_sut(0.5, 0.0).preimage({-2.0, 3.0}), (model::input_domain_t<scalar_t>{-4.0, 6.0}));
+    EXPECT_EQ(create_sut(0.5, 0.0).preimage({-2.0, 3.0}), (curves::input_domain_t<scalar_t>{-4.0, 6.0}));
 }
 
 TEST(shaping_transforms_input_affine_preimage_test_t, supports_negative_outer_interval)
@@ -228,14 +228,14 @@ TEST(shaping_transforms_input_affine_preimage_test_t, supports_negative_outer_in
 
 TEST(shaping_transforms_input_affine_preimage_test_t, preserves_empty_nested_domain)
 {
-    EXPECT_TRUE(create_sut(2.0, 1.0).preimage(model::input_domain_t<scalar_t>{}).empty());
+    EXPECT_TRUE(create_sut(2.0, 1.0).preimage(curves::input_domain_t<scalar_t>{}).empty());
 }
 
 TEST(shaping_transforms_input_affine_preimage_test_t, exact_lower_boundary_uses_actual_forward_rounding)
 {
     auto const max = std::numeric_limits<scalar_t>::max();
     auto const sut = create_sut(1.0, max);
-    auto const domain = sut.preimage(model::input_domain_t<scalar_t>::full());
+    auto const domain = sut.preimage(curves::input_domain_t<scalar_t>::full());
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
 
     EXPECT_TRUE(std::isfinite(apply_scalar(1.0, max, domain.first())));
@@ -246,7 +246,7 @@ TEST(shaping_transforms_input_affine_preimage_test_t, exact_upper_boundary_uses_
 {
     auto const max = std::numeric_limits<scalar_t>::max();
     auto const sut = create_sut(1.0, -max);
-    auto const domain = sut.preimage(model::input_domain_t<scalar_t>::full());
+    auto const domain = sut.preimage(curves::input_domain_t<scalar_t>::full());
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
     EXPECT_TRUE(std::isfinite(apply_scalar(1.0, -max, domain.last())));
@@ -257,7 +257,7 @@ TEST(shaping_transforms_input_affine_preimage_test_t, contracting_expression_can
 {
     auto const max = std::numeric_limits<scalar_t>::max();
     auto const sut = create_sut(0.75, max);
-    auto const domain = sut.preimage(model::input_domain_t<scalar_t>::full());
+    auto const domain = sut.preimage(curves::input_domain_t<scalar_t>::full());
     auto const predecessor = std::nextafter(domain.first(), -std::numeric_limits<scalar_t>::infinity());
 
     EXPECT_TRUE(std::isfinite(apply_scalar(0.75, max, domain.first())));
@@ -267,7 +267,7 @@ TEST(shaping_transforms_input_affine_preimage_test_t, contracting_expression_can
 TEST(shaping_transforms_input_affine_preimage_test_t, corrects_algebraic_inverse_that_rounds_outside_nested_upper)
 {
     auto const sut = create_sut(0.1, 0.0);
-    auto const nested = model::input_domain_t<scalar_t>{0.0, 1.7};
+    auto const nested = curves::input_domain_t<scalar_t>{0.0, 1.7};
     auto const domain = sut.preimage(nested);
     auto const successor = std::nextafter(domain.last(), std::numeric_limits<scalar_t>::infinity());
 
@@ -286,7 +286,8 @@ TEST(shaping_transforms_input_affine_preimage_test_t,
     adjacent_reachable_output_after_skipped_value_has_singleton_preimage)
 {
     auto const denorm = std::numeric_limits<scalar_t>::denorm_min();
-    EXPECT_EQ(create_sut(2.0, 0.0).preimage({denorm, 2.0 * denorm}), (model::input_domain_t<scalar_t>{denorm, denorm}));
+    EXPECT_EQ(
+        create_sut(2.0, 0.0).preimage({denorm, 2.0 * denorm}), (curves::input_domain_t<scalar_t>{denorm, denorm}));
 }
 
 TEST(shaping_transforms_input_affine_inverse_test_t, inverse_maps_input)

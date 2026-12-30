@@ -15,8 +15,7 @@ struct curve_preview_model_test_t : Test
 {
     using scalar_t = float_t;
 
-    composed_curve_t const curve
-        = model::create_composed_curve<scalar_t>(model::curves::synchronous_config_t{}).value();
+    composed_curve_t const curve = model::create_composed_curve<scalar_t>(curves::synchronous_config_t{}).value();
     curve_preview_failure_t const failure{"failure"};
     curve_preview_failure_t const other_failure{"other failure"};
 

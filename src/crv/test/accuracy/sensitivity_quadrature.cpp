@@ -5,15 +5,14 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
+#include <crv/curves/log_normal/config.hpp>
+#include <crv/curves/log_normal/log_normal.hpp>
+#include <crv/curves/smooth_gain/config.hpp>
+#include <crv/curves/smooth_gain/smooth_gain.hpp>
+#include <crv/curves/synchronous/config.hpp>
+#include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/log_normal.hpp>
-#include <crv/model/curves/log_normal_config.hpp>
-#include <crv/model/curves/smooth_gain.hpp>
-#include <crv/model/curves/smooth_gain_config.hpp>
-#include <crv/model/curves/synchronous.hpp>
-#include <crv/model/curves/synchronous_config.hpp>
-#include <crv/model/curves/traits.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
@@ -142,11 +141,11 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
     };
 }
 
-using synchronous_params_t = model::curves::synchronous_params_t<scalar_t>;
+using synchronous_params_t = curves::synchronous_params_t<scalar_t>;
 
 auto make_synchronous(synchronous_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    auto config = model::curves::synchronous_config_t{};
+    auto config = curves::synchronous_config_t{};
     config.motivity.value(params.motivity);
     config.gamma.value(params.gamma);
     config.smooth.value(params.smooth);
@@ -173,11 +172,11 @@ auto make_synchronous(synchronous_params_t const& params, shaping_t const& shapi
         config, shaping, curve, log_center, rate);
 }
 
-using smooth_gain_params_t = model::curves::smooth_gain_params_t<scalar_t>;
+using smooth_gain_params_t = curves::smooth_gain_params_t<scalar_t>;
 
 auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    auto config = model::curves::smooth_gain_config_t{};
+    auto config = curves::smooth_gain_config_t{};
     config.g_t.value(params.g_t);
     config.g_f.value(params.g_f);
     config.v_50.value(params.v_50);
@@ -202,7 +201,7 @@ auto make_smooth_gain(smooth_gain_params_t const& params, shaping_t const& shapi
 
 // authored parameters
 //
-// Unlike the other curves, model::curves::log_normal_params_t replaces the last two with values derived from them.
+// Unlike the other curves, curves::log_normal_params_t replaces the last two with values derived from them.
 struct log_normal_params_t
 {
     scalar_t baseline;
@@ -213,7 +212,7 @@ struct log_normal_params_t
 
 auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping = {}) -> profile_t
 {
-    using config_t = model::curves::log_normal_config_t;
+    using config_t = curves::log_normal_config_t;
     using curve_t = config_t::curve_t<scalar_t>;
     auto config = config_t{};
     config.baseline.value(params.baseline);
@@ -221,7 +220,7 @@ auto make_log_normal(log_normal_params_t const& params, shaping_t const& shaping
     config.accel_peak.value(params.accel_peak);
     config.max_accel.value(params.max_accel);
 
-    auto const derived = model::curves::to_params<scalar_t>(config).value();
+    auto const derived = curves::to_params<scalar_t>(config).value();
     auto const height = derived.limit - derived.baseline;
     auto const rate = 1 / (derived.sigma * std::numbers::sqrt2_v<scalar_t>);
 

@@ -4,10 +4,10 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "domain_warp_curve.hpp"
-#include <crv/model/curves/expm1.hpp>
-#include <crv/model/curves/power_law.hpp>
-#include <crv/model/curves/reversed_hyperbola.hpp>
-#include <crv/model/domain.hpp>
+#include <crv/curves/domain.hpp>
+#include <crv/curves/expm1/expm1.hpp>
+#include <crv/curves/power_law/power_law.hpp>
+#include <crv/curves/reversed_hyperbola/reversed_hyperbola.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
 #include <crv/model/shaping/output_scaled_curve.hpp>
@@ -29,10 +29,10 @@ namespace {
 
 using scalar_t = float_t;
 using jet_t = crv::jet_t<scalar_t>;
-using input_domain_t = model::input_domain_t<scalar_t>;
+using input_domain_t = curves::input_domain_t<scalar_t>;
 using smoothstep_t = transitions::smoothstep_t;
 using warp_t = transforms::domain_warp_t<scalar_t, smoothstep_t>;
-using power_law_t = model::curves::power_law_t<scalar_t>;
+using power_law_t = curves::power_law_t<scalar_t>;
 
 [[nodiscard]] auto create_warp(scalar_t hold_width, scalar_t transition_width) -> warp_t
 {
@@ -137,7 +137,7 @@ using affine_transform_t = transforms::input_affine_t<scalar_t>;
 using affine_power_law_t = input_affine_curve_t<affine_transform_t, power_law_t>;
 using shaped_power_law_t = domain_warp_curve_t<warp_t, affine_power_law_t>;
 
-static_assert(is_curve<shaped_power_law_t, scalar_t>);
+static_assert(curves::is_curve<shaped_power_law_t, scalar_t>);
 
 [[nodiscard]] auto create_warp_affine_power_law() -> shaped_power_law_t
 {
@@ -256,14 +256,14 @@ struct domain_warp_nast_integration_test_t : Test
         return transform_t::construct(hold, release, transition_t{}).value();
     }
 
-    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
     using warped_power_law_t = domain_warp_curve_t<transform_t, power_law_t>;
 
     // power law with unit speed 1; validation sees only physical input
     static auto create_power_law(scalar_t power, scalar_t hold = 16.0, scalar_t release = 1.0)
         -> curve_evaluator_t<warped_power_law_t>
     {
-        using params_t = model::curves::power_law_params_t<scalar_t>;
+        using params_t = curves::power_law_params_t<scalar_t>;
         return curve_evaluator_t{warped_power_law_t{create_transform(hold, release),
             power_law_t::construct(params_t{.unit_speed = 1.0, .power = power}).value()}};
     }
@@ -299,7 +299,7 @@ struct domain_warp_nast_scaled_curve_test_t : domain_warp_nast_integration_test_
 
     static auto create_scaled(scalar_t power) -> sut_t
     {
-        using params_t = model::curves::power_law_params_t<scalar_t>;
+        using params_t = curves::power_law_params_t<scalar_t>;
         return {create_transform(16.0, 1.0),
             scaled_power_law_t{affine_t::construct(scale, 0.0).value(),
                 power_law_t::construct(params_t{.unit_speed = 1.0, .power = power}).value()}};
@@ -385,7 +385,7 @@ TEST_F(domain_warp_nast_unrepresentable_slope_test_t, jet_is_rejected)
 /// the smallest speed scale recovers a material value from a coordinate that is too small to represent
 struct domain_warp_nast_expm1_test_t : domain_warp_nast_integration_test_t
 {
-    using expm1_t = model::curves::expm1_t<scalar_t>;
+    using expm1_t = curves::expm1_t<scalar_t>;
     using sut_t = domain_warp_curve_t<transform_t, expm1_t>;
     static constexpr auto input = scalar_t{0.00135};
 
@@ -409,7 +409,7 @@ TEST_F(domain_warp_nast_expm1_test_t, slope_survives_underflow_of_warped_coordin
 /// logarithm changes it by 10%.
 struct domain_warp_nast_near_pole_test_t : domain_warp_nast_integration_test_t
 {
-    using reversed_hyperbola_t = model::curves::reversed_hyperbola_t<scalar_t>;
+    using reversed_hyperbola_t = curves::reversed_hyperbola_t<scalar_t>;
     using warped_curve_t = domain_warp_curve_t<transform_t, reversed_hyperbola_t>;
     static constexpr auto input = scalar_t{0.4};
 

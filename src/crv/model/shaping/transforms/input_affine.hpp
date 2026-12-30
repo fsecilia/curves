@@ -6,9 +6,9 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/math/inverse.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -96,10 +96,10 @@ public:
     }
 
     /// exact outer-input preimage of a nested input domain
-    [[nodiscard]] auto preimage(model::input_domain_t<scalar_t> nested_domain) const noexcept
-        -> model::input_domain_t<scalar_t>
+    [[nodiscard]] auto preimage(curves::input_domain_t<scalar_t> nested_domain) const noexcept
+        -> curves::input_domain_t<scalar_t>
     {
-        using domain_t = model::input_domain_t<scalar_t>;
+        using domain_t = curves::input_domain_t<scalar_t>;
         if (nested_domain.empty()) return {};
 
         auto constexpr lowest = std::numeric_limits<scalar_t>::lowest();

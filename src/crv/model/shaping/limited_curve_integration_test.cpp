@@ -3,7 +3,7 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
-#include <crv/model/curves/power_law.hpp>
+#include <crv/curves/power_law/power_law.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
@@ -24,8 +24,8 @@ struct shaping_limited_curve_power_law_integration_test_t : Test
     using transition_t = transitions::smoothstep_t;
     using upper_t = transforms::upper_limiter_t<scalar_t, transition_t>;
     using lower_t = transforms::lower_limiter_t<scalar_t, transition_t>;
-    using power_law_t = model::curves::power_law_t<scalar_t>;
-    using params_t = model::curves::power_law_params_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
+    using params_t = curves::power_law_params_t<scalar_t>;
 
     static constexpr auto smoothstep_half_integral = scalar_t{3.0 / 32.0};
 

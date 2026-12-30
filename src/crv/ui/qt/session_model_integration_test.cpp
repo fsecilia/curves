@@ -158,7 +158,7 @@ INSTANTIATE_TEST_SUITE_P(profiles, session_model_invalid_curve_integration_test_
     test_name_generator_t<invalid_curve_case_t>{});
 
 struct session_model_quality_integration_test_t : session_model_integration_test_t,
-                                                  WithParamInterface<model::curve_interpretation_t>
+                                                  WithParamInterface<curves::curve_interpretation_t>
 {
     session_model_quality_integration_test_t()
     {
@@ -203,7 +203,7 @@ TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_quality_integration_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 // Just below the domain end, the sync speed leaves a final interval that quadrature cannot resolve. The integration
 // partition omits that point, so the curve still applies.
@@ -214,7 +214,7 @@ TEST_P(session_model_unresolved_knot_integration_test_t, sensitivity_applies)
 {
     device.dpi.value(800);
     auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.interpretation.value(model::curve_interpretation_t::sensitivity);
+    synchronous.interpretation.value(curves::curve_interpretation_t::sensitivity);
     synchronous.specific.sync_speed.value(GetParam());
 
     EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))

@@ -113,7 +113,7 @@ struct graph_test_t : Test
 
     static auto create_curve(scalar_t motivity) -> composed_curve_t
     {
-        auto config = model::curves::synchronous_config_t{};
+        auto config = curves::synchronous_config_t{};
         config.motivity.value(motivity);
         return model::create_composed_curve<scalar_t>(config).value();
     }

@@ -405,7 +405,7 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_sensitivity_construction)
 TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
 {
     auto& synchronous = std::get<0>(curves.configs);
-    synchronous.interpretation.value(model::curve_interpretation_t::gain);
+    synchronous.interpretation.value(curves::curve_interpretation_t::gain);
     auto const spline_points = std::vector<x_t>{to_fixed<x_t>(1.25)};
     EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
         .WillOnce(Return(shaping_result_t{}));
@@ -510,14 +510,14 @@ TEST_F(gain_compiler_test_t, adaptive_failure_nested_in_unrelated_exception_prop
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
 }
 
-struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<model::curve_interpretation_t>
+struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
 {};
 
 // the strict mocks also prove that no later stage runs
 TEST_P(gain_compiler_admission_test_t, curve_construction_failure_is_preserved)
 {
     std::get<0>(curves.configs).interpretation.value(GetParam());
-    auto const failure = curve_error_t{model::curves::synchronous_error_t::derived_parameter_not_finite};
+    auto const failure = curve_error_t{curves::synchronous_error_t::derived_parameter_not_finite};
     EXPECT_CALL(mock_curve_factory, call).WillOnce(Return(std::unexpected{failure}));
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = failure}}}));
@@ -529,7 +529,7 @@ TEST_P(gain_compiler_admission_test_t, curve_construction_failure_leaves_destina
     gain.extend_final_tangent.y0 = pipeline_t::gain_t::y_t{1};
     auto const before = gain;
     EXPECT_CALL(mock_curve_factory, call)
-        .WillOnce(Return(std::unexpected{curve_error_t{model::curves::authored_parameter_error_t{"gamma"}}}));
+        .WillOnce(Return(std::unexpected{curve_error_t{curves::authored_parameter_error_t{"gamma"}}}));
 
     ASSERT_FALSE(sut(gain, curves));
     EXPECT_EQ(gain, before);
@@ -576,8 +576,8 @@ TEST_P(gain_compiler_admission_test_t, domain_end_error_propagates)
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<domain_end_error_t<scalar_t>>(error));
 }
 
-model::curve_interpretation_t const interpretations[]
-    = {model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity};
+curves::curve_interpretation_t const interpretations[]
+    = {curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity};
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_admission_test_t, ValuesIn(interpretations));
 
 enum class compilation_stage_t : uint8_t
@@ -589,17 +589,17 @@ enum class compilation_stage_t : uint8_t
 
 struct compilation_failure_case_t
 {
-    model::curve_interpretation_t interpretation;
+    curves::curve_interpretation_t interpretation;
     compilation_stage_t stage;
 };
 
 compilation_failure_case_t const compilation_failure_cases[] = {
-    {model::curve_interpretation_t::gain, compilation_stage_t::shaping},
-    {model::curve_interpretation_t::gain, compilation_stage_t::target},
-    {model::curve_interpretation_t::gain, compilation_stage_t::spline},
-    {model::curve_interpretation_t::sensitivity, compilation_stage_t::shaping},
-    {model::curve_interpretation_t::sensitivity, compilation_stage_t::target},
-    {model::curve_interpretation_t::sensitivity, compilation_stage_t::spline},
+    {curves::curve_interpretation_t::gain, compilation_stage_t::shaping},
+    {curves::curve_interpretation_t::gain, compilation_stage_t::target},
+    {curves::curve_interpretation_t::gain, compilation_stage_t::spline},
+    {curves::curve_interpretation_t::sensitivity, compilation_stage_t::shaping},
+    {curves::curve_interpretation_t::sensitivity, compilation_stage_t::target},
+    {curves::curve_interpretation_t::sensitivity, compilation_stage_t::spline},
 };
 
 struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface<compilation_failure_case_t>
@@ -621,7 +621,7 @@ struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface
         EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
         EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
 
-        auto const is_gain = interpretation == model::curve_interpretation_t::gain;
+        auto const is_gain = interpretation == curves::curve_interpretation_t::gain;
         if (stage == compilation_stage_t::target)
         {
             if (is_gain) EXPECT_CALL(mock_gain_target_builder, call).WillOnce(action);

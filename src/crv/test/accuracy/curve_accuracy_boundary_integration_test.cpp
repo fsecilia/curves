@@ -4,7 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "curve_accuracy_boundary.hpp"
-#include <crv/model/domain.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
@@ -253,7 +253,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invali
 
         auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{2} ? *defect : x; }
         auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), tangent(x)}; }
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, 4.0}; }
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t> { return {0.0, 4.0}; }
         auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
     auto defect = std::numeric_limits<scalar_t>::quiet_NaN();
@@ -292,7 +292,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_gain_target_detects_over
 
         auto operator()(scalar_t x) const -> scalar_t { return x == scalar_t{2} ? *defect : x; }
         auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), tangent(x)}; }
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t> { return {0.0, 4.0}; }
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t> { return {0.0, 4.0}; }
         auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
     auto defect = std::numeric_limits<scalar_t>::infinity();

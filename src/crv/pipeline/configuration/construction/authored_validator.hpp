@@ -79,8 +79,8 @@ private:
     template <typename curve_config_t> static auto validate_curve_config(curve_config_t const& curve_config) -> result_t
     {
         auto const interpretation = curve_config.interpretation.value();
-        if (interpretation != model::curve_interpretation_t::gain
-            && interpretation != model::curve_interpretation_t::sensitivity)
+        if (interpretation != curves::curve_interpretation_t::gain
+            && interpretation != curves::curve_interpretation_t::sensitivity)
         {
             return {.error = authored_validation_error_t::curve_interpretation};
         }

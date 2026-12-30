@@ -32,7 +32,7 @@ TEST(model_test, round_trip)
     expected_root.profile.filter_halflife.value(200);
 
     auto& synchronous = std::get<curve_config_t<curves::synchronous_config_t>>(expected_root.profile.curves.configs);
-    synchronous.interpretation.value(curve_interpretation_t::gain);
+    synchronous.interpretation.value(curves::curve_interpretation_t::gain);
     synchronous.common.scale.input.value(2.0);
     synchronous.common.scale.output.value(5.0);
     synchronous.common.offset.begin.value(1.0);
@@ -61,7 +61,7 @@ TEST(model_test, round_trip)
     log_normal.specific.max_accel.value(11.0);
 
     auto& smooth_gain = std::get<curve_config_t<curves::smooth_gain_config_t>>(expected_root.profile.curves.configs);
-    smooth_gain.interpretation.value(curve_interpretation_t::sensitivity);
+    smooth_gain.interpretation.value(curves::curve_interpretation_t::sensitivity);
     smooth_gain.common.scale.input.value(3.0);
     smooth_gain.common.scale.output.value(7.0);
     smooth_gain.common.offset.begin.value(4.0);
@@ -77,7 +77,7 @@ TEST(model_test, round_trip)
 
     auto& saturating_ramp
         = std::get<curve_config_t<curves::saturating_ramp_config_t>>(expected_root.profile.curves.configs);
-    saturating_ramp.interpretation.value(curve_interpretation_t::gain);
+    saturating_ramp.interpretation.value(curves::curve_interpretation_t::gain);
     saturating_ramp.common.scale.input.value(4.0);
     saturating_ramp.common.scale.output.value(8.0);
     saturating_ramp.common.offset.begin.value(5.0);
@@ -146,32 +146,33 @@ struct curve_interpretation_config_test_t : Test
 
 TEST_F(curve_interpretation_config_test_t, synchronous_defaults_to_sensitivity)
 {
-    EXPECT_EQ(std::get<0>(curves.configs).interpretation.value(), curve_interpretation_t::sensitivity);
+    EXPECT_EQ(std::get<0>(curves.configs).interpretation.value(), curves::curve_interpretation_t::sensitivity);
 }
 
 TEST_F(curve_interpretation_config_test_t, log_normal_defaults_to_sensitivity)
 {
-    EXPECT_EQ(std::get<1>(curves.configs).interpretation.value(), curve_interpretation_t::sensitivity);
+    EXPECT_EQ(std::get<1>(curves.configs).interpretation.value(), curves::curve_interpretation_t::sensitivity);
 }
 
 TEST_F(curve_interpretation_config_test_t, smooth_gain_defaults_to_gain)
 {
-    EXPECT_EQ(std::get<2>(curves.configs).interpretation.value(), curve_interpretation_t::gain);
+    EXPECT_EQ(std::get<2>(curves.configs).interpretation.value(), curves::curve_interpretation_t::gain);
 }
 
 TEST_F(curve_interpretation_config_test_t, saturating_ramp_defaults_to_sensitivity)
 {
-    EXPECT_EQ(std::get<3>(curves.configs).interpretation.value(), curve_interpretation_t::sensitivity);
+    EXPECT_EQ(std::get<3>(curves.configs).interpretation.value(), curves::curve_interpretation_t::sensitivity);
 }
 
 TEST_F(curve_interpretation_config_test_t, reflects_gain_name)
 {
-    EXPECT_EQ(reflection::to_string(curve_interpretation_t::gain), "gain");
+    EXPECT_EQ(reflection::to_string(curves::curve_interpretation_t::gain), "gain");
 }
 
 TEST_F(curve_interpretation_config_test_t, parses_sensitivity_name)
 {
-    EXPECT_EQ(reflection::from_string<curve_interpretation_t>("sensitivity"), curve_interpretation_t::sensitivity);
+    EXPECT_EQ(reflection::from_string<curves::curve_interpretation_t>("sensitivity"),
+        curves::curve_interpretation_t::sensitivity);
 }
 
 } // namespace

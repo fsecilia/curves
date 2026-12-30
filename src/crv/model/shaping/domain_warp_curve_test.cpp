@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "domain_warp_curve.hpp"
+#include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
@@ -27,7 +27,7 @@ struct shaping_domain_warp_curve_test_t : Test
 
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_transform_t
     {
@@ -82,11 +82,11 @@ struct shaping_domain_warp_curve_test_t : Test
 
         [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
         [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
-        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return mock->input_domain(); }
+        [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t> { return mock->input_domain(); }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
-    static_assert(is_curve<curve_t, scalar_t>);
+    static_assert(curves::is_curve<curve_t, scalar_t>);
 
     using sut_t = domain_warp_curve_t<transform_t, curve_t>;
     auto create() -> sut_t
@@ -224,7 +224,7 @@ INSTANTIATE_TEST_SUITE_P(points, shaping_domain_warp_curve_nonfinite_point_test_
 TEST(shaping_domain_warp_domain_test_t, stores_completed_transform_preimage)
 {
     using scalar_t = float_t;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct transform_t
     {
@@ -245,7 +245,7 @@ TEST(shaping_domain_warp_domain_test_t, stores_completed_transform_preimage)
         using scalar_t = crv::float_t;
 
         [[nodiscard]] constexpr auto operator()(scalar_t input) const noexcept -> scalar_t { return input; }
-        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        [[nodiscard]] constexpr auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
             return {2.0, 7.0};
         }
@@ -264,7 +264,7 @@ TEST(shaping_domain_warp_domain_test_t, stores_completed_transform_preimage)
 struct domain_assert_curve_t
 {
     using scalar_t = crv::float_t;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     [[nodiscard]] constexpr auto operator()(scalar_t input) const noexcept -> scalar_t { return input; }
     [[nodiscard]] constexpr auto input_domain() const noexcept -> input_domain_t { return input_domain_t::full(); }
@@ -276,7 +276,7 @@ struct domain_assert_curve_t
 struct domain_assert_warp_transform_t
 {
     using scalar_t = float_t;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     [[nodiscard]] constexpr auto preimage(input_domain_t) const noexcept -> input_domain_t { return {1.0, 2.0}; }
 

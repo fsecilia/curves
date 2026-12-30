@@ -5,13 +5,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
+#include <crv/curves/domain.hpp>
+#include <crv/curves/synchronous/config.hpp>
+#include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/curves/synchronous.hpp>
-#include <crv/model/curves/synchronous_config.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>
@@ -87,7 +87,7 @@ struct critical_point_builder_integration_test_t : Test
 
     // compiles an injected curve with the production stages that follow it
     template <typename curve_t>
-    auto compile(curve_t curve, model::curve_interpretation_t interpretation) -> gain_compiler_t<curve_t>::result_t
+    auto compile(curve_t curve, curves::curve_interpretation_t interpretation) -> gain_compiler_t<curve_t>::result_t
     {
         auto const compile_gain = gain_compiler_t<curve_t>{
             .create_curve = {},
@@ -289,10 +289,10 @@ INSTANTIATE_TEST_SUITE_P(steps, critical_point_builder_omitted_step_test_t, Valu
 // Composes the offset, width, input scale, and sync speed below. On paper, the release ends exactly at the cusp:
 // width/2 = sync_speed/scale. In binary64 the two land one step apart.
 struct critical_point_builder_composed_curve_test_t : critical_point_builder_integration_test_t,
-                                                      WithParamInterface<model::curve_interpretation_t>
+                                                      WithParamInterface<curves::curve_interpretation_t>
 {
-    using interpretation_t = model::curve_interpretation_t;
-    using synchronous_t = model::curves::synchronous_t<scalar_t>;
+    using interpretation_t = curves::curve_interpretation_t;
+    using synchronous_t = curves::synchronous_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
     using scaled_curve_t = shaping::input_affine_curve_t<input_affine_t, synchronous_t>;
     using warp_t = shaping::transforms::domain_warp_t<scalar_t, transitions::smootherstep_t>;
@@ -305,11 +305,11 @@ struct critical_point_builder_composed_curve_test_t : critical_point_builder_int
 
     static auto compose() -> warped_curve_t
     {
-        auto config = model::curves::synchronous_config_t{};
+        auto config = curves::synchronous_config_t{};
         config.sync_speed.value(sync_speed);
         return {warp_t::construct(offset, width, {}).value(),
             scaled_curve_t{input_affine_t::construct(scale, 0).value(),
-                synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value()}};
+                synchronous_t::construct(curves::to_params<scalar_t>(config)).value()}};
     }
 
     // reports the authored gain, integrating a sensitivity over panels that shrink toward the shared point
@@ -356,7 +356,7 @@ TEST_P(critical_point_builder_composed_curve_test_t, follows_authored_gain)
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, critical_point_builder_composed_curve_test_t,
-    Values(model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity));
+    Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity));
 
 // --------------------------------------------------------------------------------------------------------------------
 // clusters
@@ -381,7 +381,7 @@ struct cluster_case_t
 struct critical_point_builder_cluster_test_t : critical_point_builder_integration_test_t,
                                                WithParamInterface<cluster_case_t>
 {
-    using interpretation_t = model::curve_interpretation_t;
+    using interpretation_t = curves::curve_interpretation_t;
 
     // ramp with a hard clamp at each end, which reports both corners and the unit crossing between them
     struct clamped_ramp_t
@@ -410,9 +410,9 @@ struct critical_point_builder_cluster_test_t : critical_point_builder_integratio
                 + high * std::max(x - high_corner, scalar_t{0});
         }
 
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
-            return model::input_domain_t<scalar_t>::full();
+            return curves::input_domain_t<scalar_t>::full();
         }
         auto critical_points() const -> std::vector<scalar_t> { return {crossing, low_corner, high_corner}; }
     };
@@ -517,9 +517,9 @@ struct critical_point_builder_unreported_steps_test_t : critical_point_builder_i
         }
         auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), scalar_t{0}}; }
 
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
-            return model::input_domain_t<scalar_t>::full();
+            return curves::input_domain_t<scalar_t>::full();
         }
         auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
@@ -529,7 +529,7 @@ struct critical_point_builder_unreported_steps_test_t : critical_point_builder_i
 // over is large enough to matter, so it must be reported.
 TEST_F(critical_point_builder_unreported_steps_test_t, sensitivity_compiles_and_reports_integration_excess)
 {
-    auto const report = compile(staircase_t{}, model::curve_interpretation_t::sensitivity);
+    auto const report = compile(staircase_t{}, curves::curve_interpretation_t::sensitivity);
 
     ASSERT_TRUE(report);
     EXPECT_TRUE(report->integration_excess());
@@ -579,9 +579,9 @@ struct critical_point_builder_low_corner_test_t : critical_point_builder_integra
             return (std::pow(x, power) + power * held) / (power + 1);
         }
 
-        auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
-            return model::input_domain_t<scalar_t>::full();
+            return curves::input_domain_t<scalar_t>::full();
         }
         auto critical_points() const -> std::vector<scalar_t> { return {corner}; }
     };
@@ -592,7 +592,7 @@ struct critical_point_builder_low_corner_test_t : critical_point_builder_integra
 // If the corner is out of reach even with the extra depth, what is left is too narrow to affect the gain.
 TEST_P(critical_point_builder_low_corner_test_t, sensitivity_reports_unsettled_integration_without_excess)
 {
-    auto const report = compile(curve, model::curve_interpretation_t::sensitivity);
+    auto const report = compile(curve, curves::curve_interpretation_t::sensitivity);
 
     ASSERT_TRUE(report);
     EXPECT_EQ(report->integration_error.has_value(), !GetParam().settles);
@@ -601,7 +601,7 @@ TEST_P(critical_point_builder_low_corner_test_t, sensitivity_reports_unsettled_i
 
 TEST_P(critical_point_builder_low_corner_test_t, sensitivity_follows_curve)
 {
-    ASSERT_TRUE(compile(curve, model::curve_interpretation_t::sensitivity));
+    ASSERT_TRUE(compile(curve, curves::curve_interpretation_t::sensitivity));
 
     auto const error = max_gain_error(
         {0x1p-44, 0x1p-40, 0x1p-20, 1e-3, 1.0, 100.0, 255.0}, [this](scalar_t x) { return curve.mean(x); });

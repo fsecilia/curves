@@ -6,9 +6,9 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/math/scalar_traits.hpp>
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/model/shaping/critical_point_error.hpp>
 #include <cassert>
 #include <utility>
@@ -21,7 +21,7 @@ namespace crv::shaping {
 /// The fade measures distance from the offset, so it belongs outside the domain warp, where the input is still the
 /// physical one.
 template <typename t_transform_t, typename t_nested_curve_t>
-    requires is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
+    requires curves::is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
 class onset_fade_curve_t
 {
 public:
@@ -40,7 +40,7 @@ public:
     }
 
     /// the fade leaves the nested input domain unchanged
-    [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return curve_.input_domain(); }
+    [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t> { return curve_.input_domain(); }
 
     /// structural fade points, then every nested critical point
     ///

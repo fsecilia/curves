@@ -26,7 +26,7 @@ struct output_validated_curve_test_t : Test
 
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_curve_t
     {
@@ -52,7 +52,7 @@ struct output_validated_curve_test_t : Test
     using sut_t = output_validated_curve_t<curve_t>;
     using diagnostic_t = sut_t::diagnostic_t;
 
-    static_assert(is_curve<sut_t, scalar_t>);
+    static_assert(curves::is_curve<sut_t, scalar_t>);
 
     static constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
     static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();

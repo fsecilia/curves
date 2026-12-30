@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "curve_evaluator.hpp"
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/curves/power_law.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/power_law/power_law.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
@@ -38,7 +38,7 @@ struct curve_evaluator_test_t : Test
 {
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_evaluator_t
     {
@@ -68,7 +68,7 @@ struct curve_evaluator_test_t : Test
     using diagnostic_t = curve_evaluator_t::diagnostic_t;
     using exception_t = curve_evaluator_t::exception_t;
 
-    static_assert(is_curve<curve_evaluator_t, scalar_t>);
+    static_assert(curves::is_curve<curve_evaluator_t, scalar_t>);
 
     static constexpr auto inf_value = std::numeric_limits<scalar_t>::infinity();
     static constexpr auto nan_value = std::numeric_limits<scalar_t>::quiet_NaN();
@@ -328,7 +328,7 @@ struct curve_evaluator_power_law_integration_test_t : Test
 {
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
     using params_t = power_law_t::params_t;
 
     using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;

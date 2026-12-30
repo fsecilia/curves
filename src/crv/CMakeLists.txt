@@ -14,6 +14,24 @@
 set(lib_files
     bit.hpp
     concepts.hpp
+    curves/authored_parameter.hpp
+    curves/concepts.hpp
+    curves/curve_interpretation.hpp
+    curves/curve_interpretation_reflection.hpp
+    curves/domain.hpp
+    curves/traits.hpp
+    curves/expm1/expm1.hpp
+    curves/log_normal/config.hpp
+    curves/log_normal/log_normal.hpp
+    curves/power_law/config.hpp
+    curves/power_law/power_law.hpp
+    curves/reversed_hyperbola/reversed_hyperbola.hpp
+    curves/saturating_ramp/config.hpp
+    curves/saturating_ramp/saturating_ramp.hpp
+    curves/smooth_gain/config.hpp
+    curves/smooth_gain/smooth_gain.hpp
+    curves/synchronous/config.hpp
+    curves/synchronous/synchronous.hpp
     diagnostic_exception.hpp
     i18n.cpp
     i18n.hpp
@@ -42,24 +60,6 @@ set(lib_files
     model/config.hpp
     model/config_store.hpp
     model/curves.hpp
-    model/curve_interpretation.hpp
-    model/curve_interpretation_reflection.hpp
-    model/curves/authored_parameter.hpp
-    model/curves/concepts.hpp
-    model/curves/expm1.hpp
-    model/curves/log_normal.hpp
-    model/curves/log_normal_config.hpp
-    model/curves/power_law.hpp
-    model/curves/power_law_config.hpp
-    model/curves/reversed_hyperbola.hpp
-    model/curves/saturating_ramp.hpp
-    model/curves/saturating_ramp_config.hpp
-    model/curves/smooth_gain.hpp
-    model/curves/smooth_gain_config.hpp
-    model/curves/synchronous.hpp
-    model/curves/synchronous_config.hpp
-    model/curves/traits.hpp
-    model/domain.hpp
     model/shaping/output_validated_curve.hpp
     model/shaping/critical_point_error.hpp
     model/shaping/curve_evaluator.hpp
@@ -260,6 +260,23 @@ set(regression_test_files
     bit_test.cpp
     bitwise_enum_test.cpp
     concepts_test.cpp
+    curves/concepts_test.cpp
+    curves/domain_test.cpp
+    curves/evaluate_log_integration_test.cpp
+    curves/test.hpp
+    curves/traits_test.cpp
+    curves/expm1/expm1_test.cpp
+    curves/log_normal/config_test.cpp
+    curves/log_normal/log_normal_test.cpp
+    curves/power_law/config_test.cpp
+    curves/power_law/power_law_test.cpp
+    curves/reversed_hyperbola/reversed_hyperbola_test.cpp
+    curves/saturating_ramp/config_test.cpp
+    curves/saturating_ramp/saturating_ramp_test.cpp
+    curves/smooth_gain/config_test.cpp
+    curves/smooth_gain/smooth_gain_test.cpp
+    curves/synchronous/config_test.cpp
+    curves/synchronous/synchronous_test.cpp
     diagnostic_exception_test.cpp
     i18n_test.cpp
     io/unique_fd_integration_test.cpp
@@ -312,23 +329,6 @@ set(regression_test_files
     model/composed_curve_test.cpp
     model/config_store_integration_test.cpp
     model/config_test.cpp
-    model/domain_test.cpp
-    model/curves/concepts_test.cpp
-    model/curves/expm1_test.cpp
-    model/curves/log_normal_config_test.cpp
-    model/curves/log_normal_test.cpp
-    model/curves/evaluate_log_integration_test.cpp
-    model/curves/smooth_gain_config_test.cpp
-    model/curves/smooth_gain_test.cpp
-    model/curves/power_law_config_test.cpp
-    model/curves/power_law_test.cpp
-    model/curves/reversed_hyperbola_test.cpp
-    model/curves/saturating_ramp_config_test.cpp
-    model/curves/saturating_ramp_test.cpp
-    model/curves/synchronous_config_test.cpp
-    model/curves/synchronous_test.cpp
-    model/curves/test.hpp
-    model/curves/traits_test.cpp
     model/shaping/output_validated_curve_test.cpp
     model/shaping/critical_point_error_test.cpp
     model/shaping/curve_evaluator_test.cpp

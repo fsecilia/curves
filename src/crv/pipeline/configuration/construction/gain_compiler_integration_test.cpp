@@ -20,23 +20,23 @@ namespace {
 
 struct admission_case_t
 {
-    model::curve_interpretation_t interpretation;
+    curves::curve_interpretation_t interpretation;
     float_t invalid_point;
     shaping::critical_point_error_reason_t reason;
 };
 
 admission_case_t const admission_cases[] = {
-    {model::curve_interpretation_t::gain, std::numeric_limits<float_t>::quiet_NaN(),
+    {curves::curve_interpretation_t::gain, std::numeric_limits<float_t>::quiet_NaN(),
         shaping::critical_point_error_reason_t::nan},
-    {model::curve_interpretation_t::gain, std::numeric_limits<float_t>::infinity(),
+    {curves::curve_interpretation_t::gain, std::numeric_limits<float_t>::infinity(),
         shaping::critical_point_error_reason_t::positive_infinity},
-    {model::curve_interpretation_t::gain, -std::numeric_limits<float_t>::infinity(),
+    {curves::curve_interpretation_t::gain, -std::numeric_limits<float_t>::infinity(),
         shaping::critical_point_error_reason_t::negative_infinity},
-    {model::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::quiet_NaN(),
+    {curves::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::quiet_NaN(),
         shaping::critical_point_error_reason_t::nan},
-    {model::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::infinity(),
+    {curves::curve_interpretation_t::sensitivity, std::numeric_limits<float_t>::infinity(),
         shaping::critical_point_error_reason_t::positive_infinity},
-    {model::curve_interpretation_t::sensitivity, -std::numeric_limits<float_t>::infinity(),
+    {curves::curve_interpretation_t::sensitivity, -std::numeric_limits<float_t>::infinity(),
         shaping::critical_point_error_reason_t::negative_infinity},
 };
 
@@ -118,7 +118,7 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
     model::profile_t profile;
     static constexpr auto attachment = attachment_id_t{17};
 
-    auto configure(model::curve_interpretation_t interpretation) -> void
+    auto configure(curves::curve_interpretation_t interpretation) -> void
     {
         device.dpi.value(1000);
         std::get<0>(curves.configs).interpretation.value(interpretation);
@@ -203,7 +203,7 @@ TEST_P(gain_compiler_integration_test_t, failed_admission_does_not_prevent_indep
 INSTANTIATE_TEST_SUITE_P(points, gain_compiler_integration_test_t, ValuesIn(admission_cases));
 
 struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_fixture_t,
-                                                     WithParamInterface<model::curve_interpretation_t>
+                                                     WithParamInterface<curves::curve_interpretation_t>
 {
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
@@ -218,7 +218,7 @@ struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_f
     auto expect_target() -> void
     {
         EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
-        if (GetParam() == model::curve_interpretation_t::gain)
+        if (GetParam() == curves::curve_interpretation_t::gain)
         {
             EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
         }
@@ -303,7 +303,7 @@ struct gain_compiler_partition_integration_test_t : gain_compiler_integration_fi
         .coordinate = 300.0,
     };
 
-    auto SetUp() -> void override { configure(model::curve_interpretation_t::sensitivity); }
+    auto SetUp() -> void override { configure(curves::curve_interpretation_t::sensitivity); }
 
     auto expect_partition_failure() -> void
     {
@@ -347,7 +347,7 @@ struct gain_compiler_rule_integration_test_t : gain_compiler_integration_fixture
         .right = 2.5,
     };
 
-    auto SetUp() -> void override { configure(model::curve_interpretation_t::sensitivity); }
+    auto SetUp() -> void override { configure(curves::curve_interpretation_t::sensitivity); }
 
     auto expect_rule_failure() -> void
     {
@@ -390,7 +390,7 @@ struct gain_compiler_adaptive_integration_test_t : gain_compiler_integration_fix
         .right = 2.5,
     };
 
-    auto SetUp() -> void override { configure(model::curve_interpretation_t::sensitivity); }
+    auto SetUp() -> void override { configure(curves::curve_interpretation_t::sensitivity); }
 
     auto expect_adaptive_failure() -> void
     {
@@ -425,8 +425,8 @@ TEST_F(gain_compiler_adaptive_integration_test_t, later_apply_succeeds_after_fai
     EXPECT_TRUE(sut.apply(device, profile));
 }
 
-model::curve_interpretation_t const interpretations[]
-    = {model::curve_interpretation_t::gain, model::curve_interpretation_t::sensitivity};
+curves::curve_interpretation_t const interpretations[]
+    = {curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity};
 INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_evaluation_integration_test_t, ValuesIn(interpretations));
 
 } // namespace

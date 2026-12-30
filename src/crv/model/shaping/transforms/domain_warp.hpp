@@ -6,10 +6,10 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/math/inverse.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/transitions/concepts.hpp>
 #include <cassert>
 #include <cmath>
@@ -131,8 +131,8 @@ public:
     /// input. Other releases accept every curve. A wrapper that hides evaluate_log() is rejected. Check this before
     /// composing a curve chosen at run time, because apply() does not accept an unsupported curve.
     template <typename curve_t>
-    static constexpr auto supports
-        = !transitions::has_log_antiderivative<transition_t, scalar_t> || is_log_native_curve<curve_t, scalar_t>;
+    static constexpr auto supports = !transitions::has_log_antiderivative<transition_t, scalar_t>
+        || curves::is_log_native_curve<curve_t, scalar_t>;
 
     template <typename curve_t>
         requires supports<curve_t>
@@ -162,9 +162,10 @@ public:
     }
 
     /// exact outer-input preimage of a nested input domain
-    [[nodiscard]] auto preimage(model::input_domain_t<scalar_t> nested_domain) const -> model::input_domain_t<scalar_t>
+    [[nodiscard]] auto preimage(curves::input_domain_t<scalar_t> nested_domain) const
+        -> curves::input_domain_t<scalar_t>
     {
-        using domain_t = model::input_domain_t<scalar_t>;
+        using domain_t = curves::input_domain_t<scalar_t>;
         if (nested_domain.empty() || nested_domain.last() < scalar_t{0}) return {};
 
         auto constexpr lowest = std::numeric_limits<scalar_t>::lowest();

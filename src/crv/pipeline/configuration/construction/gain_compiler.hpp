@@ -10,7 +10,6 @@
 #include <crv/diagnostic_exception.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/traits.hpp>
 #include <crv/model/shaping/critical_point_error.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
@@ -311,9 +310,9 @@ private:
 
         switch (curve_config.interpretation.value())
         {
-            case model::curve_interpretation_t::gain:
+            case curves::curve_interpretation_t::gain:
                 return compile_gain_curve(gain, std::move(curve), std::move(critical_points.spline));
-            case model::curve_interpretation_t::sensitivity:
+            case curves::curve_interpretation_t::sensitivity:
                 return compile_sensitivity_curve(gain, std::move(curve), domain_end, std::move(critical_points));
         }
 

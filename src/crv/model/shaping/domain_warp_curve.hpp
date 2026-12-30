@@ -6,9 +6,9 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/concepts.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/math/scalar_traits.hpp>
-#include <crv/model/curves/concepts.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/model/shaping/critical_point_error.hpp>
 #include <cassert>
 #include <cstddef>
@@ -19,7 +19,7 @@ namespace crv::shaping {
 
 /// composes a domain warp over a nested curve
 template <typename t_transform_t, typename t_nested_curve_t>
-    requires is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
+    requires curves::is_curve<t_nested_curve_t, typename t_nested_curve_t::scalar_t>
 class domain_warp_curve_t
 {
 public:
@@ -38,7 +38,7 @@ public:
         return transform_.apply(curve_, input);
     }
 
-    [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+    [[nodiscard]] constexpr auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
     {
         return input_domain_;
     }
@@ -71,7 +71,7 @@ public:
 private:
     transform_t transform_;
     nested_curve_t curve_;
-    model::input_domain_t<scalar_t> input_domain_;
+    curves::input_domain_t<scalar_t> input_domain_;
 };
 
 } // namespace crv::shaping

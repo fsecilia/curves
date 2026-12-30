@@ -6,9 +6,9 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curves/domain.hpp>
 #include <crv/diagnostic_exception.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <cmath>
 #include <concepts>
 #include <format>
@@ -149,7 +149,7 @@ public:
     }
 
     /// forwards the evaluator input domain
-    [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+    [[nodiscard]] constexpr auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
     {
         return evaluator_.input_domain();
     }

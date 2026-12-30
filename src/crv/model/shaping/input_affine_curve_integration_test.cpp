@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "input_affine_curve.hpp"
-#include <crv/model/curves/power_law.hpp>
-#include <crv/model/domain.hpp>
+#include <crv/curves/domain.hpp>
+#include <crv/curves/power_law/power_law.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -20,7 +20,7 @@ namespace {
 
 using scalar_t = float_t;
 using jet_t = crv::jet_t<scalar_t>;
-using input_domain_t = model::input_domain_t<scalar_t>;
+using input_domain_t = curves::input_domain_t<scalar_t>;
 using transform_t = transforms::input_affine_t<scalar_t>;
 
 struct identity_curve_t
@@ -167,7 +167,7 @@ TEST(input_affine_curve_integration_test_t, rejects_nonfinite_critical_point)
 
 TEST(input_affine_power_law_integration_test_t, propagates_power_law_input_domain_not_output_frontier)
 {
-    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
     using curve_t = input_affine_curve_t<transform_t, power_law_t>;
 
     auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 256.0}).value();
@@ -180,7 +180,7 @@ TEST(input_affine_power_law_integration_test_t, propagates_power_law_input_domai
 
 TEST(input_affine_power_law_integration_test_t, preserves_power_law_left_scalar_boundary)
 {
-    using power_law_t = model::curves::power_law_t<scalar_t>;
+    using power_law_t = curves::power_law_t<scalar_t>;
     using curve_t = input_affine_curve_t<transform_t, power_law_t>;
 
     auto const raw = power_law_t::construct(power_law_t::params_t{1.0, 0.5}).value();

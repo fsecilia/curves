@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "input_affine_curve.hpp"
+#include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
@@ -27,7 +27,7 @@ struct shaping_input_affine_curve_test_t : Test
 
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_transform_t
     {
@@ -71,11 +71,11 @@ struct shaping_input_affine_curve_test_t : Test
 
         [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
         [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
-        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return mock->input_domain(); }
+        [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t> { return mock->input_domain(); }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
-    static_assert(is_curve<curve_t, scalar_t>);
+    static_assert(curves::is_curve<curve_t, scalar_t>);
 
     using sut_t = input_affine_curve_t<transform_t, curve_t>;
     auto create() -> sut_t
@@ -140,8 +140,8 @@ struct shaping_input_affine_log_native_curve_test_t : shaping_input_affine_curve
     }
     log_sut_t log_sut = create_log();
 
-    static_assert(is_log_native_curve<log_sut_t, scalar_t>);
-    static_assert(!is_log_native_curve<sut_t, scalar_t>);
+    static_assert(curves::is_log_native_curve<log_sut_t, scalar_t>);
+    static_assert(!curves::is_log_native_curve<sut_t, scalar_t>);
 };
 
 TEST_F(shaping_input_affine_log_native_curve_test_t, composes_scalar_logarithm)
@@ -277,7 +277,7 @@ INSTANTIATE_TEST_SUITE_P(points, shaping_input_affine_curve_nonfinite_point_test
 TEST(shaping_input_affine_domain_test_t, stores_completed_transform_preimage)
 {
     using scalar_t = float_t;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct transform_t
     {
@@ -304,7 +304,7 @@ TEST(shaping_input_affine_domain_test_t, stores_completed_transform_preimage)
         using scalar_t = crv::float_t;
 
         [[nodiscard]] constexpr auto operator()(scalar_t input) const noexcept -> scalar_t { return input; }
-        [[nodiscard]] constexpr auto input_domain() const noexcept -> model::input_domain_t<scalar_t>
+        [[nodiscard]] constexpr auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
         {
             return {2.0, 7.0};
         }
@@ -325,7 +325,7 @@ TEST(shaping_input_affine_domain_test_t, stores_completed_transform_preimage)
 TEST(shaping_input_affine_domain_test_t, rejects_scalar_input_outside_stored_preimage)
 {
     using scalar_t = float_t;
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct transform_t
     {

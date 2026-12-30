@@ -4,8 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "output_positioned_curve.hpp"
+#include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/domain.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <vector>
@@ -24,7 +24,7 @@ struct output_positioned_curve_test_t : Test
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
 
-    using input_domain_t = model::input_domain_t<scalar_t>;
+    using input_domain_t = curves::input_domain_t<scalar_t>;
 
     struct mock_curve_t
     {
@@ -43,7 +43,7 @@ struct output_positioned_curve_test_t : Test
 
         [[nodiscard]] auto operator()(scalar_t input) const -> scalar_t { return mock->scalar(input); }
         [[nodiscard]] auto operator()(jet_t input) const -> jet_t { return mock->jet(input); }
-        [[nodiscard]] auto input_domain() const -> model::input_domain_t<scalar_t> { return mock->input_domain(); }
+        [[nodiscard]] auto input_domain() const -> curves::input_domain_t<scalar_t> { return mock->input_domain(); }
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return mock->critical_points(); }
     };
 
@@ -62,9 +62,9 @@ struct output_positioned_curve_test_t : Test
         [[nodiscard]] auto apply(jet_t output) const -> jet_t { return mock->jet(output); }
     };
 
-    static_assert(is_curve<curve_t, scalar_t>);
+    static_assert(curves::is_curve<curve_t, scalar_t>);
 
-    static_assert(is_curve<output_positioned_curve_t<transform_t, curve_t>, scalar_t>);
+    static_assert(curves::is_curve<output_positioned_curve_t<transform_t, curve_t>, scalar_t>);
 
     output_positioned_curve_t<transform_t, curve_t> sut{{&mock_transform}, {&mock_curve}};
 };
