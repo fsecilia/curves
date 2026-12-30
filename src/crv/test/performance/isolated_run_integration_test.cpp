@@ -62,7 +62,8 @@ TEST_F(isolated_run_integration_test_t, reports_a_signal)
 
 TEST_F(isolated_run_integration_test_t, reports_an_escaped_exception_as_an_exit)
 {
-    auto const result = run_isolated(generous_limit, []() -> int_t { throw std::runtime_error{"expected"}; });
+    auto const result
+        = run_isolated(generous_limit, [] [[noreturn]] () -> int_t { throw std::runtime_error{"expected"}; });
     EXPECT_EQ(result, std::unexpected(isolated_run_error_t{.reason = reason_t::exited, .detail = EXIT_FAILURE}));
 }
 

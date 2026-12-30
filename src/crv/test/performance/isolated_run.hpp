@@ -142,12 +142,13 @@ inline auto read_all(int fd, std::span<std::byte> bytes, std::chrono::steady_clo
 ///
 /// \pre the calling process has one thread
 /// \throws std::system_error if the child cannot be created or observed
-template <std::invocable operation_t, typename result_t = std::invoke_result_t<operation_t>>
-    requires std::is_trivially_copyable_v<result_t>
+template <std::invocable operation_t>
+    requires std::is_trivially_copyable_v<std::invoke_result_t<operation_t>>
 auto run_isolated(std::chrono::milliseconds time_limit, operation_t&& operation)
-    -> std::expected<result_t, isolated_run_error_t>
+    -> std::expected<std::invoke_result_t<operation_t>, isolated_run_error_t>
 {
     using enum isolated_run_error_reason_t;
+    using result_t = std::invoke_result_t<operation_t>;
     using bytes_t = std::array<std::byte, sizeof(result_t)>;
 
     int pipe_fds[2];

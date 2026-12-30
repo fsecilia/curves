@@ -486,6 +486,7 @@ set(regression_test_files
     spline/validator_test.cpp
     test/accuracy/curve_accuracy_boundary_integration_test.cpp
     test/accuracy/curve_accuracy_boundary_test.cpp
+    test/performance/fixed_text_test.cpp
     test/performance/isolated_run_integration_test.cpp
     test/performance/latency_summary_test.cpp
     test/performance/stage_recorder_test.cpp

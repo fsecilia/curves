@@ -109,7 +109,8 @@ TEST_F(stage_recorder_test_t, throwing_stage_is_recorded_as_the_last)
         .WillOnce(Return(4ns))
         .WillOnce(Return(9ns));
     sut.start();
-    EXPECT_THROW(sut.measure(stage_t::target, [] { throw std::runtime_error{"expected"}; }), std::runtime_error);
+    EXPECT_THROW(
+        sut.measure(stage_t::target, [] [[noreturn]] { throw std::runtime_error{"expected"}; }), std::runtime_error);
 
     auto expected = construction_times_t{.last_stage = stage_t::target, .total = 9ns};
     expected.stages[static_cast<std::size_t>(stage_t::target)] = {.elapsed = 3ns, .finished = 4ns};
