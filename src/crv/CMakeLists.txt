@@ -555,10 +555,14 @@ set(shared_lib_kernel_cxx_options_gnu
 )
 
 # clang-specific c++ options shared by lib and kernel
+#
+# This enables every warning, then opts out by name. Clang adds and renames warnings between releases, so some of these
+# names are unknown to some supported versions.
 set(shared_lib_kernel_cxx_options_clang
     -fcolor-diagnostics
     -fsafe-buffer-usage-suggestions
     -Weverything
+    -Wno-unknown-warning-option
     -Wno-c++20-compat
     -Wno-c++23-compat
     -Wno-c++98-compat
@@ -574,6 +578,7 @@ set(shared_lib_kernel_cxx_options_clang
     -Wno-documentation-unknown-command
     -Wno-lifetime-safety-suggestions
     -Wno-missing-prototypes
+    -Wno-nrvo
     -Wno-padded
     -Wno-reserved-macro-identifier
     -Wno-sign-conversion
