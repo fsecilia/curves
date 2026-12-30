@@ -7,7 +7,7 @@
 
 #include <crv/lib.hpp>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 
 enum class continuity_t
 {
@@ -17,4 +17,4 @@ enum class continuity_t
     cinfinity,
 };
 
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

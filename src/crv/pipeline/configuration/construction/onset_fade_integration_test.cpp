@@ -21,13 +21,13 @@
 #include <crv/model/shaping/transforms/domain_warp.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
 #include <crv/model/shaping/transforms/onset_fade.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <gmock/gmock.h>
 #include <utility>
 
@@ -44,7 +44,7 @@ struct onset_fade_integration_test_t : Test
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
     using fade_t = shaping::transforms::onset_fade_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
-    using warp_t = shaping::transforms::domain_warp_t<scalar_t, shaping::transitions::smoothstep_t>;
+    using warp_t = shaping::transforms::domain_warp_t<scalar_t, transitions::smoothstep_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 

@@ -4,13 +4,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "concepts.hpp"
-#include <crv/model/shaping/transitions/nast.hpp>
-#include <crv/model/shaping/transitions/smootherstep.hpp>
-#include <crv/model/shaping/transitions/smootheststep.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/nast.hpp>
+#include <crv/transitions/smootherstep.hpp>
+#include <crv/transitions/smootheststep.hpp>
+#include <crv/transitions/smoothstep.hpp>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 namespace {
 
 static_assert(is_transition<nast_t, float_t>);
@@ -49,4 +49,4 @@ struct wrong_result_transition_t : throwing_transition_t
 static_assert(!is_transition<wrong_result_transition_t, float_t>);
 
 } // namespace
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

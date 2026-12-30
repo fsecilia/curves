@@ -9,7 +9,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <concepts>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 
 // identifies the required mathematical operations, which may throw
 template <typename transition_t, typename scalar_t>
@@ -29,4 +29,4 @@ concept has_log_antiderivative
           { transition.log_antiderivative(u) } -> std::same_as<jet_t<scalar_t>>;
       };
 
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

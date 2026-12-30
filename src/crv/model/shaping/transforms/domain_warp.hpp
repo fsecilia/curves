@@ -10,7 +10,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/curves/concepts.hpp>
 #include <crv/model/domain.hpp>
-#include <crv/model/shaping/transitions/concepts.hpp>
+#include <crv/transitions/concepts.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>

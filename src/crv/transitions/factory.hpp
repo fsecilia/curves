@@ -7,15 +7,15 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/shaping/transitions/continuity.hpp>
-#include <crv/model/shaping/transitions/nast.hpp>
-#include <crv/model/shaping/transitions/smootherstep.hpp>
-#include <crv/model/shaping/transitions/smootheststep.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
+#include <crv/transitions/continuity.hpp>
+#include <crv/transitions/nast.hpp>
+#include <crv/transitions/smootherstep.hpp>
+#include <crv/transitions/smootheststep.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <cassert>
 #include <utility>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 
 /// passes the transition for a given continuity to a continuation
 struct transition_factory_t
@@ -36,4 +36,4 @@ struct transition_factory_t
     }
 };
 
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

@@ -9,7 +9,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <concepts>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 
 /// compact C2 smootherstep transition
 struct smootherstep_t
@@ -56,4 +56,4 @@ struct smootherstep_t
     }
 };
 
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

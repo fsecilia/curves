@@ -72,13 +72,6 @@ set(lib_files
     model/shaping/limited_curve.hpp
     model/shaping/shaped_curve.hpp
     model/shaping/transforms/limiter.hpp
-    model/shaping/transitions/concepts.hpp
-    model/shaping/transitions/factory.hpp
-    model/shaping/transitions/continuity.hpp
-    model/shaping/transitions/nast.hpp
-    model/shaping/transitions/smootherstep.hpp
-    model/shaping/transitions/smootheststep.hpp
-    model/shaping/transitions/smoothstep.hpp
     overloaded.hpp
     pipeline/configuration/compiled_configuration.hpp
     pipeline/configuration/compiler.hpp
@@ -181,6 +174,13 @@ set(lib_files
     spline/construction/weight_functions/uniform.hpp
     spline/default_spline_policy.hpp
     spline/spline_factory.hpp
+    transitions/concepts.hpp
+    transitions/continuity.hpp
+    transitions/factory.hpp
+    transitions/nast.hpp
+    transitions/smootherstep.hpp
+    transitions/smootheststep.hpp
+    transitions/smoothstep.hpp
     tuple.hpp
     variant.hpp
 )
@@ -351,10 +351,6 @@ set(regression_test_files
     model/shaping/transforms/limiter_test.cpp
     model/shaping/transforms/limiter_transition_integration_test.cpp
     model/shaping/shaped_curve_test.cpp
-    model/shaping/transitions/concepts_test.cpp
-    model/shaping/transitions/factory_test.cpp
-    model/shaping/transitions/nast_test.cpp
-    model/shaping/transitions/polynomial_test.cpp
     overloaded_test.cpp
     pipeline/configuration/compiler_gain_accuracy_integration_test.cpp
     pipeline/configuration/compiler_test.cpp
@@ -486,6 +482,10 @@ set(regression_test_files
     test/accuracy/curve_accuracy_boundary_integration_test.cpp
     test/accuracy/curve_accuracy_boundary_test.cpp
     traits_test.cpp
+    transitions/concepts_test.cpp
+    transitions/factory_test.cpp
+    transitions/nast_test.cpp
+    transitions/polynomial_test.cpp
     tuple_test.cpp
     variant_test.cpp
 )

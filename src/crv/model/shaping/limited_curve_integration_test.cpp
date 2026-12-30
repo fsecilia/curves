@@ -7,9 +7,9 @@
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>

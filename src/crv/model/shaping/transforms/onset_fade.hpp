@@ -7,7 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/shaping/transitions/smootherstep.hpp>
+#include <crv/transitions/smootherstep.hpp>
 #include <algorithm>
 #include <cassert>
 #include <cmath>

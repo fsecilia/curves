@@ -13,9 +13,9 @@
 #include <crv/model/shaping/transforms/domain_warp.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
 #include <crv/model/shaping/transforms/onset_fade.hpp>
-#include <crv/model/shaping/transitions/nast.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/nast.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>

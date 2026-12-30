@@ -7,7 +7,7 @@
 #include <crv/test/test.hpp>
 #include <limits>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 namespace {
 
 using scalar_t = float_t;
@@ -262,4 +262,4 @@ TEST_F(nast_test_t, log_antiderivative_at_support_start_is_negative_infinity)
 }
 
 } // namespace
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

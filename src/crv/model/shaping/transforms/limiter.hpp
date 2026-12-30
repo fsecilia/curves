@@ -8,7 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
-#include <crv/model/shaping/transitions/concepts.hpp>
+#include <crv/transitions/concepts.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>

@@ -18,13 +18,13 @@
 #include <crv/model/shaping/input_affine_curve.hpp>
 #include <crv/model/shaping/transforms/domain_warp.hpp>
 #include <crv/model/shaping/transforms/input_affine.hpp>
-#include <crv/model/shaping/transitions/smootherstep.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/smootherstep.hpp>
 #include <algorithm>
 #include <cmath>
 #include <gmock/gmock.h>
@@ -295,7 +295,7 @@ struct critical_point_builder_composed_curve_test_t : critical_point_builder_int
     using synchronous_t = model::curves::synchronous_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
     using scaled_curve_t = shaping::input_affine_curve_t<input_affine_t, synchronous_t>;
-    using warp_t = shaping::transforms::domain_warp_t<scalar_t, shaping::transitions::smootherstep_t>;
+    using warp_t = shaping::transforms::domain_warp_t<scalar_t, transitions::smootherstep_t>;
     using warped_curve_t = shaping::domain_warp_curve_t<warp_t, scaled_curve_t>;
 
     static constexpr auto offset = scalar_t{0.1};

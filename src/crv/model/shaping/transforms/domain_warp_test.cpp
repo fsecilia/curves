@@ -5,8 +5,8 @@
 
 #include "domain_warp.hpp"
 #include <crv/model/domain.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>

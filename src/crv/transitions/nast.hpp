@@ -14,7 +14,7 @@
 #include <concepts>
 #include <limits>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 
 /// compact C-infinity NAST transition
 ///
@@ -166,4 +166,4 @@ private:
     }
 };
 
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

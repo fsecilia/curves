@@ -7,7 +7,7 @@
 #include <crv/test/test.hpp>
 #include <concepts>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 namespace {
 
 struct transition_factory_test_t : Test
@@ -42,4 +42,4 @@ TEST_F(transition_factory_test_t, cinfinity_selects_nast)
 }
 
 } // namespace
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

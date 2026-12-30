@@ -4,11 +4,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "smootheststep.hpp"
-#include <crv/model/shaping/transitions/smootherstep.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/smootherstep.hpp>
+#include <crv/transitions/smoothstep.hpp>
 
-namespace crv::shaping::transitions {
+namespace crv::transitions {
 namespace {
 
 template <typename transition_t, typename scalar_t, scalar_t midpoint_derivative, scalar_t quarter_antiderivative,
@@ -57,4 +57,4 @@ static_assert(sizeof(smootherstep_test_t) == 1);
 static_assert(sizeof(smootheststep_test_t) == 1);
 
 } // namespace
-} // namespace crv::shaping::transitions
+} // namespace crv::transitions

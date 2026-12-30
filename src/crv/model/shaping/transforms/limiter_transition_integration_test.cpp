@@ -6,9 +6,9 @@
 #include <crv/model/curves/power_law.hpp>
 #include <crv/model/shaping/limited_curve.hpp>
 #include <crv/model/shaping/transforms/limiter.hpp>
-#include <crv/model/shaping/transitions/factory.hpp>
-#include <crv/model/shaping/transitions/smoothstep.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/factory.hpp>
+#include <crv/transitions/smoothstep.hpp>
 #include <cmath>
 #include <gmock/gmock.h>
 
