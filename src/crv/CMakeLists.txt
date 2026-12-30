@@ -21,17 +21,17 @@ set(lib_files
     curves/domain.hpp
     curves/traits.hpp
     curves/expm1/expm1.hpp
-    curves/log_normal/config.hpp
     curves/log_normal/log_normal.hpp
-    curves/power_law/config.hpp
+    curves/log_normal/log_normal_config.hpp
     curves/power_law/power_law.hpp
+    curves/power_law/power_law_config.hpp
     curves/reversed_hyperbola/reversed_hyperbola.hpp
-    curves/saturating_ramp/config.hpp
     curves/saturating_ramp/saturating_ramp.hpp
-    curves/smooth_gain/config.hpp
+    curves/saturating_ramp/saturating_ramp_config.hpp
     curves/smooth_gain/smooth_gain.hpp
-    curves/synchronous/config.hpp
+    curves/smooth_gain/smooth_gain_config.hpp
     curves/synchronous/synchronous.hpp
+    curves/synchronous/synchronous_config.hpp
     diagnostic_exception.hpp
     i18n.cpp
     i18n.hpp
@@ -271,16 +271,16 @@ set(regression_test_files
     curves/test.hpp
     curves/traits_test.cpp
     curves/expm1/expm1_test.cpp
-    curves/log_normal/config_test.cpp
+    curves/log_normal/log_normal_config_test.cpp
     curves/log_normal/log_normal_test.cpp
-    curves/power_law/config_test.cpp
+    curves/power_law/power_law_config_test.cpp
     curves/power_law/power_law_test.cpp
     curves/reversed_hyperbola/reversed_hyperbola_test.cpp
-    curves/saturating_ramp/config_test.cpp
+    curves/saturating_ramp/saturating_ramp_config_test.cpp
     curves/saturating_ramp/saturating_ramp_test.cpp
-    curves/smooth_gain/config_test.cpp
+    curves/smooth_gain/smooth_gain_config_test.cpp
     curves/smooth_gain/smooth_gain_test.cpp
-    curves/synchronous/config_test.cpp
+    curves/synchronous/synchronous_config_test.cpp
     curves/synchronous/synchronous_test.cpp
     diagnostic_exception_test.cpp
     i18n_test.cpp

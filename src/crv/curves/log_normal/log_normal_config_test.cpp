@@ -3,7 +3,7 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
-#include "config.hpp"
+#include "log_normal_config.hpp"
 #include <crv/curves/test.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/test/test.hpp>

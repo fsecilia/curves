@@ -6,8 +6,8 @@
 
 #include "gain_compiler.hpp"
 #include <crv/curves/domain.hpp>
-#include <crv/curves/synchronous/config.hpp>
 #include <crv/curves/synchronous/synchronous.hpp>
+#include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>

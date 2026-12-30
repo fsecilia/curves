@@ -5,12 +5,12 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
-#include <crv/curves/log_normal/config.hpp>
 #include <crv/curves/log_normal/log_normal.hpp>
-#include <crv/curves/smooth_gain/config.hpp>
+#include <crv/curves/log_normal/log_normal_config.hpp>
 #include <crv/curves/smooth_gain/smooth_gain.hpp>
-#include <crv/curves/synchronous/config.hpp>
+#include <crv/curves/smooth_gain/smooth_gain_config.hpp>
 #include <crv/curves/synchronous/synchronous.hpp>
+#include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/construction/common_output_builder.hpp>

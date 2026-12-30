@@ -4,11 +4,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "compiler.hpp"
-#include <crv/curves/log_normal/config.hpp>
-#include <crv/curves/saturating_ramp/config.hpp>
+#include <crv/curves/log_normal/log_normal_config.hpp>
 #include <crv/curves/saturating_ramp/saturating_ramp.hpp>
-#include <crv/curves/smooth_gain/config.hpp>
-#include <crv/curves/synchronous/config.hpp>
+#include <crv/curves/saturating_ramp/saturating_ramp_config.hpp>
+#include <crv/curves/smooth_gain/smooth_gain_config.hpp>
+#include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>

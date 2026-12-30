@@ -10,8 +10,8 @@
 
 #include "gain_compiler.hpp"
 #include <crv/curves/power_law/power_law.hpp>
-#include <crv/curves/synchronous/config.hpp>
 #include <crv/curves/synchronous/synchronous.hpp>
+#include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>

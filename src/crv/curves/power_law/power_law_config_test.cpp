@@ -3,7 +3,7 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
-#include "config.hpp"
+#include "power_law_config.hpp"
 #include <crv/test/test.hpp>
 
 namespace crv::curves {
