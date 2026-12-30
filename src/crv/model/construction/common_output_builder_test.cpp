@@ -13,7 +13,7 @@
 #include <limits>
 #include <vector>
 
-namespace crv::shaping::construction {
+namespace crv::model::construction {
 namespace {
 
 struct common_output_builder_test_t : Test
@@ -35,7 +35,7 @@ struct common_output_builder_test_t : Test
         [[nodiscard]] auto critical_points() const -> std::vector<scalar_t> { return points; }
     };
 
-    model::common_curve_config_t config;
+    common_curve_config_t config;
     static constexpr auto negative_output_tolerance = scalar_t{0.25};
     common_output_builder_t<scalar_t> sut{.negative_output_tolerance = negative_output_tolerance};
 
@@ -70,7 +70,7 @@ TEST_F(common_output_builder_test_t, output_scale_does_not_scale_relative_offset
 TEST_F(common_output_builder_test_t, fixed_anchor_maps_origin_exactly_to_requested_height)
 {
     config.scale.output.value(3.0);
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(5.0);
 
     auto const curve = build().value();
@@ -80,7 +80,7 @@ TEST_F(common_output_builder_test_t, fixed_anchor_maps_origin_exactly_to_request
 
 TEST_F(common_output_builder_test_t, changing_scale_does_not_move_fixed_anchor)
 {
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(5.0);
 
     config.scale.output.value(2.0);
@@ -94,7 +94,7 @@ TEST_F(common_output_builder_test_t, changing_scale_does_not_move_fixed_anchor)
 
 TEST_F(common_output_builder_test_t, changing_scale_changes_curve_away_from_fixed_anchor)
 {
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(5.0);
 
     config.scale.output.value(2.0);
@@ -109,7 +109,7 @@ TEST_F(common_output_builder_test_t, changing_scale_changes_curve_away_from_fixe
 TEST_F(common_output_builder_test_t, fixed_anchor_preserves_small_height_against_large_scaled_origin)
 {
     config.scale.output.value(999.0);
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(1e-12);
 
     auto const curve = build(curve_t{.intercept = 1000.0, .slope = 0.0}).value();
@@ -120,7 +120,7 @@ TEST_F(common_output_builder_test_t, fixed_anchor_preserves_small_height_against
 TEST_F(common_output_builder_test_t, positioning_leaves_jet_tangent_after_scale_unchanged)
 {
     config.scale.output.value(2.0);
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(7.0);
 
     auto const curve = build().value();
@@ -160,7 +160,7 @@ TEST_F(common_output_builder_test_t, rejects_nonfinite_positioning_height)
 
 TEST_F(common_output_builder_test_t, rejects_negative_fixed_anchor)
 {
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(-1.0);
     EXPECT_EQ(build().error(), common_output_error_t::fixed_anchor_negative);
 }
@@ -179,7 +179,7 @@ TEST_F(common_output_builder_test_t, accepts_negative_relative_offset_when_origi
 
 TEST_F(common_output_builder_test_t, accepts_shaped_output_down_to_negative_tolerance)
 {
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(0.0);
 
     auto const curve = build(curve_t{.slope = -0.125}).value();
@@ -189,16 +189,16 @@ TEST_F(common_output_builder_test_t, accepts_shaped_output_down_to_negative_tole
 
 TEST_F(common_output_builder_test_t, shaped_output_below_negative_tolerance_throws)
 {
-    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
-    config.anchor.mode.value(model::anchor_mode_t::fixed);
+    using diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
+    config.anchor.mode.value(anchor_mode_t::fixed);
     config.anchor.height.value(0.0);
 
     auto const curve = build(curve_t{.slope = -0.125}).value();
 
     EXPECT_THAT([&] { static_cast<void>(curve(4.0)); },
         throws_diagnostic<diagnostic_t>(diagnostic_t{
-            .reason = curve_evaluation_error_t::negative_finite_result,
-            .operation = curve_evaluation_operation_t::output_validation,
+            .reason = shaping::curve_evaluation_error_t::negative_finite_result,
+            .operation = shaping::curve_evaluation_operation_t::output_validation,
             .coordinate = 4.0,
         }));
 }
@@ -239,7 +239,7 @@ struct common_output_builder_failure_test_t : Test
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
     using input_domain_t = curves::input_domain_t<scalar_t>;
-    using diagnostic_t = curve_evaluation_diagnostic_t<scalar_t>;
+    using diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
     struct mock_curve_t
     {
@@ -266,17 +266,19 @@ struct common_output_builder_failure_test_t : Test
     static constexpr auto domain_end = scalar_t{10};
     static constexpr auto midpoint = scalar_t{5};
     static constexpr auto nested_failure = diagnostic_t{
-        .reason = curve_evaluation_error_t::nan,
-        .operation = curve_evaluation_operation_t::evaluation,
+        .reason = shaping::curve_evaluation_error_t::nan,
+        .operation = shaping::curve_evaluation_operation_t::evaluation,
         .coordinate = domain_end,
     };
 
-    static auto validation_failure(curve_evaluation_error_t reason) -> diagnostic_t
+    static auto validation_failure(shaping::curve_evaluation_error_t reason) -> diagnostic_t
     {
-        return {.reason = reason, .operation = curve_evaluation_operation_t::output_validation, .coordinate = midpoint};
+        return {.reason = reason,
+            .operation = shaping::curve_evaluation_operation_t::output_validation,
+            .coordinate = midpoint};
     }
 
-    model::common_curve_config_t config;
+    common_curve_config_t config;
     common_output_builder_t<scalar_t> sut{.negative_output_tolerance = 0.25};
 
     auto build() { return sut(curve_t{&mock_curve}, config, domain_end); }
@@ -330,15 +332,15 @@ struct interior_scalar_case_t
     char const* name;
     float_t scale;
     float_t output;
-    curve_evaluation_error_t reason;
+    shaping::curve_evaluation_error_t reason;
 };
 
 interior_scalar_case_t const interior_scalar_cases[] = {
-    {"nan", 1.0, common_output_builder_failure_test_t::nan_value, curve_evaluation_error_t::nan},
+    {"nan", 1.0, common_output_builder_failure_test_t::nan_value, shaping::curve_evaluation_error_t::nan},
     {"scale_overflow", 2.0, common_output_builder_failure_test_t::max_value,
-        curve_evaluation_error_t::positive_infinite_primal},
+        shaping::curve_evaluation_error_t::positive_infinite_primal},
     {"contracted_nested_overflow", 0.5, common_output_builder_failure_test_t::inf_value,
-        curve_evaluation_error_t::positive_infinite_primal},
+        shaping::curve_evaluation_error_t::positive_infinite_primal},
 };
 
 struct interior_scalar_failure_test_t : common_output_builder_failure_test_t, WithParamInterface<interior_scalar_case_t>
@@ -363,8 +365,8 @@ TEST_F(common_output_builder_failure_test_t, finite_jet_primal_does_not_hide_tan
     auto const input = jet_t{midpoint, 1.0};
     EXPECT_CALL(mock_curve, jet(input)).WillOnce(Return(jet_t{3.0, max_value}));
     EXPECT_THAT([&] { static_cast<void>(curve(input)); },
-        throws_diagnostic<diagnostic_t>(validation_failure(curve_evaluation_error_t::nonfinite_derivative)));
+        throws_diagnostic<diagnostic_t>(validation_failure(shaping::curve_evaluation_error_t::nonfinite_derivative)));
 }
 
 } // namespace
-} // namespace crv::shaping::construction
+} // namespace crv::model::construction

@@ -448,7 +448,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
     return std::visit(
         overloaded_t{
             [](shaping_error_t const& detail) {
-                using error_t = shaping::construction::common_output_error_t;
+                using error_t = model::construction::common_output_error_t;
                 switch (detail)
                 {
                     case error_t::output_scale_not_finite:

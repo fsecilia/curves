@@ -12,8 +12,8 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/curves.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
@@ -73,7 +73,7 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     using x_t = spline_policy_t::x_t;
     using gain_t = pipeline_t::gain_t;
     using target_gain_t = std::function<scalar_t(scalar_t)>;
-    using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using critical_point_builder_t
         = construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;

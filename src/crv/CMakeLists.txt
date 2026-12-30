@@ -59,6 +59,7 @@ set(lib_files
     model/composed_curve.hpp
     model/config.hpp
     model/config_store.hpp
+    model/construction/common_output_builder.hpp
     model/curves.hpp
     model/shaping/output_validated_curve.hpp
     model/shaping/critical_point_error.hpp
@@ -329,6 +330,7 @@ set(regression_test_files
     model/composed_curve_test.cpp
     model/config_store_integration_test.cpp
     model/config_test.cpp
+    model/construction/common_output_builder_test.cpp
     model/shaping/output_validated_curve_test.cpp
     model/shaping/critical_point_error_test.cpp
     model/shaping/curve_evaluator_test.cpp
@@ -339,7 +341,6 @@ set(regression_test_files
     model/shaping/output_positioned_curve_test.cpp
     model/shaping/transforms/output_scale_test.cpp
     model/shaping/transforms/output_position_test.cpp
-    model/shaping/construction/common_output_builder_test.cpp
     model/shaping/domain_warp_curve_test.cpp
     model/shaping/domain_warp_curve_integration_test.cpp
     model/shaping/onset_fade_curve_test.cpp

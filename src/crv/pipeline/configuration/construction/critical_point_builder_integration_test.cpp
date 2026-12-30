@@ -12,7 +12,7 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
@@ -46,7 +46,7 @@ struct critical_point_builder_integration_test_t : Test
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
-    using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 

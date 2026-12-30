@@ -8,7 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/curves/domain.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/spline/default_spline_policy.hpp>
@@ -32,7 +32,7 @@ struct gain_compiler_fixture_t : Test
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
     using spline_result_t = std::expected<spline_report_t, spline::spline_construction_error_t<x_t>>;
-    using shaping_error_t = shaping::construction::common_output_error_t;
+    using shaping_error_t = model::construction::common_output_error_t;
 
     // reports the level that it was created with, which identifies it to later stages
     struct curve_t

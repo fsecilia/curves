@@ -13,7 +13,7 @@
 #include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
@@ -100,7 +100,7 @@ template <typename config_t>
 auto make_profile(std::string name, config_t const& config, shaping_t const& shaping,
     std::function<wide_t(wide_t)> wide_curve, wide_t log_center, wide_t log_rate) -> profile_t
 {
-    using builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using builder_t = model::construction::common_output_builder_t<scalar_t>;
 
     auto common = model::common_curve_config_t{};
     common.scale.output.value(shaping.scale);

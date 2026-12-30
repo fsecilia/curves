@@ -20,7 +20,7 @@
 #include <expected>
 #include <utility>
 
-namespace crv::shaping::construction {
+namespace crv::model::construction {
 
 enum class common_output_error_t : uint8_t
 {
@@ -43,16 +43,16 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
 
     template <typename curve_t>
         requires curves::is_curve<curve_t, scalar_t>
-    using scaled_curve_t = output_scaled_curve_t<transforms::output_scale_t<scalar_t>, curve_t>;
+    using scaled_curve_t = shaping::output_scaled_curve_t<shaping::transforms::output_scale_t<scalar_t>, curve_t>;
 
     template <typename curve_t>
         requires curves::is_curve<curve_t, scalar_t>
     using positioned_curve_t
-        = output_positioned_curve_t<transforms::output_position_t<scalar_t>, scaled_curve_t<curve_t>>;
+        = shaping::output_positioned_curve_t<shaping::transforms::output_position_t<scalar_t>, scaled_curve_t<curve_t>>;
 
     template <typename curve_t>
         requires curves::is_curve<curve_t, scalar_t>
-    using shaped_curve_t = output_validated_curve_t<positioned_curve_t<curve_t>>;
+    using shaped_curve_t = shaping::output_validated_curve_t<positioned_curve_t<curve_t>>;
 
     template <typename curve_t>
         requires curves::is_curve<curve_t, scalar_t>
@@ -63,11 +63,11 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
 
     template <typename curve_t>
         requires curves::is_curve<curve_t, scalar_t>
-    [[nodiscard]] auto operator()(curve_t curve, model::common_curve_config_t const& config, scalar_t domain_end) const
+    [[nodiscard]] auto operator()(curve_t curve, common_curve_config_t const& config, scalar_t domain_end) const
         -> result_t<curve_t>
     {
-        using scale_t = transforms::output_scale_t<scalar_t>;
-        using position_t = transforms::output_position_t<scalar_t>;
+        using scale_t = shaping::transforms::output_scale_t<scalar_t>;
+        using position_t = shaping::transforms::output_position_t<scalar_t>;
 
         assert(std::isfinite(domain_end) && domain_end >= scalar_t{0} && "common_output_builder_t: invalid domain end");
 
@@ -92,7 +92,7 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
         auto const height = static_cast<scalar_t>(config.anchor.height.value());
         if (!std::isfinite(height)) return std::unexpected{error_t::positioning_height_not_finite};
 
-        if (mode != model::anchor_mode_t::offset && mode != model::anchor_mode_t::fixed)
+        if (mode != anchor_mode_t::offset && mode != anchor_mode_t::fixed)
         {
             return std::unexpected{error_t::positioning_mode_invalid};
         }
@@ -100,8 +100,8 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
         auto source_level = scalar_t{};
         switch (mode)
         {
-            case model::anchor_mode_t::offset: break;
-            case model::anchor_mode_t::fixed:
+            case anchor_mode_t::offset: break;
+            case anchor_mode_t::fixed:
                 if (height < scalar_t{0}) return std::unexpected{error_t::fixed_anchor_negative};
                 source_level = scaled_origin;
                 break;
@@ -120,4 +120,4 @@ template <std::floating_point t_scalar_t> struct common_output_builder_t
     }
 };
 
-} // namespace crv::shaping::construction
+} // namespace crv::model::construction

@@ -13,7 +13,7 @@
 #include <crv/curves/synchronous/config.hpp>
 #include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>
 #include <crv/model/shaping/input_affine_curve.hpp>
@@ -41,7 +41,7 @@ struct onset_fade_integration_test_t : Test
     using x_t = spline_policy_t::x_t;
     using interpretation_t = curves::curve_interpretation_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
-    using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using fade_t = shaping::transforms::onset_fade_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
     using warp_t = shaping::transforms::domain_warp_t<scalar_t, transitions::smoothstep_t>;

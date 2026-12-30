@@ -13,7 +13,7 @@
 #include <crv/curves/reversed_hyperbola/reversed_hyperbola.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
-#include <crv/model/shaping/construction/common_output_builder.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
@@ -84,7 +84,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using spline_policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
     using x_t = spline_policy_t::x_t;
     using curve_factory_t = model::authored_curve_factory_t<scalar_t>;
-    using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
+    using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using point_builder_t = critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
@@ -260,7 +260,7 @@ TEST_P(gain_compiler_endpoint_overflow_test_t, domain_end_overflow_remains_a_sha
     evaluator.scalar_defect = inf_value;
 
     auto const expected
-        = error_t{.detail = shaping::construction::common_output_error_t::scaled_domain_end_not_representable};
+        = error_t{.detail = model::construction::common_output_error_t::scaled_domain_end_not_representable};
     EXPECT_EQ(compile(GetParam()), (sut_t::result_t{std::unexpected{expected}}));
 }
 
