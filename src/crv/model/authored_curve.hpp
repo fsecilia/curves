@@ -11,17 +11,30 @@
 #include <crv/model/curves.hpp>
 #include <concepts>
 #include <expected>
+#include <tuple>
 #include <utility>
 #include <variant>
 
 namespace crv::model {
 
+namespace detail {
+
+template <typename configs_t> struct authored_curve_error_f;
+
+// A curve's error type does not depend on its scalar, so any scalar names it.
+template <typename... configs_t> struct authored_curve_error_f<std::tuple<configs_t...>>
+{
+    using type
+        = std::variant<curves::authored_parameter_error_t, typename configs_t::template curve_t<float_t>::error_t...>;
+};
+
+} // namespace detail
+
 /// reason that an authored config does not produce a curve
 ///
 /// An authored parameter can fail on its own. Otherwise, the error comes from the curve that rejected the params, and
 /// its type identifies that curve. Every curve in curve_configs_t has an alternative here.
-using authored_curve_error_t = std::variant<curves::authored_parameter_error_t, curves::synchronous_error_t,
-    curves::log_normal_error_t, curves::smooth_gain_error_t, curves::saturating_ramp_error_t>;
+using authored_curve_error_t = detail::authored_curve_error_f<curve_configs_t>::type;
 
 /// creates the concrete curve that a specific config authors
 ///

@@ -3,9 +3,10 @@
 /// \file
 /// \brief list of authored curve configs and curve names
 ///
-/// This file is the source of truth of supported curves. When adding a new curve, add an entry for it to curve_id_t,
-/// add its config to curve_configs_t, and name it in the map. All 3 of these must be in the same order. Then add its
-/// construction error to authored_curve_error_t, where the order does not matter.
+/// This file is the source of truth of supported curves. Each curve has its own directory under crv/curves. To support
+/// a new curve, add an entry for it to curve_id_t, add its config to curve_configs_t, and name it in the map. All 3 of
+/// these must be in the same order. Its construction error joins authored_curve_error_t through its config. The ui does
+/// not compile until authored_curve_message.cpp has messages for that error.
 ///
 /// \copyright Copyright (C) 2026 Frank Secilia
 

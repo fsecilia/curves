@@ -5,6 +5,8 @@
 
 #include "authored_curve.hpp"
 #include <crv/test/test.hpp>
+#include <crv/tuple.hpp>
+#include <crv/variant.hpp>
 #include <limits>
 #include <tuple>
 
@@ -35,6 +37,8 @@ template <typename config_t> struct authored_curve_default_test_t : authored_cur
 {
     using curve_t = config_t::template curve_t<scalar_t>;
     static_assert(std::same_as<typename sut_t::result_t<config_t>::value_type, curve_t>);
+    static_assert(tuple::index_v<typename curve_t::error_t, variant::from_variant_t<sut_t::error_t>>
+        < std::variant_size_v<sut_t::error_t>);
 
     /// converts a valid config, whether or not its conversion can fail
     static auto convert(config_t const& config) -> curve_t::params_t
@@ -48,6 +52,10 @@ template <typename config_t> struct authored_curve_default_test_t : authored_cur
 using configs_t = Types<curves::synchronous_config_t, curves::log_normal_config_t, curves::smooth_gain_config_t,
     curves::saturating_ramp_config_t>;
 static_assert(std::tuple_size_v<curve_configs_t> == 4, "update configs_t");
+
+// the authored parameter error, then 1 for each curve
+static_assert(std::variant_size_v<authored_curve_error_t> == 1 + std::tuple_size_v<curve_configs_t>);
+
 TYPED_TEST_SUITE(authored_curve_default_test_t, configs_t);
 
 TYPED_TEST(authored_curve_default_test_t, creates_curve_with_converted_params)
