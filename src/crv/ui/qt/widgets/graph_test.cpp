@@ -5,7 +5,7 @@
 
 #include "graph.hpp"
 #include <crv/i18n.hpp>
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/test/test.hpp>
 #include <crv/ui/qt/test_app.hpp>
 #include <QPaintDevice>
@@ -115,7 +115,7 @@ struct graph_test_t : Test
     {
         auto config = model::curves::synchronous_config_t{};
         config.motivity.value(motivity);
-        return model::curves::create_composed_curve<scalar_t>(config).value();
+        return model::create_composed_curve<scalar_t>(config).value();
     }
 
     auto attach() -> void { graph.setParentItem(window.contentItem()); }

@@ -18,7 +18,7 @@
 namespace crv::qt {
 namespace {
 
-using curve_id_t = model::curves::curve_id_t;
+using curve_id_t = model::curve_id_t;
 
 struct curve_preview_construction_test_t : Test
 {

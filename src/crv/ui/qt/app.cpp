@@ -121,10 +121,10 @@ auto app_t::construct(int& argc, char** argv) -> std::unique_ptr<app_t>
     }
     result->session_view_ = std::move(*session_view);
 
-    for (auto curve_id = 0; curve_id < model::curves::curves_count; ++curve_id)
+    for (auto curve_id = 0; curve_id < model::curves_count; ++curve_id)
     {
-        result->curve_names_.append(QString::fromStdString(
-            CRV_TR(reflection::to_string(static_cast<model::curves::curve_id_t>(curve_id))->data())));
+        result->curve_names_.append(
+            QString::fromStdString(CRV_TR(reflection::to_string(static_cast<model::curve_id_t>(curve_id))->data())));
     }
 
     result->engine_ = std::make_unique<QQmlApplicationEngine>();
@@ -224,7 +224,7 @@ auto app_t::set_active_curve(int index) -> void
 {
     if (index < 0 || index >= curve_names_.size()) return;
 
-    auto const new_curve_id = static_cast<model::curves::curve_id_t>(index);
+    auto const new_curve_id = static_cast<model::curve_id_t>(index);
 
     // bail if curve is already active
     if (model_root_.profile.curves.active.value() == new_curve_id) return;

@@ -14,7 +14,7 @@ using namespace model::curves;
 
 struct authored_curve_message_case_t
 {
-    authored_curve_error_t error;
+    model::authored_curve_error_t error;
     char const* message;
 };
 

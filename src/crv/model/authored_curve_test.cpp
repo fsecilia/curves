@@ -8,7 +8,7 @@
 #include <limits>
 #include <tuple>
 
-namespace crv::model::curves {
+namespace crv::model {
 namespace {
 
 struct authored_curve_test_t : Test
@@ -45,7 +45,8 @@ template <typename config_t> struct authored_curve_default_test_t : authored_cur
     }
 };
 
-using configs_t = Types<synchronous_config_t, log_normal_config_t, smooth_gain_config_t, saturating_ramp_config_t>;
+using configs_t = Types<curves::synchronous_config_t, curves::log_normal_config_t, curves::smooth_gain_config_t,
+    curves::saturating_ramp_config_t>;
 static_assert(std::tuple_size_v<curve_configs_t> == 4, "update configs_t");
 TYPED_TEST_SUITE(authored_curve_default_test_t, configs_t);
 
@@ -73,7 +74,7 @@ struct authored_curve_synchronous_range_test_t : authored_curve_test_t,
 TEST_P(authored_curve_synchronous_range_test_t, creates_curve_through_sync_speed)
 {
     auto const [motivity, gamma, smooth, sync_speed] = GetParam();
-    auto config = synchronous_config_t{};
+    auto config = curves::synchronous_config_t{};
     config.motivity.value(motivity);
     config.gamma.value(gamma);
     config.smooth.value(smooth);
@@ -94,50 +95,50 @@ INSTANTIATE_TEST_SUITE_P(corners, authored_curve_synchronous_range_test_t,
 
 TEST_F(authored_curve_test_t, log_normal_limit_below_baseline_is_rejected)
 {
-    auto config = log_normal_config_t{};
+    auto config = curves::log_normal_config_t{};
     config.baseline.value(2.0);
     config.limit.value(1.0);
-    EXPECT_EQ(find_error(config), sut_t::error_t{log_normal_error_t::limit_not_above_baseline});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::log_normal_error_t::limit_not_above_baseline});
 }
 
 TEST_F(authored_curve_test_t, log_normal_zero_acceleration_names_parameter)
 {
-    auto config = log_normal_config_t{};
+    auto config = curves::log_normal_config_t{};
     config.max_accel.value(0.0);
-    EXPECT_EQ(find_error(config), sut_t::error_t{authored_parameter_error_t{"max_accel"}});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::authored_parameter_error_t{"max_accel"}});
 }
 
 // the rise is too small for the authored slope, so the solved width rounds to 0
 TEST_F(authored_curve_test_t, log_normal_without_representable_width_is_rejected)
 {
-    auto config = log_normal_config_t{};
+    auto config = curves::log_normal_config_t{};
     config.baseline.value(0.0);
     config.limit.value(std::numeric_limits<scalar_t>::denorm_min());
-    EXPECT_EQ(find_error(config), sut_t::error_t{log_normal_error_t::sigma_not_positive});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::log_normal_error_t::sigma_not_positive});
 }
 
 TEST_F(authored_curve_test_t, smooth_gain_with_reversed_gains_is_rejected)
 {
-    auto config = smooth_gain_config_t{};
+    auto config = curves::smooth_gain_config_t{};
     config.g_t.value(1.5);
     config.g_f.value(0.5);
-    EXPECT_EQ(find_error(config), sut_t::error_t{smooth_gain_error_t::g_f_not_above_g_t});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::smooth_gain_error_t::g_f_not_above_g_t});
 }
 
 TEST_F(authored_curve_test_t, saturating_ramp_limit_below_baseline_is_rejected)
 {
-    auto config = saturating_ramp_config_t{};
+    auto config = curves::saturating_ramp_config_t{};
     config.baseline.value(2.0);
     config.limit.value(1.0);
-    EXPECT_EQ(find_error(config), sut_t::error_t{saturating_ramp_error_t::limit_not_above_baseline});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::saturating_ramp_error_t::limit_not_above_baseline});
 }
 
 TEST_F(authored_curve_test_t, saturating_ramp_with_unknown_profile_is_rejected)
 {
-    auto config = saturating_ramp_config_t{};
-    config.profile.value(static_cast<saturating_ramp_profile_t>(99));
-    EXPECT_EQ(find_error(config), sut_t::error_t{saturating_ramp_error_t::profile_invalid});
+    auto config = curves::saturating_ramp_config_t{};
+    config.profile.value(static_cast<curves::saturating_ramp_profile_t>(99));
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::saturating_ramp_error_t::profile_invalid});
 }
 
 } // namespace
-} // namespace crv::model::curves
+} // namespace crv::model

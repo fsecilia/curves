@@ -10,7 +10,7 @@
 
 #include "gain_compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
-#include <crv/model/curves/authored_curve.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/curves/expm1.hpp>
 #include <crv/model/curves/reversed_hyperbola.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
@@ -83,7 +83,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
 {
     using spline_policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
     using x_t = spline_policy_t::x_t;
-    using curve_factory_t = model::curves::authored_curve_factory_t<scalar_t>;
+    using curve_factory_t = model::authored_curve_factory_t<scalar_t>;
     using common_output_builder_t = shaping::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;

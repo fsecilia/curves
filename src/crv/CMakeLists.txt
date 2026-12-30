@@ -37,15 +37,15 @@ set(lib_files
     math/lambert.hpp
     math/polynomial.hpp
     math/stats.hpp
+    model/authored_curve.hpp
     model/composed_curve.hpp
     model/config.hpp
     model/config_store.hpp
+    model/curves.hpp
     model/curve_interpretation.hpp
     model/curve_interpretation_reflection.hpp
-    model/curves/authored_curve.hpp
     model/curves/authored_parameter.hpp
     model/curves/concepts.hpp
-    model/curves/curves.hpp
     model/curves/expm1.hpp
     model/curves/log_normal.hpp
     model/curves/log_normal_config.hpp
@@ -308,11 +308,11 @@ set(regression_test_files
     math/scalar_traits_test.cpp
     math/shifter_test.cpp
     math/stats_test.cpp
+    model/authored_curve_test.cpp
     model/composed_curve_test.cpp
     model/config_store_integration_test.cpp
     model/config_test.cpp
     model/domain_test.cpp
-    model/curves/authored_curve_test.cpp
     model/curves/concepts_test.cpp
     model/curves/expm1_test.cpp
     model/curves/log_normal_config_test.cpp

@@ -21,7 +21,7 @@
 #include <tuple>
 
 namespace crv {
-namespace model::curves {
+namespace model {
 
 /// integer values to identify each curve
 ///
@@ -43,27 +43,27 @@ enum class curve_id_t
 /// list for whatever scalar the consumer needs.
 ///
 /// *** Order here must match curve_id_t! ***
-using curve_configs_t
-    = std::tuple<synchronous_config_t, log_normal_config_t, smooth_gain_config_t, saturating_ramp_config_t>;
+using curve_configs_t = std::tuple<curves::synchronous_config_t, curves::log_normal_config_t,
+    curves::smooth_gain_config_t, curves::saturating_ramp_config_t>;
 constexpr auto curves_count = static_cast<int_t>(std::tuple_size_v<curve_configs_t>);
 
-} // namespace model::curves
+} // namespace model
 
 namespace reflection {
 
-template <> struct enum_t<model::curves::curve_id_t>
+template <> struct enum_t<model::curve_id_t>
 {
-    static constexpr auto map = sequential_enum_name_map<model::curves::curve_id_t>(
-        "synchronous", "log_normal", "smooth_gain", "saturating_ramp");
+    static constexpr auto map
+        = sequential_enum_name_map<model::curve_id_t>("synchronous", "log_normal", "smooth_gain", "saturating_ramp");
 };
 
 } // namespace reflection
 
-namespace model::curves {
+namespace model {
 
 // make sure all entries have the same number of entries; order can't be enforced programmatically
 static_assert(curves_count == static_cast<std::size_t>(curve_id_t::count_));
 static_assert(curves_count == reflection::enum_t<curve_id_t>::map.size());
 
-} // namespace model::curves
+} // namespace model
 } // namespace crv

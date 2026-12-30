@@ -8,7 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/concepts.hpp>
 #include <crv/model/curve_interpretation_reflection.hpp>
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/enum.hpp>
 #include <crv/reflection/param.hpp>
@@ -158,9 +158,9 @@ template <typename t_specific_curve_config_t> struct curve_config_t
 
 struct curves_t
 {
-    param_t<curves::curve_id_t> active{"active", curves::curve_id_t::synchronous};
+    param_t<curve_id_t> active{"active", curve_id_t::synchronous};
 
-    using configs_t = tuple::transform_t<curves::curve_configs_t, curve_config_t>;
+    using configs_t = tuple::transform_t<curve_configs_t, curve_config_t>;
     configs_t configs;
 
     template <typename self_t, typename inspector_t>
@@ -168,7 +168,7 @@ struct curves_t
     {
         inspector.inspect(self.active);
         tuple::enumerate(self.configs, [&](int_t id, auto&& curve_config) {
-            auto const curve_id = static_cast<curves::curve_id_t>(id);
+            auto const curve_id = static_cast<curve_id_t>(id);
             inspector.inspect_section(*reflection::to_string(curve_id),
                 [&](auto&& section_inspector) { curve_config.reflect(section_inspector); });
         });

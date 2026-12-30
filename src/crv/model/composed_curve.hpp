@@ -6,8 +6,8 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/curves/authored_curve.hpp>
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/authored_curve.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/shaped_curve.hpp>
 #include <crv/tuple.hpp>
@@ -15,7 +15,7 @@
 #include <expected>
 #include <utility>
 
-namespace crv::model::curves {
+namespace crv::model {
 
 template <typename scalar_t> struct composed_curve_type_transform_t
 {
@@ -27,7 +27,7 @@ template <typename scalar_t> struct composed_curve_type_transform_t
 
 template <typename scalar_t>
 using composed_curve_variant_t = variant::to_variant_t<
-    tuple::transform_t<curves::curve_configs_t, composed_curve_type_transform_t<scalar_t>::template result_t>>;
+    tuple::transform_t<curve_configs_t, composed_curve_type_transform_t<scalar_t>::template result_t>>;
 
 template <typename variant_t> struct composed_curve_t
 {
@@ -51,4 +51,4 @@ template <typename scalar_t, typename config_t>
         shaping::shaped_curve_builder_t{}(shaping::curve_evaluator_t{*std::move(curve)})};
 }
 
-} // namespace crv::model::curves
+} // namespace crv::model

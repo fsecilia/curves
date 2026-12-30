@@ -421,7 +421,7 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
 
 TEST_F(gain_compiler_test_t, creates_curve_from_active_config_and_shapes_it_with_the_same_common_config)
 {
-    curves.active.value(model::curves::curve_id_t::saturating_ramp);
+    curves.active.value(model::curve_id_t::saturating_ramp);
     auto const& config = std::get<3>(curves.configs);
     auto sequence = InSequence{};
     EXPECT_CALL(mock_curve_factory, call(&config.specific)).WillOnce(Return(curve_t{.level = 7}));

@@ -17,15 +17,15 @@ namespace crv::pipeline::configuration {
 namespace {
 
 constexpr auto supported_curve_ids = [] {
-    auto result = std::array<model::curves::curve_id_t, static_cast<std::size_t>(model::curves::curves_count)>{};
+    auto result = std::array<model::curve_id_t, static_cast<std::size_t>(model::curves_count)>{};
     for (auto index = std::size_t{}; index < result.size(); ++index)
     {
-        result[index] = static_cast<model::curves::curve_id_t>(index);
+        result[index] = static_cast<model::curve_id_t>(index);
     }
     return result;
 }();
 
-struct pipeline_compiler_curve_test_t : TestWithParam<model::curves::curve_id_t>
+struct pipeline_compiler_curve_test_t : TestWithParam<model::curve_id_t>
 {
     model::device_t device;
     model::profile_t profile;
@@ -162,7 +162,7 @@ TEST_F(pipeline_compiler_test_t, zero_anchor_accepts_floor_that_rounds_below_ori
 
 TEST_F(pipeline_compiler_test_t, smooth_gain_compiles_with_gain_semantics)
 {
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    profile.curves.active.value(model::curve_id_t::smooth_gain);
 
     auto const result = sut(device, profile);
     ASSERT_TRUE(result);
@@ -193,7 +193,7 @@ struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInt
     // puts the whole transition of SmoothGain near the origin
     auto author_near_origin_curve() -> void
     {
-        profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+        profile.curves.active.value(model::curve_id_t::smooth_gain);
         std::get<2>(profile.curves.configs).specific.v_50.value(0.001);
     }
 
@@ -262,8 +262,8 @@ struct pipeline_compiler_difficult_sensitivity_test_t : pipeline_compiler_test_t
     // selects a curve as a sensitivity, and returns its configuration for further authoring
     template <typename config_t> static auto activate(model::curves_t& curves) -> model::curve_config_t<config_t>&
     {
-        static constexpr auto index = tuple::index_v<config_t, model::curves::curve_configs_t>;
-        curves.active.value(static_cast<model::curves::curve_id_t>(index));
+        static constexpr auto index = tuple::index_v<config_t, model::curve_configs_t>;
+        curves.active.value(static_cast<model::curve_id_t>(index));
         auto& result = std::get<index>(curves.configs);
         result.interpretation.value(model::curve_interpretation_t::sensitivity);
         return result;
@@ -330,7 +330,7 @@ struct invalid_curve_case_t
 {
     char const* name;
     void (*author)(model::curves_t& curves); // selects and configures a curve
-    model::curves::authored_curve_error_t error;
+    model::authored_curve_error_t error;
 };
 
 struct pipeline_compiler_invalid_curve_test_t : pipeline_compiler_test_t, WithParamInterface<invalid_curve_case_t>
@@ -338,7 +338,7 @@ struct pipeline_compiler_invalid_curve_test_t : pipeline_compiler_test_t, WithPa
 
 TEST_P(pipeline_compiler_invalid_curve_test_t, reports_reason_and_recovers)
 {
-    using curve_error_t = model::curves::authored_curve_error_t;
+    using curve_error_t = model::authored_curve_error_t;
     auto const valid = profile;
     GetParam().author(profile.curves);
 
@@ -354,7 +354,7 @@ TEST_P(pipeline_compiler_invalid_curve_test_t, reports_reason_and_recovers)
 
 auto invalid_curve_cases() -> std::vector<invalid_curve_case_t>
 {
-    using curve_id_t = model::curves::curve_id_t;
+    using curve_id_t = model::curve_id_t;
     using model::curves::authored_parameter_error_t;
     using model::curves::log_normal_error_t;
     using model::curves::saturating_ramp_error_t;
@@ -413,7 +413,7 @@ struct pipeline_compiler_tiny_rise_test_t : pipeline_compiler_test_t, WithParamI
 
 TEST_P(pipeline_compiler_tiny_rise_test_t, compiles_to_constant_gain)
 {
-    profile.curves.active.value(model::curves::curve_id_t::saturating_ramp);
+    profile.curves.active.value(model::curve_id_t::saturating_ramp);
     auto& config = std::get<3>(profile.curves.configs);
     config.interpretation.value(GetParam());
     config.specific.baseline.value(0.0);

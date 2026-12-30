@@ -8,7 +8,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/curves/authored_curve.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/domain.hpp>
@@ -71,9 +71,9 @@ struct critical_point_builder_integration_test_t : Test
     };
 
     template <typename curve_t>
-    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
-        model::curves::authored_curve_factory_t<scalar_t>, injected_curve_builder_t<curve_t>, sut_t,
-        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, model::authored_curve_factory_t<scalar_t>,
+        injected_curve_builder_t<curve_t>, sut_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t,
+        spline_factory_t>;
 
     static auto make_sensitivity_target_builder() -> sensitivity_target_builder_t
     {

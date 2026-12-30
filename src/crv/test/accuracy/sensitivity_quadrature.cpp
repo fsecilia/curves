@@ -5,8 +5,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/log_normal.hpp>
 #include <crv/model/curves/log_normal_config.hpp>
 #include <crv/model/curves/smooth_gain.hpp>
@@ -111,7 +111,7 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
         common.anchor.height.value(*shaping.fixed_height);
     }
 
-    auto const base_curve = model::curves::authored_curve_factory_t<scalar_t>{}(config).value();
+    auto const base_curve = model::authored_curve_factory_t<scalar_t>{}(config).value();
     auto shaped = builder_t{.negative_output_tolerance = policy_t::spline_gain_tolerance}(
         shaping::curve_evaluator_t{base_curve}, common, domain_end);
     if (!shaped) throw std::runtime_error("cannot shape " + name);

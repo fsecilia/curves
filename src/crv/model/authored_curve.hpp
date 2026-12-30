@@ -7,21 +7,21 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/model/curves/authored_parameter.hpp>
-#include <crv/model/curves/curves.hpp>
 #include <concepts>
 #include <expected>
 #include <utility>
 #include <variant>
 
-namespace crv::model::curves {
+namespace crv::model {
 
 /// reason that an authored config does not produce a curve
 ///
 /// An authored parameter can fail on its own. Otherwise, the error comes from the curve that rejected the params, and
 /// its type identifies that curve. Every curve in curve_configs_t has an alternative here.
-using authored_curve_error_t = std::variant<authored_parameter_error_t, synchronous_error_t, log_normal_error_t,
-    smooth_gain_error_t, saturating_ramp_error_t>;
+using authored_curve_error_t = std::variant<curves::authored_parameter_error_t, curves::synchronous_error_t,
+    curves::log_normal_error_t, curves::smooth_gain_error_t, curves::saturating_ramp_error_t>;
 
 /// creates the concrete curve that a specific config authors
 ///
@@ -64,4 +64,4 @@ private:
     }
 };
 
-} // namespace crv::model::curves
+} // namespace crv::model

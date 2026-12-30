@@ -8,7 +8,7 @@
 #include <functional>
 #include <gmock/gmock.h>
 
-namespace crv::model::curves {
+namespace crv::model {
 namespace {
 
 struct composed_curve_test_t : Test
@@ -107,38 +107,38 @@ TEST_F(composed_curve_test_t, jet_evaluation_preserves_foreign_exception_and_all
 
 TEST_F(composed_curve_test_t, synchronous_construction_retains_curve_evaluator)
 {
-    auto const curve = create_composed_curve<scalar_t>(synchronous_config_t{}).value();
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<synchronous_config_t>>(curve.variant));
+    auto const curve = create_composed_curve<scalar_t>(curves::synchronous_config_t{}).value();
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<curves::synchronous_config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, log_normal_construction_retains_curve_evaluator)
 {
-    auto const curve = create_composed_curve<scalar_t>(log_normal_config_t{}).value();
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<log_normal_config_t>>(curve.variant));
+    auto const curve = create_composed_curve<scalar_t>(curves::log_normal_config_t{}).value();
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<curves::log_normal_config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, smooth_gain_construction_retains_curve_evaluator)
 {
-    auto const curve = create_composed_curve<scalar_t>(smooth_gain_config_t{}).value();
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<smooth_gain_config_t>>(curve.variant));
+    auto const curve = create_composed_curve<scalar_t>(curves::smooth_gain_config_t{}).value();
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<curves::smooth_gain_config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, saturating_ramp_construction_retains_curve_evaluator)
 {
-    auto const curve = create_composed_curve<scalar_t>(saturating_ramp_config_t{}).value();
-    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<saturating_ramp_config_t>>(curve.variant));
+    auto const curve = create_composed_curve<scalar_t>(curves::saturating_ramp_config_t{}).value();
+    EXPECT_TRUE(std::holds_alternative<evaluated_curve_t<curves::saturating_ramp_config_t>>(curve.variant));
 }
 
 TEST_F(composed_curve_test_t, authored_curve_error_is_preserved)
 {
-    auto config = saturating_ramp_config_t{};
+    auto config = curves::saturating_ramp_config_t{};
     config.limit.value(config.baseline.value());
 
     auto const curve = create_composed_curve<scalar_t>(config);
 
     ASSERT_FALSE(curve);
-    EXPECT_EQ(curve.error(), authored_curve_error_t{saturating_ramp_error_t::limit_not_above_baseline});
+    EXPECT_EQ(curve.error(), authored_curve_error_t{curves::saturating_ramp_error_t::limit_not_above_baseline});
 }
 
 } // namespace
-} // namespace crv::model::curves
+} // namespace crv::model

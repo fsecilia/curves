@@ -63,7 +63,7 @@ template <typename t_half_life_builder_t> struct authored_validator_t
         }
 
         auto const curve_index = static_cast<int_t>(profile.curves.active.value());
-        if (curve_index < 0 || curve_index >= model::curves::curves_count)
+        if (curve_index < 0 || curve_index >= model::curves_count)
         {
             return {.error = authored_validation_error_t::curve_id};
         }

@@ -5,9 +5,9 @@
 
 #include "compiler.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/authored_curve.hpp>
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/model/curves/log_normal_config.hpp>
 #include <crv/model/curves/saturating_ramp_config.hpp>
 #include <crv/model/curves/smooth_gain_config.hpp>
@@ -51,8 +51,8 @@ struct pipeline_compiler_integration_test_t : Test
     // selects a curve and its interpretation, and returns its configuration for further authoring
     template <typename config_t> auto activate(interpretation_t interpretation) -> model::curve_config_t<config_t>&
     {
-        static constexpr auto index = tuple::index_v<config_t, model::curves::curve_configs_t>;
-        profile.curves.active.value(static_cast<model::curves::curve_id_t>(index));
+        static constexpr auto index = tuple::index_v<config_t, model::curve_configs_t>;
+        profile.curves.active.value(static_cast<model::curve_id_t>(index));
         auto& config = std::get<index>(profile.curves.configs);
         config.interpretation.value(interpretation);
         return config;
@@ -88,7 +88,7 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     // rebuilds the target gain that the compiler fits
     template <typename curve_config_t> static auto build_target_gain(curve_config_t const& config) -> target_gain_t
     {
-        auto curve = model::curves::authored_curve_factory_t<scalar_t>{}(config.specific).value();
+        auto curve = model::authored_curve_factory_t<scalar_t>{}(config.specific).value();
         auto const shape_curve
             = common_output_builder_t{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
         auto shaped = shape_curve(shaping::curve_evaluator_t{std::move(curve)}, config.common, domain_end);

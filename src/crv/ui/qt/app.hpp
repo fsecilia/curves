@@ -7,7 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/ui/command/stack.hpp>
 #include <crv/ui/qt/command/stack_adapter.hpp>
 #include <crv/ui/qt/curve_preview_model.hpp>

@@ -106,7 +106,7 @@ auto message(saturating_ramp_error_t error) -> std::string
 
 } // namespace
 
-auto authored_curve_error_message(authored_curve_error_t const& error) -> std::string
+auto authored_curve_error_message(model::authored_curve_error_t const& error) -> std::string
 {
     return std::visit([](auto const& detail) { return message(detail); }, error);
 }

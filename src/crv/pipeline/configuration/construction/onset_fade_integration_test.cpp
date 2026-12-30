@@ -9,7 +9,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
-#include <crv/model/curves/authored_curve.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/curves/power_law.hpp>
 #include <crv/model/curves/synchronous.hpp>
 #include <crv/model/curves/synchronous_config.hpp>
@@ -67,7 +67,7 @@ struct onset_fade_integration_test_t : Test
     template <typename curve_t> static auto fits(curve_t curve, interpretation_t interpretation) -> bool
     {
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
-            model::curves::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>,
+            model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>,
             critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>,
             spline::gain_curve_target_builder_t,
             spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>,

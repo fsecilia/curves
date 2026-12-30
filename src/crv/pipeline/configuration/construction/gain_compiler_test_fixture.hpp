@@ -6,7 +6,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/curves/authored_curve.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -47,7 +47,7 @@ struct gain_compiler_fixture_t : Test
             return model::input_domain_t<scalar_t>::full();
         }
     };
-    using curve_error_t = model::curves::authored_curve_error_t;
+    using curve_error_t = model::authored_curve_error_t;
     using curve_result_t = std::expected<curve_t, curve_error_t>;
 
     struct mock_curve_factory_t

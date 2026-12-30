@@ -24,7 +24,7 @@ struct graph_sampler_integration_test_t : Test
 
 TEST_F(graph_sampler_integration_test_t, samples_raw_composed_smooth_gain_at_its_default_midpoint)
 {
-    auto const curve = model::curves::create_composed_curve<scalar_t>(model::curves::smooth_gain_config_t{}).value();
+    auto const curve = model::create_composed_curve<scalar_t>(model::curves::smooth_gain_config_t{}).value();
     sampler.update(curve, 0.0, 10.0, 1);
 
     ASSERT_TRUE(sampler.result());
@@ -47,14 +47,14 @@ TEST_F(graph_sampler_integration_test_t, reports_overflowing_smooth_gain_slope_a
     config.g_t.value(1e-3);
     config.g_f.value(1e3);
     config.elasticity.value(1e-2);
-    sampler.update(model::curves::create_composed_curve<scalar_t>(config).value(), 0.0, width, 1);
+    sampler.update(model::create_composed_curve<scalar_t>(config).value(), 0.0, width, 1);
     ASSERT_TRUE(sampler.result());
     ASSERT_FALSE(sampler.result()->has_value());
     EXPECT_EQ(sampler.result()->error(),
         (graph_sample_failure_t<scalar_t>{shaping::curve_evaluation_error_t::nonfinite_derivative, width / 2}));
 
     config.elasticity.value(1.0);
-    sampler.update(model::curves::create_composed_curve<scalar_t>(config).value(), 0.0, width, 1);
+    sampler.update(model::create_composed_curve<scalar_t>(config).value(), 0.0, width, 1);
     ASSERT_TRUE(sampler.result());
     ASSERT_TRUE(sampler.result()->has_value());
     EXPECT_EQ(sampler.result()->value()->function_points.size(), 1u);

@@ -12,7 +12,7 @@
 
 namespace crv::qt {
 
-using composed_curve_t = model::curves::composed_curve_t<model::curves::composed_curve_variant_t<float_t>>;
+using composed_curve_t = model::composed_curve_t<model::composed_curve_variant_t<float_t>>;
 
 /// reason no curve can be previewed, translated for display
 struct curve_preview_failure_t

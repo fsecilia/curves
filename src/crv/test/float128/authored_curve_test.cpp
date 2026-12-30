@@ -5,12 +5,12 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "float128.hpp"
-#include <crv/model/curves/authored_curve.hpp>
+#include <crv/model/authored_curve.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <optional>
 
-namespace crv::model::curves {
+namespace crv::model {
 namespace {
 
 struct float128_authored_curve_test_t : Test
@@ -31,7 +31,7 @@ struct float128_authored_curve_test_t : Test
 
 TEST_F(float128_authored_curve_test_t, synchronous_passes_through_sync_speed)
 {
-    auto const config = synchronous_config_t{};
+    auto const config = curves::synchronous_config_t{};
     auto const curve = sut(config);
     ASSERT_TRUE(curve);
     EXPECT_EQ((*curve)(scalar_t{config.sync_speed.value()}), scalar_t{1});
@@ -39,7 +39,7 @@ TEST_F(float128_authored_curve_test_t, synchronous_passes_through_sync_speed)
 
 TEST_F(float128_authored_curve_test_t, log_normal_starts_at_baseline)
 {
-    auto const config = log_normal_config_t{};
+    auto const config = curves::log_normal_config_t{};
     auto const curve = sut(config);
     ASSERT_TRUE(curve);
     EXPECT_EQ((*curve)(scalar_t{0}), scalar_t{config.baseline.value()});
@@ -47,7 +47,7 @@ TEST_F(float128_authored_curve_test_t, log_normal_starts_at_baseline)
 
 TEST_F(float128_authored_curve_test_t, saturating_ramp_starts_at_baseline)
 {
-    auto const config = saturating_ramp_config_t{};
+    auto const config = curves::saturating_ramp_config_t{};
     auto const curve = sut(config);
     ASSERT_TRUE(curve);
     EXPECT_EQ((*curve)(scalar_t{0}), scalar_t{config.baseline.value()});
@@ -56,7 +56,7 @@ TEST_F(float128_authored_curve_test_t, saturating_ramp_starts_at_baseline)
 // In binary64, the logarithms of these gains round to the same value, so there is no finite Hill exponent.
 TEST_F(float128_authored_curve_test_t, smooth_gain_resolves_adjacent_binary64_gains)
 {
-    auto config = smooth_gain_config_t{};
+    auto config = curves::smooth_gain_config_t{};
     config.g_t.value(512.0);
     config.g_f.value(std::nextafter(512.0, 1024.0));
     auto const curve = sut(config);
@@ -66,10 +66,10 @@ TEST_F(float128_authored_curve_test_t, smooth_gain_resolves_adjacent_binary64_ga
 
 TEST_F(float128_authored_curve_test_t, smooth_gain_with_reversed_gains_is_rejected)
 {
-    auto config = smooth_gain_config_t{};
+    auto config = curves::smooth_gain_config_t{};
     config.g_f.value(0.5);
-    EXPECT_EQ(find_error(config), sut_t::error_t{smooth_gain_error_t::g_f_not_above_g_t});
+    EXPECT_EQ(find_error(config), sut_t::error_t{curves::smooth_gain_error_t::g_f_not_above_g_t});
 }
 
 } // namespace
-} // namespace crv::model::curves
+} // namespace crv::model

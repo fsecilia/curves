@@ -59,7 +59,7 @@ TEST_F(authored_validator_test_t, rejects_positive_half_life_that_rounds_to_zero
 
 TEST_F(authored_validator_test_t, rejects_invalid_curve_id_before_tuple_dispatch)
 {
-    profile.curves.active.value(static_cast<model::curves::curve_id_t>(99));
+    profile.curves.active.value(static_cast<model::curve_id_t>(99));
     EXPECT_EQ(validate().error, authored_validation_error_t::curve_id);
 }
 
@@ -122,8 +122,7 @@ TEST_F(authored_validator_test_t, still_rejects_unimplemented_ceiling)
 }
 
 // Each of these specific configs has no curve. The validator does not know that, whichever curve is active.
-struct authored_validator_specific_config_test_t : authored_validator_test_t,
-                                                   WithParamInterface<model::curves::curve_id_t>
+struct authored_validator_specific_config_test_t : authored_validator_test_t, WithParamInterface<model::curve_id_t>
 {
     authored_validator_specific_config_test_t()
     {
@@ -140,8 +139,8 @@ TEST_P(authored_validator_specific_config_test_t, leaves_specific_config_to_its_
 }
 
 INSTANTIATE_TEST_SUITE_P(curves, authored_validator_specific_config_test_t,
-    Values(model::curves::curve_id_t::synchronous, model::curves::curve_id_t::log_normal,
-        model::curves::curve_id_t::smooth_gain, model::curves::curve_id_t::saturating_ramp));
+    Values(model::curve_id_t::synchronous, model::curve_id_t::log_normal, model::curve_id_t::smooth_gain,
+        model::curve_id_t::saturating_ramp));
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

@@ -4,7 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "curve_preview_model.hpp"
-#include <crv/model/curves/curves.hpp>
+#include <crv/model/curves.hpp>
 #include <crv/test/test.hpp>
 #include <QtTest/QSignalSpy>
 
@@ -16,7 +16,7 @@ struct curve_preview_model_test_t : Test
     using scalar_t = float_t;
 
     composed_curve_t const curve
-        = model::curves::create_composed_curve<scalar_t>(model::curves::synchronous_config_t{}).value();
+        = model::create_composed_curve<scalar_t>(model::curves::synchronous_config_t{}).value();
     curve_preview_failure_t const failure{"failure"};
     curve_preview_failure_t const other_failure{"other failure"};
 

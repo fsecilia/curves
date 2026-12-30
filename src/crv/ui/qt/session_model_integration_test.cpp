@@ -137,19 +137,19 @@ TEST_P(session_model_invalid_curve_integration_test_t, failure_sends_nothing_and
 invalid_curve_case_t const invalid_curve_cases[] = {
     {"log_normal_zero_peak",
         [](model::curves_t& curves) {
-            curves.active.value(model::curves::curve_id_t::log_normal);
+            curves.active.value(model::curve_id_t::log_normal);
             std::get<1>(curves.configs).specific.accel_peak.value(0.0);
         },
         "Curve parameter accel_peak is outside the supported range."},
     {"saturating_ramp_limit_below_baseline",
         [](model::curves_t& curves) {
-            curves.active.value(model::curves::curve_id_t::saturating_ramp);
+            curves.active.value(model::curve_id_t::saturating_ramp);
             std::get<3>(curves.configs).specific.limit.value(0.5);
         },
         "Saturating ramp limit must be finite and above the baseline."},
     {"smooth_gain_reversed_gains",
         [](model::curves_t& curves) {
-            curves.active.value(model::curves::curve_id_t::smooth_gain);
+            curves.active.value(model::curve_id_t::smooth_gain);
             std::get<2>(curves.configs).specific.g_f.value(0.5);
         },
         "Smooth gain g_f must be finite and above g_t."},
@@ -189,7 +189,7 @@ TEST_P(session_model_quality_integration_test_t, converged_curve_reports_ordinar
 // The transition of this curve is much narrower than the minimum width, so only the segment around it is limited.
 TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a_warning)
 {
-    profile.curves.active.value(model::curves::curve_id_t::smooth_gain);
+    profile.curves.active.value(model::curve_id_t::smooth_gain);
     auto& smooth_gain = std::get<2>(profile.curves.configs).specific;
     smooth_gain.v_50.value(0.001);
     smooth_gain.elasticity.value(1000.0);
