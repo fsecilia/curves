@@ -131,6 +131,7 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(qt_ui PRIVATE
         -Wno-ctad-maybe-unsupported
         -Wno-extra-semi-stmt
+        -Wno-range-loop-bind-reference
     )
 endif()
 
