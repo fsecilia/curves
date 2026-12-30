@@ -28,10 +28,10 @@
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
-#include <crv/test/performance/fixed_text.hpp>
 #include <crv/test/performance/latency_summary.hpp>
 #include <crv/test/performance/performance.hpp>
 #include <crv/test/performance/stage_recorder.hpp>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <concepts>
@@ -59,6 +59,10 @@ struct measurement_settings_t
 {
     int_t warmup_count = 3;
     int_t sample_count = 21;
+
+    // Limits all constructions of one case. It is checked between them, so it cannot interrupt one. That is enough,
+    // because the assessment limit and the segment budget bound each construction.
+    duration_t time_limit = std::chrono::seconds{10};
 };
 
 enum class construction_outcome_t : uint8_t
@@ -66,17 +70,17 @@ enum class construction_outcome_t : uint8_t
     within_tolerance,
     tolerance_missed, // a spline was built, but the integration or the fit exceeds the production tolerance
     failed,
+    timed_out, // the time limit passed before every construction ran
 };
 
 /// measurements of one case in one interpretation
 ///
-/// A failed construction is attempted once, without a warmup. It has a time to failure in place of latency summaries.
+/// Only a completed case has latency summaries. A failed construction is attempted once, without a warmup, and has a
+/// time to failure instead. A case that times out has only a diagnostic.
 struct case_report_t
 {
-    using text_t = fixed_text_t<256>;
-
     construction_outcome_t outcome;
-    text_t diagnostic{}; // describes a miss or a failure
+    std::string diagnostic{}; // describes a miss, a failure, or a timeout
 
     std::array<latency_summary_t, construction_stage_count> stages{};
     latency_summary_t through_target{};
@@ -87,6 +91,12 @@ struct case_report_t
     duration_t time_to_failure{};
     std::optional<duration_t> time_to_target{}; // present if the target was complete before the failure
 
+    constexpr auto completed() const noexcept -> bool
+    {
+        using enum construction_outcome_t;
+        return outcome == within_tolerance || outcome == tolerance_missed;
+    }
+
     int_t quadrature_segment_count = 0; // zero for a gain, which is not integrated
     int_t spline_segment_count = 0;
     float_t max_spline_error = 0;
@@ -96,7 +106,6 @@ struct case_report_t
         return stages[static_cast<std::size_t>(stage)];
     }
 };
-static_assert(std::is_trivially_copyable_v<case_report_t>);
 
 // --------------------------------------------------------------------------------------------------------------------
 // diagnostics
@@ -349,6 +358,9 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
     auto gain = pipeline_t::gain_t{};
     auto const compile = graph_t::create_compiler(create_curve, typename graph_t::spline_factory_t{}, recorder);
 
+    auto const clock = steady_clock_t{};
+    auto const begin = clock();
+    auto slowest = duration_t{};
     auto constructions = std::vector<construction_times_t>{};
     auto quality = std::optional<quality_report_t>{};
     for (auto iteration = -settings.warmup_count; iteration < settings.sample_count; ++iteration)
@@ -364,7 +376,7 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
             using enum construction_stage_t;
             return {
                 .outcome = construction_outcome_t::failed,
-                .diagnostic = case_report_t::text_t{describe(result.error().detail)},
+                .diagnostic = describe(result.error().detail),
                 .failed_stage = times.last_stage,
                 .time_to_failure = times.total,
                 .time_to_target = times.last_stage == spline ? std::optional{times[target].finished} : std::nullopt,
@@ -373,6 +385,18 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
         if (quality && *quality != *result) throw std::runtime_error{"repeated constructions differ in quality"};
         quality = *result;
         if (iteration >= 0) constructions.push_back(times);
+
+        slowest = std::max(slowest, times.total);
+        if (iteration + 1 < settings.sample_count && clock() - begin >= settings.time_limit)
+        {
+            using milliseconds_t = std::chrono::duration<float_t, std::milli>;
+            return {
+                .outcome = construction_outcome_t::timed_out,
+                .diagnostic = std::format("{} of {} constructions finished; the slowest took {:.3f} ms",
+                    iteration + settings.warmup_count + 1, settings.sample_count + settings.warmup_count,
+                    milliseconds_t{slowest}.count()),
+            };
+        }
     }
 
     auto observation = typename probe_t::observation_t{};
@@ -386,7 +410,7 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
     auto const miss = detail::describe_tolerance_miss(*quality);
     auto report = case_report_t{
         .outcome = miss ? construction_outcome_t::tolerance_missed : construction_outcome_t::within_tolerance,
-        .diagnostic = case_report_t::text_t{miss.value_or("")},
+        .diagnostic = miss.value_or(""),
         .evaluation = observation.latency,
         .quadrature_segment_count = observation.quadrature_segment_count,
         .spline_segment_count = quality->spline.counts.total(),

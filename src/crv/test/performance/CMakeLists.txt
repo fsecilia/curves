@@ -9,8 +9,6 @@ add_executable(performance_test_curve_construction
     curve_construction_corpus.hpp
     curve_construction_measurement.hpp
     curve_construction_verification.cpp
-    fixed_text.hpp
-    isolated_run.hpp
     latency_summary.hpp
     performance.hpp
     stage_recorder.hpp

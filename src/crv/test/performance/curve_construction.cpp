@@ -9,10 +9,8 @@
 #include <crv/reflection/enum.hpp>
 #include <crv/test/performance/curve_construction_corpus.hpp>
 #include <crv/test/performance/curve_construction_measurement.hpp>
-#include <crv/test/performance/isolated_run.hpp>
 #include <charconv>
 #include <cstdlib>
-#include <expected>
 #include <functional>
 #include <iostream>
 #include <iterator>
@@ -30,7 +28,6 @@ struct options_t
 {
     measurement_settings_t settings{};
     int_t budget_ms = 50;
-    int_t timeout_ms = 10'000; // zero runs every case in this process, without a limit
     std::string_view filter{};
     std::optional<interpretation_t> interpretation{};
     bool list = false;
@@ -45,8 +42,7 @@ constexpr auto usage = std::string_view{
   --samples N              measured constructions per case (21)
   --warmup N               unmeasured constructions before them (3)
   --budget-ms N            interactive latency budget (50)
-  --timeout-ms N           limit for all constructions and evaluations of one case (10000)
-                           0 runs cases in this process without a limit, for profilers and debuggers
+  --timeout-ms N           limit for all constructions of one case, checked between them (10000)
 )"};
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -89,7 +85,8 @@ auto parse_options(std::span<char const* const> arguments) -> options_t
         else if (option == "--samples") options.settings.sample_count = parse_count(option, value, 1);
         else if (option == "--warmup") options.settings.warmup_count = parse_count(option, value, 0);
         else if (option == "--budget-ms") options.budget_ms = parse_count(option, value, 1);
-        else if (option == "--timeout-ms") options.timeout_ms = parse_count(option, value, 0);
+        else if (option == "--timeout-ms")
+            options.settings.time_limit = std::chrono::milliseconds{parse_count(option, value, 1)};
         else if (option == "--interpretation")
         {
             options.interpretation = reflection::from_string<interpretation_t>(value);
@@ -107,9 +104,7 @@ auto parse_options(std::span<char const* const> arguments) -> options_t
 struct result_t
 {
     std::string name; // case and interpretation
-    std::expected<case_report_t, isolated_run_error_t> report;
-
-    auto completed() const -> bool { return report && report->outcome != construction_outcome_t::failed; }
+    case_report_t report;
 };
 
 auto stage_name(construction_stage_t stage) -> std::string_view
@@ -130,26 +125,6 @@ auto dominant_stage(case_report_t const& report) -> construction_stage_t
 {
     auto const longest = std::ranges::max_element(report.stages, {}, &latency_summary_t::median);
     return static_cast<construction_stage_t>(std::ranges::distance(report.stages.begin(), longest));
-}
-
-auto describe(isolated_run_error_t const& error, options_t const& options) -> std::string
-{
-    switch (error.reason)
-    {
-        case isolated_run_error_reason_t::timed_out: return std::format("exceeded {} ms", options.timeout_ms);
-        case isolated_run_error_reason_t::signaled: return std::format("ended by signal {}", error.detail);
-        case isolated_run_error_reason_t::exited: return std::format("exited with status {}", error.detail);
-    }
-    std::unreachable();
-}
-
-auto run_case(construction_case_t const& construction_case, interpretation_t interpretation, options_t const& options)
-    -> result_t
-{
-    auto const measure = [&] { return construction_case.measure(interpretation, options.settings); };
-    auto name = std::format("{} {}", construction_case.name, reflection::to_string(interpretation).value());
-    if (options.timeout_ms == 0) return {.name = std::move(name), .report = measure()};
-    return {.name = std::move(name), .report = run_isolated(std::chrono::milliseconds{options.timeout_ms}, measure)};
 }
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -182,8 +157,7 @@ auto print_environment(options_t const& options) -> void
     std::cout << std::format(
         "samples:     {} after {} warmups\n", options.settings.sample_count, options.settings.warmup_count);
     std::cout << std::format("budget:      {} ms\n", options.budget_ms);
-    if (options.timeout_ms > 0) std::cout << std::format("timeout:     {} ms per case\n", options.timeout_ms);
-    else std::cout << "timeout:     none; cases share one process\n";
+    std::cout << std::format("timeout:     {:.0f} ms per case\n", milliseconds_t{options.settings.time_limit}.count());
     std::cout << std::format("evaluations: {} per batch\n\n",
         construction_graph_t<model::authored_curve_factory_t<float_t>>::probe_t::evaluation_count);
 }
@@ -202,17 +176,17 @@ auto print_table_header() -> void
                  "|---|---|---|---|---|---|---|---|---|---|---|---|\n";
 }
 
-auto print_row(result_t const& result) -> void
+/// prints the rest of a row that already names its case
+auto print_measurements(case_report_t const& report) -> void
 {
-    if (!result.completed())
+    if (!report.completed())
     {
-        std::cout << std::format("| {} | no result |||||||||||\n", result.name) << std::flush;
+        std::cout << " no result |||||||||||\n" << std::flush;
         return;
     }
 
     using enum construction_stage_t;
-    auto const& report = *result.report;
-    std::cout << std::format("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.2g} | {} |\n", result.name,
+    std::cout << std::format(" {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.2g} | {} |\n",
         format_latency<microseconds_t>(report[curve], 2), format_latency<microseconds_t>(report[critical_points], 2),
         format_latency<milliseconds_t>(report[target], 3), format_latency<milliseconds_t>(report[spline], 3),
         format_latency<milliseconds_t>(report.through_target, 3), format_latency<milliseconds_t>(report.total, 3),
@@ -252,16 +226,16 @@ auto rank_slowest(std::span<result_t const> results, latency_summary_t case_repo
     auto ranked = std::vector<std::pair<latency_summary_t, result_t const*>>{};
     for (auto const& result : results)
     {
-        if (result.completed()) ranked.emplace_back((*result.report).*latency, &result);
+        if (result.report.completed()) ranked.emplace_back(result.report.*latency, &result);
     }
     std::ranges::sort(ranked, std::ranges::greater{}, [](auto const& entry) { return entry.first.median; });
 
     auto lines = std::vector<std::string>{};
     for (auto const& [summary, result] : ranked | std::views::take(rank_count))
     {
-        auto const stage = dominant_stage(*result->report);
-        auto const share = 100.0 * milliseconds_t{(*result->report)[stage].median}.count()
-            / milliseconds_t{result->report->total.median}.count();
+        auto const stage = dominant_stage(result->report);
+        auto const share = 100.0 * milliseconds_t{result->report[stage].median}.count()
+            / milliseconds_t{result->report.total.median}.count();
         lines.push_back(std::format("{}: {} ms; largest stage is {}, {:.0f}% of the total", result->name,
             format_latency<milliseconds_t>(summary, 3), stage_name(stage), share));
     }
@@ -273,23 +247,23 @@ auto print_findings(std::span<result_t const> results, options_t const& options)
     auto const budget = std::chrono::milliseconds{options.budget_ms};
 
     print_section("over budget, by maximum latency", collect(results, [&](result_t const& result) -> line_t {
-        if (!result.completed() || result.report->total.max <= budget) return std::nullopt;
-        auto const& report = *result.report;
+        if (!result.report.completed() || result.report.total.max <= budget) return std::nullopt;
+        auto const& report = result.report;
         return std::format("{} ms through target{}, {} ms in total; largest stage is {}",
             format_latency<milliseconds_t>(report.through_target, 3),
             report.through_target.max > budget ? " (over)" : "", format_latency<milliseconds_t>(report.total, 3),
             stage_name(dominant_stage(report)));
     }));
     print_section("tolerance misses", collect(results, [](result_t const& result) -> line_t {
-        if (!result.report || result.report->outcome != construction_outcome_t::tolerance_missed) return std::nullopt;
-        return std::string{result.report->diagnostic.view()};
+        if (result.report.outcome != construction_outcome_t::tolerance_missed) return std::nullopt;
+        return result.report.diagnostic;
     }));
     print_section("construction failures", collect(results, [](result_t const& result) -> line_t {
-        if (!result.report || result.report->outcome != construction_outcome_t::failed) return std::nullopt;
-        auto const& report = *result.report;
+        if (result.report.outcome != construction_outcome_t::failed) return std::nullopt;
+        auto const& report = result.report;
         auto line = std::format("{} stage, after {:.3f} ms: {}",
             report.failed_stage ? stage_name(*report.failed_stage) : "no",
-            milliseconds_t{report.time_to_failure}.count(), report.diagnostic.view());
+            milliseconds_t{report.time_to_failure}.count(), report.diagnostic);
         if (report.time_to_target)
         {
             line += std::format(
@@ -297,19 +271,10 @@ auto print_findings(std::span<result_t const> results, options_t const& options)
         }
         return line;
     }));
-
-    auto const has_reason = [](result_t const& result, isolated_run_error_reason_t reason) {
-        return !result.report && result.report.error().reason == reason;
-    };
-    print_section("timeouts", collect(results, [&](result_t const& result) -> line_t {
-        if (!has_reason(result, isolated_run_error_reason_t::timed_out)) return std::nullopt;
-        return describe(result.report.error(), options);
+    print_section("timeouts", collect(results, [](result_t const& result) -> line_t {
+        if (result.report.outcome != construction_outcome_t::timed_out) return std::nullopt;
+        return result.report.diagnostic;
     }));
-    print_section("benchmark errors", collect(results, [&](result_t const& result) -> line_t {
-        if (result.report || has_reason(result, isolated_run_error_reason_t::timed_out)) return std::nullopt;
-        return describe(result.report.error(), options);
-    }));
-
     print_section("slowest through target", rank_slowest(results, &case_report_t::through_target));
     print_section("slowest in total", rank_slowest(results, &case_report_t::total));
 }
@@ -344,16 +309,17 @@ auto run(options_t const& options) -> int
         for (auto const interpretation : {interpretation_t::gain, interpretation_t::sensitivity})
         {
             if (options.interpretation && *options.interpretation != interpretation) continue;
-            results.push_back(run_case(entry, interpretation, options));
-            print_row(results.back());
+            auto name = std::format("{} {}", entry.name, reflection::to_string(interpretation).value());
+
+            // name the case first, so that one that crashes or throws can be identified
+            std::cout << std::format("| {} |", name) << std::flush;
+            auto report = entry.measure(interpretation, options.settings);
+            print_measurements(report);
+            results.push_back({.name = std::move(name), .report = std::move(report)});
         }
     }
     print_findings(results, options);
-
-    auto const is_benchmark_error = [](result_t const& result) {
-        return !result.report && result.report.error().reason != isolated_run_error_reason_t::timed_out;
-    };
-    return std::ranges::any_of(results, is_benchmark_error) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return EXIT_SUCCESS;
 }
 
 auto main(std::span<char const* const> arguments) -> int
@@ -369,7 +335,7 @@ auto main(std::span<char const* const> arguments) -> int
     }
     catch (std::exception const& exception)
     {
-        std::cerr << "benchmark failed: " << exception.what() << '\n';
+        std::cerr << "\nbenchmark failed: " << exception.what() << '\n';
         return EXIT_FAILURE;
     }
 }
