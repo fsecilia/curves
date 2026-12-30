@@ -56,8 +56,8 @@ template <std::floating_point scalar_t> struct hermite_converter_t
         auto const m1 = tangent(right_y);
         auto const dp = p1 - p0;
 
-        auto const a = -2.0 * dp + m0 + m1;
-        auto const b = 3.0 * dp - 2.0 * m0 - m1;
+        auto const a = scalar_t{-2} * dp + m0 + m1;
+        auto const b = scalar_t{3} * dp - scalar_t{2} * m0 - m1;
         auto const c = m0;
         auto const d = p0;
 

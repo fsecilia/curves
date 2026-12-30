@@ -50,10 +50,10 @@ template <std::floating_point real_t>
 constexpr auto to_params(synchronous_config_t const& config) -> synchronous_params_t<real_t>
 {
     return {
-        .motivity = config.motivity.value(),
-        .gamma = config.gamma.value(),
-        .smooth = config.smooth.value(),
-        .sync_speed = config.sync_speed.value(),
+        .motivity = static_cast<real_t>(config.motivity.value()),
+        .gamma = static_cast<real_t>(config.gamma.value()),
+        .smooth = static_cast<real_t>(config.smooth.value()),
+        .sync_speed = static_cast<real_t>(config.sync_speed.value()),
     };
 }
 

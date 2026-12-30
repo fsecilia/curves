@@ -314,7 +314,7 @@ public:
         // u^(1 + 2*k) = 3e/(M*r)
         // u = (3e/(M*r))^(1/(1 + 2*k))
         auto const epsilon = std::numeric_limits<real_t>::epsilon();
-        return pow(3.0 * epsilon / (real(M_) * real(r_)), real_t{1} / (1 + 2 * real(k_)));
+        return pow(real_t{3} * epsilon / (real(M_) * real(r_)), real_t{1} / (1 + 2 * real(k_)));
     }
 
     // find threshold near x=0 where 3rd derivative overflows to inf

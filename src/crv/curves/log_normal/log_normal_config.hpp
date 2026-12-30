@@ -70,10 +70,10 @@ constexpr auto to_params(log_normal_config_t const& config)
 {
     using std::numbers::pi_v;
 
-    auto const acceleration_peak = config.accel_peak.value();
-    auto const maximum_acceleration = config.max_accel.value();
-    auto const baseline = config.baseline.value();
-    auto const limit = config.limit.value();
+    auto const acceleration_peak = static_cast<real_t>(config.accel_peak.value());
+    auto const maximum_acceleration = static_cast<real_t>(config.max_accel.value());
+    auto const baseline = static_cast<real_t>(config.baseline.value());
+    auto const limit = static_cast<real_t>(config.limit.value());
 
     if (auto const error = find_log_normal_endpoint_error(baseline, limit))
     {

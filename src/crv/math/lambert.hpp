@@ -26,7 +26,7 @@ constexpr auto lambert_w0(value_t x) noexcept -> value_t
 
     // check domain for real results on principal branch
     if (x < negative_reciprocal_e) return std::numeric_limits<value_t>::quiet_NaN();
-    if (x == 0.0) return 0.0;
+    if (x == value_t{0}) return value_t{0};
 
     // initial guess: x for small values, ln(x) for large values
     auto w = (x < value_t{1.0}) ? x : log(x);
