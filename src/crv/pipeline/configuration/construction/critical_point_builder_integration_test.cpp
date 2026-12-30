@@ -10,6 +10,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/synchronous.hpp>
+#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/domain.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>

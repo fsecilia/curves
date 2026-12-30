@@ -8,8 +8,11 @@
 #include <crv/model/config.hpp>
 #include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/log_normal.hpp>
+#include <crv/model/curves/log_normal_config.hpp>
 #include <crv/model/curves/smooth_gain.hpp>
+#include <crv/model/curves/smooth_gain_config.hpp>
 #include <crv/model/curves/synchronous.hpp>
+#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/curves/traits.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>

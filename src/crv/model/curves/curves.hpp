@@ -12,10 +12,10 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/curves/log_normal.hpp>
-#include <crv/model/curves/saturating_ramp.hpp>
-#include <crv/model/curves/smooth_gain.hpp>
-#include <crv/model/curves/synchronous.hpp>
+#include <crv/model/curves/log_normal_config.hpp>
+#include <crv/model/curves/saturating_ramp_config.hpp>
+#include <crv/model/curves/smooth_gain_config.hpp>
+#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/reflection/enum.hpp>
 #include <crv/sequential_enum_name_map.hpp>
 #include <tuple>

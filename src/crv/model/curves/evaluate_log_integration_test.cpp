@@ -22,35 +22,66 @@ namespace {
 
 using scalar_t = float_t;
 
-/// creates the curve that a default config authors
-template <typename config_t> struct default_config_case_t
+struct power_law_case_t
 {
-    using curve_t = config_t::template curve_t<scalar_t>;
-    static auto create() -> curve_t { return curve_t::construct(to_params<scalar_t>(config_t{})).value(); }
+    using curve_t = power_law_t<scalar_t>;
+    static auto create() -> curve_t { return curve_t::construct({.unit_speed = 1.0, .power = 1.0}).value(); }
 };
 
-/// creates the default log-normal separately, because its conversion can fail
+struct synchronous_case_t
+{
+    using curve_t = synchronous_t<scalar_t>;
+    static auto create() -> curve_t
+    {
+        return curve_t::construct({.motivity = 1.5, .gamma = 1.0, .smooth = 0.5, .sync_speed = 5.0}).value();
+    }
+};
+
+/// slope peaks at 0.2, at an input of 5
 struct log_normal_case_t
 {
     using curve_t = log_normal_t<scalar_t>;
     static auto create() -> curve_t
     {
-        return curve_t::construct(to_params<scalar_t>(log_normal_config_t{}).value()).value();
+        return curve_t::construct(
+            {.baseline = 2.0 / 3.0, .limit = 1.5, .mu = 1.7094438137739196, .sigma = 0.31623709671671885})
+            .value();
     }
 };
 
-/// creates expm1 directly, because it has no config
+struct smooth_gain_case_t
+{
+    using curve_t = smooth_gain_t<scalar_t>;
+    static auto create() -> curve_t
+    {
+        return curve_t::construct({.g_t = 2.0 / 3.0, .g_f = 3.0 / 2.0, .v_50 = 5.0, .elasticity = 1.0}).value();
+    }
+};
+
 struct expm1_case_t
 {
     using curve_t = expm1_t<scalar_t>;
     static auto create() -> curve_t { return curve_t::construct({.speed_scale = 4.0}).value(); }
 };
 
-/// creates a reversed hyperbola directly, because it has no config
 struct reversed_hyperbola_case_t
 {
     using curve_t = reversed_hyperbola_t<scalar_t>;
     static auto create() -> curve_t { return curve_t::construct({.pole_speed = 4.0, .numerator = 3.0}).value(); }
+};
+
+struct saturating_ramp_case_t
+{
+    using curve_t = saturating_ramp_t<scalar_t>;
+    static auto create() -> curve_t
+    {
+        return curve_t::construct({.baseline = 1.0,
+                                      .limit = 1.5,
+                                      .slope = 0.1,
+                                      .sharpness = 1.0,
+                                      .profile = saturating_ramp_profile_t::exponential})
+            .value();
+    }
 };
 
 template <typename case_t> struct evaluate_log_test_t : Test
@@ -68,9 +99,8 @@ template <typename case_t> struct evaluate_log_test_t : Test
     static_assert(is_log_native_curve<curve_t, scalar_t>);
 };
 
-using cases_t = Types<default_config_case_t<power_law_config_t>, default_config_case_t<synchronous_config_t>,
-    log_normal_case_t, default_config_case_t<smooth_gain_config_t>, expm1_case_t, reversed_hyperbola_case_t,
-    default_config_case_t<saturating_ramp_config_t>>;
+using cases_t = Types<power_law_case_t, synchronous_case_t, log_normal_case_t, smooth_gain_case_t, expm1_case_t,
+    reversed_hyperbola_case_t, saturating_ramp_case_t>;
 TYPED_TEST_SUITE(evaluate_log_test_t, cases_t);
 
 TYPED_TEST(evaluate_log_test_t, scalar_matches_linear_coordinate)

@@ -336,25 +336,6 @@ TEST_F(model_curves_synchronous_critical_points_test_t, smooth_limits_leave_only
 }
 
 //
-// adapter
-//
-
-TEST(model_curves_synchronous_test, to_params_is_passthrough)
-{
-    auto const expected = params_t{.motivity = 2.0, .gamma = 3.0, .smooth = 0.33, .sync_speed = 5.0};
-
-    auto input = synchronous_config_t{};
-    input.motivity.value(expected.motivity);
-    input.gamma.value(expected.gamma);
-    input.smooth.value(expected.smooth);
-    input.sync_speed.value(expected.sync_speed);
-
-    auto const actual = to_params<real_t>(input);
-
-    EXPECT_EQ(expected, actual);
-}
-
-//
 // construction
 //
 

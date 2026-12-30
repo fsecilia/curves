@@ -129,9 +129,9 @@ INSTANTIATE_TEST_SUITE_P(offsets, onset_fade_domain_end_integration_test_t,
 // The input scale moves the cusp to 0.001 past the offset, about half way through the fade.
 TEST_F(onset_fade_curve_integration_test_t, keeps_scaled_cusp_inside_support)
 {
-    auto config = model::curves::synchronous_config_t{};
-    config.sync_speed.value(0.5);
-    auto const curve = synchronous_t::construct(model::curves::to_params<scalar_t>(config)).value();
+    using params_t = synchronous_t::params_t;
+    auto const curve
+        = synchronous_t::construct(params_t{.motivity = 1.5, .gamma = 1.0, .smooth = 0.5, .sync_speed = 0.5}).value();
     auto const sut = fade(offset<transitions::smoothstep_t>(curve, 1.0, 0.0, 500.0), 1.0);
     EXPECT_THAT(sut.critical_points(), Contains(DoubleNear(1.001, 1e-15)));
 }

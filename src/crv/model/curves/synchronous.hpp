@@ -9,14 +9,12 @@
 #include <crv/math/complex_traits.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/math/scalar_traits.hpp>
-#include <crv/model/curve_interpretation.hpp>
 #include <crv/model/curves/traits.hpp>
 #include <crv/model/domain.hpp>
-#include <crv/reflection/constraints.hpp>
-#include <crv/reflection/param.hpp>
 #include <cassert>
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <expected>
 #include <limits>
 #include <vector>
@@ -335,46 +333,5 @@ private:
     real_t u_cusp_threshold_;
     inline static real_t x_origin_limit_threshold_ = calc_x_origin_limit_threshold();
 };
-
-/// authored parameters of synchronous_t
-struct synchronous_config_t
-{
-    /// curve that this config authors, evaluated with scalar_t
-    template <typename scalar_t> using curve_t = synchronous_t<scalar_t>;
-
-    static constexpr auto default_interpretation = curve_interpretation_t::sensitivity;
-
-    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1.0, 1e3>> motivity{"motivity", 1.5};
-    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> gamma{"gamma", 1.0};
-    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1.0 / 16, 1.0>> smooth{"smooth", 0.5};
-    reflection::param_t<float_t, reflection::constraints::static_t<float_t, 1e-3, 1e3>> sync_speed{"sync_speed", 5.0};
-
-    template <typename self_t, typename inspector_t>
-    constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
-    {
-        self.motivity.reflect(inspector);
-        self.gamma.reflect(inspector);
-        self.smooth.reflect(inspector);
-        self.sync_speed.reflect(inspector);
-
-        return std::forward<inspector_t>(inspector);
-    }
-
-    constexpr auto operator==(synchronous_config_t const&) const noexcept -> bool = default;
-};
-
-/// converts from frontend config to implementation params
-///
-/// Synchronous only has one parameterization, so this is a passthrough.
-template <std::floating_point real_t>
-constexpr auto to_params(synchronous_config_t const& config) -> synchronous_params_t<real_t>
-{
-    return {
-        .motivity = config.motivity.value(),
-        .gamma = config.gamma.value(),
-        .smooth = config.smooth.value(),
-        .sync_speed = config.sync_speed.value(),
-    };
-}
 
 } // namespace crv::model::curves

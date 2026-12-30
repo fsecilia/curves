@@ -48,10 +48,16 @@ set(lib_files
     model/curves/curves.hpp
     model/curves/expm1.hpp
     model/curves/log_normal.hpp
+    model/curves/log_normal_config.hpp
     model/curves/power_law.hpp
+    model/curves/power_law_config.hpp
     model/curves/reversed_hyperbola.hpp
     model/curves/saturating_ramp.hpp
+    model/curves/saturating_ramp_config.hpp
+    model/curves/smooth_gain.hpp
+    model/curves/smooth_gain_config.hpp
     model/curves/synchronous.hpp
+    model/curves/synchronous_config.hpp
     model/curves/traits.hpp
     model/domain.hpp
     model/shaping/output_validated_curve.hpp
@@ -309,12 +315,17 @@ set(regression_test_files
     model/curves/authored_curve_test.cpp
     model/curves/concepts_test.cpp
     model/curves/expm1_test.cpp
+    model/curves/log_normal_config_test.cpp
     model/curves/log_normal_test.cpp
     model/curves/evaluate_log_integration_test.cpp
+    model/curves/smooth_gain_config_test.cpp
     model/curves/smooth_gain_test.cpp
+    model/curves/power_law_config_test.cpp
     model/curves/power_law_test.cpp
     model/curves/reversed_hyperbola_test.cpp
+    model/curves/saturating_ramp_config_test.cpp
     model/curves/saturating_ramp_test.cpp
+    model/curves/synchronous_config_test.cpp
     model/curves/synchronous_test.cpp
     model/curves/test.hpp
     model/curves/traits_test.cpp

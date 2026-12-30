@@ -15,11 +15,23 @@
 
 namespace crv::model::curves {
 
+auto operator<<(std::ostream& out, saturating_ramp_profile_t src) -> std::ostream&
+{
+    using enum saturating_ramp_profile_t;
+    switch (src)
+    {
+        case arctan: return out << "arctan";
+        case tanh: return out << "tanh";
+        case exponential: return out << "exponential";
+    }
+    return out << "invalid(" << static_cast<int_t>(src) << ")"; // rejection tests print these
+}
+
 template <std::floating_point real_t>
 auto operator<<(std::ostream& out, saturating_ramp_params_t<real_t> const& src) -> std::ostream&
 {
     return out << "{baseline = " << src.baseline << ", limit = " << src.limit << ", slope = " << src.slope
-               << ", sharpness = " << src.sharpness << ", profile = " << *reflection::to_string(src.profile) << "}";
+               << ", sharpness = " << src.sharpness << ", profile = " << src.profile << "}";
 }
 
 namespace {
@@ -441,7 +453,7 @@ INSTANTIATE_TEST_SUITE_P(params, model_curves_saturating_ramp_rejection_test_t, 
 
 struct model_curves_saturating_ramp_default_test_t : model_curves_saturating_ramp_test_t
 {
-    sut_t const sut = sut_t::construct(to_params<real_t>(saturating_ramp_config_t{})).value();
+    sut_t const sut = sut_t::construct(params_t{1.0, 1.5, 0.1, 1.0, profile_t::exponential}).value();
 };
 
 TEST_F(model_curves_saturating_ramp_default_test_t, input_domain_starts_at_zero)
@@ -457,23 +469,6 @@ TEST_F(model_curves_saturating_ramp_default_test_t, input_domain_ends_at_largest
 TEST_F(model_curves_saturating_ramp_default_test_t, has_no_interior_critical_points)
 {
     EXPECT_TRUE(sut.critical_points().empty());
-}
-
-//
-// adapter
-//
-
-TEST_F(model_curves_saturating_ramp_test_t, to_params_is_passthrough)
-{
-    auto const config = saturating_ramp_config_t{
-        .baseline{"baseline", 0.75},
-        .limit{"limit", 3.0},
-        .slope{"slope", 0.2},
-        .sharpness{"sharpness", 2.5},
-        .profile{"profile", profile_t::tanh},
-    };
-
-    EXPECT_EQ(to_params<real_t>(config), (params_t{0.75, 3.0, 0.2, 2.5, profile_t::tanh}));
 }
 
 } // namespace

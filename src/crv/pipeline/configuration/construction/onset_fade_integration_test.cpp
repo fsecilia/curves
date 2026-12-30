@@ -12,6 +12,7 @@
 #include <crv/model/curves/authored_curve.hpp>
 #include <crv/model/curves/power_law.hpp>
 #include <crv/model/curves/synchronous.hpp>
+#include <crv/model/curves/synchronous_config.hpp>
 #include <crv/model/shaping/construction/common_output_builder.hpp>
 #include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/model/shaping/domain_warp_curve.hpp>

@@ -101,18 +101,6 @@ TEST_F(smooth_gain_test_t, has_no_interior_critical_points)
     EXPECT_TRUE(sut.critical_points().empty());
 }
 
-TEST_F(smooth_gain_test_t, config_converts_to_params)
-{
-    auto const config = smooth_gain_config_t{
-        .g_t{"g_t", 0.75},
-        .g_f{"g_f", 3.0},
-        .v_50{"v_50", 12.0},
-        .elasticity{"elasticity", 1.25},
-    };
-
-    EXPECT_EQ(to_params<real_t>(config), (params_t{0.75, 3.0, 12.0, 1.25}));
-}
-
 //
 // construction
 //
