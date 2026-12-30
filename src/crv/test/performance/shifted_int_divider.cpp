@@ -13,6 +13,7 @@
 #include <iostream>
 #include <random>
 #include <vector>
+#include <x86intrin.h>
 
 namespace crv {
 namespace {

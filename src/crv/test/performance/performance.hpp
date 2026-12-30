@@ -5,7 +5,6 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
-#include <x86intrin.h>
 
 namespace crv {
 

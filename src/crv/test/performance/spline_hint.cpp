@@ -19,6 +19,7 @@
 #include <random>
 #include <string_view>
 #include <vector>
+#include <x86intrin.h>
 
 namespace crv {
 namespace {
