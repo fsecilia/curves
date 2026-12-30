@@ -9,11 +9,11 @@
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/fixed/io.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_cache_error.hpp>
 #include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/rule_error.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>

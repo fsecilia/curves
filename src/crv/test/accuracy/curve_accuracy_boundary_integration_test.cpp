@@ -5,8 +5,8 @@
 
 #include "curve_accuracy_boundary.hpp"
 #include <crv/curves/domain.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>

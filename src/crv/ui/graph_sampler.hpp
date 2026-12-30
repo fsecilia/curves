@@ -7,7 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <algorithm>
 #include <cmath>
 #include <expected>

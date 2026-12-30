@@ -6,7 +6,7 @@
 #include "input_affine_curve.hpp"
 #include <crv/curves/domain.hpp>
 #include <crv/curves/power_law/power_law.hpp>
-#include <crv/model/shaping/transforms/input_affine.hpp>
+#include <crv/shaping/transforms/input_affine.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>

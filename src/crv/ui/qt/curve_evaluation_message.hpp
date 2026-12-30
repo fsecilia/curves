@@ -6,7 +6,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/ui/qt/lib.hpp>
 #include <string>
 

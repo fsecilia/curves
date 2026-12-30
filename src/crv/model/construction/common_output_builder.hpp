@@ -9,11 +9,11 @@
 #include <crv/lib.hpp>
 #include <crv/curves/concepts.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/shaping/output_positioned_curve.hpp>
-#include <crv/model/shaping/output_scaled_curve.hpp>
-#include <crv/model/shaping/output_validated_curve.hpp>
-#include <crv/model/shaping/transforms/output_position.hpp>
-#include <crv/model/shaping/transforms/output_scale.hpp>
+#include <crv/shaping/output_positioned_curve.hpp>
+#include <crv/shaping/output_scaled_curve.hpp>
+#include <crv/shaping/output_validated_curve.hpp>
+#include <crv/shaping/transforms/output_position.hpp>
+#include <crv/shaping/transforms/output_scale.hpp>
 #include <cassert>
 #include <cmath>
 #include <concepts>

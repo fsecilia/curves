@@ -61,18 +61,6 @@ set(lib_files
     model/config_store.hpp
     model/construction/common_output_builder.hpp
     model/curves.hpp
-    model/shaping/output_validated_curve.hpp
-    model/shaping/critical_point_error.hpp
-    model/shaping/curve_evaluator.hpp
-    model/shaping/input_affine_curve.hpp
-    model/shaping/transforms/input_affine.hpp
-    model/shaping/domain_warp_curve.hpp
-    model/shaping/onset_fade_curve.hpp
-    model/shaping/transforms/domain_warp.hpp
-    model/shaping/transforms/onset_fade.hpp
-    model/shaping/limited_curve.hpp
-    model/shaping/shaped_curve.hpp
-    model/shaping/transforms/limiter.hpp
     overloaded.hpp
     pipeline/configuration/compiled_configuration.hpp
     pipeline/configuration/compiler.hpp
@@ -135,6 +123,22 @@ set(lib_files
     serialization/toml/unread_settings.hpp
     serialization/toml/writer_adapter.hpp
     serialization/writer.hpp
+    shaping/critical_point_error.hpp
+    shaping/curve_evaluator.hpp
+    shaping/domain_warp_curve.hpp
+    shaping/input_affine_curve.hpp
+    shaping/limited_curve.hpp
+    shaping/onset_fade_curve.hpp
+    shaping/output_positioned_curve.hpp
+    shaping/output_scaled_curve.hpp
+    shaping/output_validated_curve.hpp
+    shaping/shaped_curve.hpp
+    shaping/transforms/domain_warp.hpp
+    shaping/transforms/input_affine.hpp
+    shaping/transforms/limiter.hpp
+    shaping/transforms/onset_fade.hpp
+    shaping/transforms/output_position.hpp
+    shaping/transforms/output_scale.hpp
     spline/construction/curve_target.hpp
     spline/construction/curve_target_error.hpp
     spline/construction/error.hpp
@@ -331,27 +335,6 @@ set(regression_test_files
     model/config_store_integration_test.cpp
     model/config_test.cpp
     model/construction/common_output_builder_test.cpp
-    model/shaping/output_validated_curve_test.cpp
-    model/shaping/critical_point_error_test.cpp
-    model/shaping/curve_evaluator_test.cpp
-    model/shaping/input_affine_curve_test.cpp
-    model/shaping/input_affine_curve_integration_test.cpp
-    model/shaping/transforms/input_affine_test.cpp
-    model/shaping/output_scaled_curve_test.cpp
-    model/shaping/output_positioned_curve_test.cpp
-    model/shaping/transforms/output_scale_test.cpp
-    model/shaping/transforms/output_position_test.cpp
-    model/shaping/domain_warp_curve_test.cpp
-    model/shaping/domain_warp_curve_integration_test.cpp
-    model/shaping/onset_fade_curve_test.cpp
-    model/shaping/onset_fade_curve_integration_test.cpp
-    model/shaping/transforms/domain_warp_test.cpp
-    model/shaping/transforms/onset_fade_test.cpp
-    model/shaping/limited_curve_integration_test.cpp
-    model/shaping/limited_curve_test.cpp
-    model/shaping/transforms/limiter_test.cpp
-    model/shaping/transforms/limiter_transition_integration_test.cpp
-    model/shaping/shaped_curve_test.cpp
     overloaded_test.cpp
     pipeline/configuration/compiler_gain_accuracy_integration_test.cpp
     pipeline/configuration/compiler_test.cpp
@@ -424,6 +407,27 @@ set(regression_test_files
     serialization/toml/unread_settings_test.cpp
     serialization/toml/writer_adapter_test.cpp
     serialization/writer_test.cpp
+    shaping/critical_point_error_test.cpp
+    shaping/curve_evaluator_test.cpp
+    shaping/domain_warp_curve_integration_test.cpp
+    shaping/domain_warp_curve_test.cpp
+    shaping/input_affine_curve_integration_test.cpp
+    shaping/input_affine_curve_test.cpp
+    shaping/limited_curve_integration_test.cpp
+    shaping/limited_curve_test.cpp
+    shaping/onset_fade_curve_integration_test.cpp
+    shaping/onset_fade_curve_test.cpp
+    shaping/output_positioned_curve_test.cpp
+    shaping/output_scaled_curve_test.cpp
+    shaping/output_validated_curve_test.cpp
+    shaping/shaped_curve_test.cpp
+    shaping/transforms/domain_warp_test.cpp
+    shaping/transforms/input_affine_test.cpp
+    shaping/transforms/limiter_test.cpp
+    shaping/transforms/limiter_transition_integration_test.cpp
+    shaping/transforms/onset_fade_test.cpp
+    shaping/transforms/output_position_test.cpp
+    shaping/transforms/output_scale_test.cpp
     spline/construction/curve_target_error_test.cpp
     spline/construction/curve_target_test.cpp
     spline/construction/gain_tolerance_error_test.cpp

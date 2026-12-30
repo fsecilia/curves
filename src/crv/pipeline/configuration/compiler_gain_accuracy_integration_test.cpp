@@ -14,9 +14,9 @@
 #include <crv/model/config.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/curves.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>

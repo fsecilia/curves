@@ -10,7 +10,7 @@
 #include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/math/scalar_traits.hpp>
-#include <crv/model/shaping/critical_point_error.hpp>
+#include <crv/shaping/critical_point_error.hpp>
 #include <cassert>
 #include <cstddef>
 #include <utility>

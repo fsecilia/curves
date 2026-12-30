@@ -8,8 +8,8 @@
 #include <crv/lib.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/curves.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
-#include <crv/model/shaping/shaped_curve.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/shaping/shaped_curve.hpp>
 #include <crv/tuple.hpp>
 #include <crv/variant.hpp>
 #include <expected>

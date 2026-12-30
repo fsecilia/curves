@@ -14,11 +14,11 @@
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>

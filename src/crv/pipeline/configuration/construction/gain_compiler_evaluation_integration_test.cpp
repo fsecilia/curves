@@ -14,7 +14,6 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
@@ -22,6 +21,7 @@
 #include <crv/pipeline/control/session.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/quadrature/rules.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/spline_factory.hpp>

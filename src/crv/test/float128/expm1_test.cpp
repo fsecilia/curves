@@ -7,7 +7,7 @@
 #include "float128.hpp"
 #include <crv/curves/concepts.hpp>
 #include <crv/curves/expm1/expm1.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>

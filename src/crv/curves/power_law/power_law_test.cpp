@@ -5,7 +5,7 @@
 
 #include "power_law.hpp"
 #include <crv/curves/concepts.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <limits>

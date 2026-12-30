@@ -9,7 +9,7 @@
 #include <crv/curves/concepts.hpp>
 #include <crv/curves/domain.hpp>
 #include <crv/math/jet/jet.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <cassert>
 #include <cmath>
 #include <utility>

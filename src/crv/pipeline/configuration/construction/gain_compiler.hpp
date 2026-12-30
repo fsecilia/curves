@@ -10,8 +10,6 @@
 #include <crv/diagnostic_exception.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/config.hpp>
-#include <crv/model/shaping/critical_point_error.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
@@ -20,6 +18,8 @@
 #include <crv/quadrature/integral.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
+#include <crv/shaping/critical_point_error.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>

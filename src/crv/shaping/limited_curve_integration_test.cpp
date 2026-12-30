@@ -4,9 +4,9 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/curves/power_law/power_law.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
-#include <crv/model/shaping/limited_curve.hpp>
-#include <crv/model/shaping/transforms/limiter.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/shaping/limited_curve.hpp>
+#include <crv/shaping/transforms/limiter.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <crv/transitions/smoothstep.hpp>

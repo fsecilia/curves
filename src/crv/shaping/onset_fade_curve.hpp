@@ -9,7 +9,7 @@
 #include <crv/curves/concepts.hpp>
 #include <crv/curves/domain.hpp>
 #include <crv/math/scalar_traits.hpp>
-#include <crv/model/shaping/critical_point_error.hpp>
+#include <crv/shaping/critical_point_error.hpp>
 #include <cassert>
 #include <utility>
 #include <vector>

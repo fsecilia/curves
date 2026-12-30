@@ -13,12 +13,12 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
-#include <crv/model/shaping/curve_evaluator.hpp>
-#include <crv/model/shaping/domain_warp_curve.hpp>
-#include <crv/model/shaping/input_affine_curve.hpp>
-#include <crv/model/shaping/transforms/domain_warp.hpp>
-#include <crv/model/shaping/transforms/input_affine.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/shaping/domain_warp_curve.hpp>
+#include <crv/shaping/input_affine_curve.hpp>
+#include <crv/shaping/transforms/domain_warp.hpp>
+#include <crv/shaping/transforms/input_affine.hpp>
 #include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
