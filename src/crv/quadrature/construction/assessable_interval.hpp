@@ -36,7 +36,7 @@ constexpr auto require_assessable(classifies_geometry<scalar_t> auto const& inte
 {
     using enum adaptive_error_reason_t;
 
-    auto const reject = [=](adaptive_error_reason_t reason) {
+    auto const reject = [=] [[noreturn]] (adaptive_error_reason_t reason) {
         throw adaptive_exception_t<scalar_t>{
             adaptive_error_t<scalar_t>{.reason = reason, .left = left, .right = right}};
     };

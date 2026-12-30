@@ -39,7 +39,7 @@ template <std::floating_point t_scalar_t, typename t_parent_audit_t, typename t_
     constexpr auto operator()(auto const& integral, segment_t const& parent, refinement_t const& refinement,
         scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) const -> bool
     {
-        auto const reject = [&](adaptive_error_reason_t reason) {
+        auto const reject = [&] [[noreturn]] (adaptive_error_reason_t reason) {
             throw adaptive_exception_t<scalar_t>{
                 adaptive_error_t<scalar_t>{.reason = reason, .left = parent.left, .right = parent.right}};
         };

@@ -95,7 +95,7 @@ auto diagnostic_message(partition_error_t<scalar_t> const& diagnostic) -> std::s
 template <std::floating_point scalar_t> constexpr auto require_domain_end(scalar_t domain_end) -> void
 {
     using enum partition_error_reason_t;
-    auto const reject = [domain_end](partition_error_reason_t reason) {
+    auto const reject = [domain_end] [[noreturn]] (partition_error_reason_t reason) {
         throw partition_exception_t<scalar_t>{
             partition_error_t<scalar_t>{.reason = reason, .index = 0, .coordinate = domain_end}};
     };

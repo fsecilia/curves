@@ -70,7 +70,7 @@ auto diagnostic_message(spline_tolerance_error_t<scalar_t> const& diagnostic) ->
 template <std::floating_point scalar_t> constexpr auto admit_spline_tolerance(scalar_t tolerance) -> scalar_t
 {
     using enum spline_tolerance_error_reason_t;
-    auto const reject = [tolerance](spline_tolerance_error_reason_t reason) {
+    auto const reject = [tolerance] [[noreturn]] (spline_tolerance_error_reason_t reason) {
         throw spline_tolerance_exception_t<scalar_t>{
             spline_tolerance_error_t<scalar_t>{.reason = reason, .tolerance = tolerance}};
     };

@@ -169,7 +169,7 @@ private:
     static auto admit_domain_end(scalar_t domain_end) -> x_t
     {
         using enum domain_end_error_reason_t;
-        auto const reject = [domain_end](domain_end_error_reason_t reason) {
+        auto const reject = [domain_end] [[noreturn]] (domain_end_error_reason_t reason) {
             throw domain_end_exception_t<scalar_t>{
                 domain_end_error_t<scalar_t>{.reason = reason, .domain_end = domain_end}};
         };

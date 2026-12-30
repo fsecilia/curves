@@ -30,7 +30,8 @@ template <typename diagnostic_t> struct throw_diagnostic_t
 
     template <typename result_t, typename... args_t> operator Action<result_t(args_t...)>() const
     {
-        return [diagnostic = diagnostic](args_t...) -> result_t { throw diagnostic_exception_t{diagnostic}; };
+        return [diagnostic = diagnostic] [[noreturn]] (
+                   args_t...) -> result_t { throw diagnostic_exception_t{diagnostic}; };
     }
 };
 

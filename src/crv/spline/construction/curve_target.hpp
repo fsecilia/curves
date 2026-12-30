@@ -168,7 +168,7 @@ template <std::floating_point scalar_t>
 constexpr auto gain_tolerance_to_integral_tolerance(scalar_t domain_end, scalar_t gain_tolerance) -> scalar_t
 {
     using enum gain_tolerance_error_reason_t;
-    auto const reject = [=](gain_tolerance_error_reason_t reason) {
+    auto const reject = [=] [[noreturn]] (gain_tolerance_error_reason_t reason) {
         throw gain_tolerance_exception_t<scalar_t>{gain_tolerance_error_t<scalar_t>{
             .reason = reason, .domain_end = domain_end, .gain_tolerance = gain_tolerance}};
     };

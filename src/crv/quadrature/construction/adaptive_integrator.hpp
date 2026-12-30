@@ -114,7 +114,7 @@ private:
 
     static constexpr auto admit_arguments(scalar_t, scalar_t tolerance, int_t depth_limit) -> void
     {
-        admit_common_arguments(tolerance, depth_limit, [=](adaptive_argument_error_reason_t reason) {
+        admit_common_arguments(tolerance, depth_limit, [=] [[noreturn]] (adaptive_argument_error_reason_t reason) {
             throw adaptive_argument_exception_t<scalar_t>{adaptive_argument_error_t<scalar_t>{
                 .reason = reason, .tolerance = tolerance, .depth_limit = depth_limit}};
         });
@@ -124,7 +124,7 @@ private:
         scalar_t mean_tolerance, origin_allowance_t<scalar_t> const& origin_allowance) -> void
     {
         using enum adaptive_argument_error_reason_t;
-        auto const reject = [=](adaptive_argument_error_reason_t reason) {
+        auto const reject = [=] [[noreturn]] (adaptive_argument_error_reason_t reason) {
             throw adaptive_argument_exception_t<scalar_t>{adaptive_argument_error_t<scalar_t>{.reason = reason,
                 .tolerance = tolerance,
                 .depth_limit = depth_limit,
