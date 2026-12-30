@@ -127,12 +127,11 @@ auto integration_message(quality_report_t::integration_error_t const& error, sca
 
 auto quality_report_message(quality_report_t const& report) -> std::optional<status_message_t>
 {
-    auto const spline = spline_message(report.spline);
     auto const integration_excess = report.integration_excess();
-    if (!integration_excess) return spline;
+    if (!integration_excess) return spline_message(report.spline);
 
     auto text = integration_message(*integration_excess, report.spline.requested_tolerance);
-    if (spline) text += "\n\n" + spline->text;
+    if (auto const spline = spline_message(report.spline)) text += "\n\n" + spline->text;
     return status_message_t{.text = std::move(text), .severity = status_severity_t::warning};
 }
 

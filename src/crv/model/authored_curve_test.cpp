@@ -43,9 +43,8 @@ template <typename config_t> struct authored_curve_default_test_t : authored_cur
     /// converts a valid config, whether or not its conversion can fail
     static auto convert(config_t const& config) -> curve_t::params_t
     {
-        auto const params = to_params<scalar_t>(config);
-        if constexpr (requires { params.value(); }) return params.value();
-        else return params;
+        if constexpr (requires { to_params<scalar_t>(config).value(); }) return to_params<scalar_t>(config).value();
+        else return to_params<scalar_t>(config);
     }
 };
 

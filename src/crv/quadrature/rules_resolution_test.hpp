@@ -222,7 +222,7 @@ TYPED_TEST_P(quadrature_rule_resolution_test_t, operations_sample_identical_coor
     using scalar_t = TypeParam;
     auto const left = scalar_t{3};
     auto const right = this->step(left, 100);
-    auto sorted = [&](rule_operation_t operation) {
+    auto sorted = [&](rule_operation_t operation) -> std::vector<scalar_t> {
         auto result = this->samples(operation, left, right);
         std::ranges::sort(result);
         return result;

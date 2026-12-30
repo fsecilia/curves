@@ -577,7 +577,6 @@ set(shared_lib_kernel_cxx_options_clang
     -Wno-lifetime-safety-invalidation
     -Wno-lifetime-safety-suggestions
     -Wno-missing-prototypes
-    -Wno-nrvo
     -Wno-padded
     -Wno-reserved-macro-identifier
     -Wno-sign-conversion
