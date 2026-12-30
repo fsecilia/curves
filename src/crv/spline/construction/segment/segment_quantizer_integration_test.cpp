@@ -45,8 +45,8 @@ TEST_P(quantized_closed_endpoint_test_t, evaluates_both_closed_endpoints_exactly
 
 using x_t = segment_quantizer_integration_test_t::x_t;
 using scalar_t = segment_quantizer_integration_test_t::scalar_t;
-constexpr auto linear = std::ldexp(scalar_t{0.75}, x_t::frac_bits);
-constexpr auto quadratic = std::ldexp(scalar_t{0.75}, 2 * x_t::frac_bits);
+auto const linear = std::ldexp(scalar_t{0.75}, x_t::frac_bits);
+auto const quadratic = std::ldexp(scalar_t{0.75}, 2 * x_t::frac_bits);
 endpoint_case_t const endpoint_cases[] = {
     {{0.0, linear, 0.0, 0.0}, 0.0, x_t::literal(1), 0.75},
     {{0.0, linear, 1.0, 0.0}, 1.0, x_t::literal(1), 1.75},

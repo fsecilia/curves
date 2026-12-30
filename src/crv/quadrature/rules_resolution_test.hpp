@@ -19,6 +19,7 @@
 #include <crv/quadrature/rules.hpp>
 #include <crv/test/test.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <gmock/gmock.h>
 #include <limits>
@@ -48,7 +49,7 @@ template <typename t_scalar_t> struct quadrature_rule_resolution_test_t : Test
 
     // Observed for float32, float64, and float128 alike. Once the upper bound is far enough above 2, the interval
     // behaves like one inside a single binade.
-    static constexpr straddle_case_t straddle_cases[] = {
+    static constexpr auto straddle_cases = std::to_array<straddle_case_t>({
         {1, 234},
         {2, 233},
         {8, 227},
@@ -57,7 +58,7 @@ template <typename t_scalar_t> struct quadrature_rule_resolution_test_t : Test
         {59, 176},
         {60, 175},
         {117, 118},
-    };
+    });
 
     rule_t sut;
 

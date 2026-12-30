@@ -345,7 +345,6 @@ TEST_F(shaping_transforms_domain_warp_curve_apply_test_t,
 
 struct shaping_transforms_domain_warp_log_apply_test_t : Test
 {
-    static constexpr auto nan = std::numeric_limits<scalar_t>::quiet_NaN();
     static constexpr auto infinity = std::numeric_limits<scalar_t>::infinity();
 
     // releases over [1, 3], so log(width) is added to the logarithm that the transition returns
