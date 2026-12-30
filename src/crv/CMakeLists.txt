@@ -515,6 +515,7 @@ set(shared_lib_kernel_options
 
 # c++ options specific to lib
 set(lib_cxx_options
+    -ffp-contract=off
     -fsized-deallocation
 
     -Wdouble-promotion
