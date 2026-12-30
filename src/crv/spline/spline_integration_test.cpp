@@ -1276,7 +1276,7 @@ struct required_quantization_refinement_test_t : Test
     static constexpr auto origin = quantum;
     static constexpr auto split = origin + quantum;
     static constexpr auto end = split + quantum;
-    static constexpr auto delta = from_fixed<scalar_t>(quantum);
+    static inline auto const delta = from_fixed<scalar_t>(quantum);
     static constexpr auto baseline = scalar_t{1000};
     static constexpr auto increment = scalar_t{-3000};
 
@@ -1495,7 +1495,7 @@ struct spline_optional_floor_integration_test_t : Test
 
     // Small enough that the kink misses it at either floor, so that only the floor can stop refinement. The production
     // tolerance does not guarantee that.
-    static constexpr auto tolerance
+    static inline auto const tolerance
         = slope * from_fixed<scalar_t>(prospective_policy_t::subdivision_geometry_classifier_t::min_width) / 16;
 
     struct target_t
@@ -1882,7 +1882,6 @@ struct spline_steep_linear_gain_integration_test_t : Test
     static constexpr auto slope = scalar_t{3.5};
     static constexpr auto domain_end = scalar_t{base_policy_t::domain_end};
     static_assert(1 + slope * (domain_end - kink) < base_policy_t::y_limit);
-    static_assert(1 + slope * (domain_end - kink) + slope * domain_end > from_fixed<scalar_t>(max<y_t>()));
 
     // leaves room for ordinary production splines, which can slightly exceed the gain tolerance off the estimator; the
     // saturated spline measured 1.2
@@ -1936,6 +1935,12 @@ struct spline_steep_linear_gain_integration_test_t : Test
         return result;
     }
 };
+
+// a target that stays inside the format would not reproduce the saturation
+TEST_F(spline_steep_linear_gain_integration_test_t, transfer_slope_exceeds_gain_format)
+{
+    EXPECT_GT(1 + slope * (domain_end - kink) + slope * domain_end, from_fixed<scalar_t>(max<y_t>()));
+}
 
 TEST_F(spline_steep_linear_gain_integration_test_t, builds_within_segment_budget)
 {

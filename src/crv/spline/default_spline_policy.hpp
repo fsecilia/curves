@@ -94,7 +94,10 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     static_assert(sensitivity_gain_tolerance < spline_gain_tolerance);
 
     // Construction only queries curves at fixed coordinates, so the first positive query is one quantum.
-    static constexpr auto sensitivity_first_query = from_fixed<scalar_t>(x_t::literal(1));
+    //
+    // This is from_fixed(x_t::literal(1)), which is not a constant expression. The storage of 1 counts the quanta in
+    // it.
+    static constexpr auto sensitivity_first_query = scalar_t{1} / static_cast<scalar_t>(x_t{1}.value);
 
     // layout configuration
     static constexpr auto segment_layout = pipeline_config_t::segment_layout;

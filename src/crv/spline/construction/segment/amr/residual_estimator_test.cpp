@@ -82,7 +82,7 @@ TEST_F(spline_residual_maximum_test_t, identifies_maximum_error)
     constexpr auto domain_node = scalar_t{9.125};
     constexpr auto expected_max_scale = domain_node;
     constexpr auto expected_metric_error = domain_node * target_scale - domain_node * approximant_scale;
-    constexpr auto expected_weight = from_fixed<scalar_t>(midpoint) * weight;
+    auto const expected_weight = from_fixed<scalar_t>(midpoint) * weight;
 
     auto const actual = sut(target, approximant, left, midpoint, right);
     auto const expected = residual_t<scalar_t>{.metric_error = expected_metric_error,
@@ -552,9 +552,14 @@ struct spline_residual_estimator_storage_range_test_t : Test
     sut_t sut{.generate_nodes = {}, .measure_error = {}, .apply_weight = {}};
 };
 
+// the end rounds up when it is converted, to a value that its storage cannot hold
+TEST_F(spline_residual_estimator_storage_range_test_t, end_converts_to_a_scalar_above_its_storage)
+{
+    EXPECT_EQ(from_fixed<scalar_t>(end), 0x1p63);
+}
+
 TEST_F(spline_residual_estimator_storage_range_test_t, converts_largest_node_in_range)
 {
-    static_assert(from_fixed<scalar_t>(end) == 0x1p63);
     auto const interior = wide_x_t::literal(std::numeric_limits<int64_t>::max() - 1023);
     {
         InSequence sequence;

@@ -28,6 +28,14 @@ static_assert(geometry_classifier_t{}.min_width_at(policy_t::domain_end_fixed) =
 static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover) == geometry_classifier_t::min_width);
 static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover >> 1) == geometry_classifier_t::min_width >> 1);
 
+struct default_spline_policy_test_t : Test
+{};
+
+TEST_F(default_spline_policy_test_t, sensitivity_first_query_is_one_quantum)
+{
+    EXPECT_EQ(policy_t::sensitivity_first_query, from_fixed<policy_t::scalar_t>(policy_t::x_t::literal(1)));
+}
+
 struct segment_storage_layout_test_t : Test
 {
     policy_t::spline_t spline{};
