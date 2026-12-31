@@ -22,15 +22,4 @@ template <typename input_t, typename curve_t, typename output_t> struct shaped_c
     }
 };
 
-/// temporary standin builder that leaves the curve unchanged
-struct shaped_curve_builder_t
-{
-    template <typename curve_t> using result_t = curve_t;
-
-    template <typename curve_t> constexpr auto operator()(curve_t curve) const noexcept -> result_t<curve_t>
-    {
-        return curve;
-    }
-};
-
 } // namespace crv::shaping

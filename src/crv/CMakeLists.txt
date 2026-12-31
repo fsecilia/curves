@@ -57,7 +57,6 @@ set(lib_files
     math/polynomial.hpp
     math/stats.hpp
     model/authored_curve.hpp
-    model/composed_curve.hpp
     model/config.hpp
     model/config_store.hpp
     model/construction/authored_curve_builder.hpp
@@ -349,7 +348,6 @@ set(regression_test_files
     math/shifter_test.cpp
     math/stats_test.cpp
     model/authored_curve_test.cpp
-    model/composed_curve_test.cpp
     model/config_store_integration_test.cpp
     model/config_test.cpp
     model/construction/authored_curve_builder_integration_test.cpp
