@@ -7,7 +7,7 @@
 #include <crv/test/test.hpp>
 #include <stdexcept>
 
-namespace crv::spline {
+namespace crv::target {
 namespace {
 
 using scalar_t = float_t;
@@ -44,4 +44,4 @@ TEST_F(gain_tolerance_error_test_t, exception_carries_diagnostic_and_message)
 }
 
 } // namespace
-} // namespace crv::spline
+} // namespace crv::target

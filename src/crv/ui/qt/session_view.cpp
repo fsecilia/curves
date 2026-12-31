@@ -17,10 +17,10 @@
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/shaping/critical_point_error.hpp>
-#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/target/curve_target_error.hpp>
 #include <crv/ui/qt/authored_curve_message.hpp>
 #include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <cassert>
@@ -305,7 +305,7 @@ static auto antiderivative_error_message(antiderivative_error_t const& error) ->
 
 static auto target_gain_error_message(target_error_t const& error) -> QString
 {
-    using enum spline::curve_target_error_reason_t;
+    using enum target::curve_target_error_reason_t;
     switch (error.reason)
     {
         case input_tangent_not_finite:
@@ -329,7 +329,7 @@ static auto target_gain_error_message(target_error_t const& error) -> QString
 
 static auto target_transfer_error_message(target_error_t const& error) -> QString
 {
-    using enum spline::curve_target_error_reason_t;
+    using enum target::curve_target_error_reason_t;
     switch (error.reason)
     {
         case input_tangent_not_finite:
@@ -353,7 +353,7 @@ static auto target_transfer_error_message(target_error_t const& error) -> QStrin
 
 static auto target_error_message(target_error_t const& error) -> QString
 {
-    using enum spline::curve_target_operation_t;
+    using enum target::curve_target_operation_t;
     switch (error.operation)
     {
         case gain:

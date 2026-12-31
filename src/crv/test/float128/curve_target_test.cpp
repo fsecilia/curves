@@ -5,14 +5,14 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "float128.hpp"
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
 #include <limits>
 
-namespace crv::spline {
+namespace crv::target {
 namespace {
 
 struct float128_curve_target_test_t : Test
@@ -46,7 +46,7 @@ TEST_F(float128_curve_target_test_t, gain_transfer_accepts_product_beyond_float6
 {
     auto const gain = scalar_t{std::numeric_limits<float64_t>::max()};
     auto const target = gain_curve_target_t{constant_curve_t{gain}};
-    EXPECT_TRUE(sample_transfer(target, jet_t{256.0Q, 1.0Q}).y == (jet_t{256.0Q * gain, gain}));
+    EXPECT_TRUE(spline::sample_transfer(target, jet_t{256.0Q, 1.0Q}).y == (jet_t{256.0Q * gain, gain}));
 }
 
 TEST_F(float128_curve_target_test_t, gain_transfer_rejects_overflow_at_its_own_range)
@@ -85,4 +85,4 @@ TEST_F(float128_curve_target_test_t, message_describes_coordinate)
 }
 
 } // namespace
-} // namespace crv::spline
+} // namespace crv::target

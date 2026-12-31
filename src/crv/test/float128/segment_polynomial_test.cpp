@@ -5,11 +5,11 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "float128.hpp"
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/segment/amr/transfer_sample.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
@@ -59,7 +59,7 @@ struct float128_segment_polynomial_test_t : Test
     // fits a constant gain over the whole domain
     auto build(scalar_t gain) const -> interval_factory_t::result_t
     {
-        auto const target = gain_curve_target_t{constant_curve_t{gain}};
+        auto const target = target::gain_curve_target_t{constant_curve_t{gain}};
         auto const origin = sample_transfer(target, jet_t{0.0Q, 1.0Q});
         auto const subdomain = policy_t::subdomain_factory_t{}(target, origin, x_t{0}, policy_t::domain_end_fixed);
         return create_interval(target, subdomain);

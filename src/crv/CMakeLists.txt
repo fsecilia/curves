@@ -144,10 +144,7 @@ set(lib_files
     shaping/transforms/onset_fade.hpp
     shaping/transforms/output_position.hpp
     shaping/transforms/output_scale.hpp
-    spline/construction/curve_target.hpp
-    spline/construction/curve_target_error.hpp
     spline/construction/error.hpp
-    spline/construction/gain_tolerance_error.hpp
     spline/construction/residual_error.hpp
     spline/construction/segment_polynomial_error.hpp
     spline/construction/spline_partition.hpp
@@ -185,7 +182,10 @@ set(lib_files
     spline/construction/weight_functions/uniform.hpp
     spline/default_spline_policy.hpp
     spline/spline_factory.hpp
+    target/curve_target.hpp
+    target/curve_target_error.hpp
     target/default_target_policy.hpp
+    target/gain_tolerance_error.hpp
     transitions/concepts.hpp
     transitions/continuity.hpp
     transitions/factory.hpp
@@ -441,9 +441,6 @@ set(regression_test_files
     shaping/transforms/onset_fade_test.cpp
     shaping/transforms/output_position_test.cpp
     shaping/transforms/output_scale_test.cpp
-    spline/construction/curve_target_error_test.cpp
-    spline/construction/curve_target_test.cpp
-    spline/construction/gain_tolerance_error_test.cpp
     spline/construction/residual_error_test.cpp
     spline/construction/segment_polynomial_error_test.cpp
     spline/construction/spline_partition_test.cpp
@@ -498,7 +495,10 @@ set(regression_test_files
     spline/spline_test.cpp
     spline/tangent_extension_test.cpp
     spline/validator_test.cpp
+    target/curve_target_error_test.cpp
+    target/curve_target_test.cpp
     target/default_target_policy_test.cpp
+    target/gain_tolerance_error_test.cpp
     test/accuracy/curve_accuracy_boundary_integration_test.cpp
     test/accuracy/curve_accuracy_boundary_test.cpp
     test/performance/latency_summary_test.cpp

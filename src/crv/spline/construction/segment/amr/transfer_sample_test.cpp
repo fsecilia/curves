@@ -77,9 +77,9 @@ struct nonfinite_sample_case_t
 // the mock breaks the finite-result promise that the project's own targets make
 struct transfer_sample_admission_test_t : transfer_sample_exception_test_t, WithParamInterface<nonfinite_sample_case_t>
 {
-    using error_t = curve_target_error_t<scalar_t>;
+    using error_t = target::curve_target_error_t<scalar_t>;
 
-    static auto throws_error(curve_target_error_reason_t reason, curve_target_operation_t operation)
+    static auto throws_error(target::curve_target_error_reason_t reason, target::curve_target_operation_t operation)
     {
         return throws_diagnostic<error_t>(error_t{.reason = reason, .operation = operation, .coordinate = 3.0});
     }
@@ -89,7 +89,8 @@ TEST_P(transfer_sample_admission_test_t, rejects_scalar)
 {
     EXPECT_CALL(mock_target, transfer(TypedEq<scalar_t>(3.0))).WillOnce(Return(GetParam().value));
     EXPECT_THAT([&] { sample_transfer(mock_target, 3.0); },
-        throws_error(curve_target_error_reason_t::primal_not_finite, curve_target_operation_t::transfer));
+        throws_error(
+            target::curve_target_error_reason_t::primal_not_finite, target::curve_target_operation_t::transfer));
 }
 
 TEST_P(transfer_sample_admission_test_t, rejects_jet_primal)
@@ -97,7 +98,8 @@ TEST_P(transfer_sample_admission_test_t, rejects_jet_primal)
     auto const x = jet_t{3.0, 2.0};
     EXPECT_CALL(mock_target, transfer(TypedEq<jet_t>(x))).WillOnce(Return(jet_t{GetParam().value, 11.0}));
     EXPECT_THAT([&] { sample_transfer(mock_target, x); },
-        throws_error(curve_target_error_reason_t::primal_not_finite, curve_target_operation_t::transfer_jet));
+        throws_error(
+            target::curve_target_error_reason_t::primal_not_finite, target::curve_target_operation_t::transfer_jet));
 }
 
 TEST_P(transfer_sample_admission_test_t, rejects_jet_tangent)
@@ -105,7 +107,8 @@ TEST_P(transfer_sample_admission_test_t, rejects_jet_tangent)
     auto const x = jet_t{3.0, 2.0};
     EXPECT_CALL(mock_target, transfer(TypedEq<jet_t>(x))).WillOnce(Return(jet_t{7.0, GetParam().value}));
     EXPECT_THAT([&] { sample_transfer(mock_target, x); },
-        throws_error(curve_target_error_reason_t::tangent_not_finite, curve_target_operation_t::transfer_jet));
+        throws_error(
+            target::curve_target_error_reason_t::tangent_not_finite, target::curve_target_operation_t::transfer_jet));
 }
 
 nonfinite_sample_case_t const nonfinite_sample_cases[] = {

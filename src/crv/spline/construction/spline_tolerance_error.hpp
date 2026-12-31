@@ -28,7 +28,7 @@ enum class spline_tolerance_error_reason_t : uint8_t
 ///
 /// This is the AMR convergence tolerance on unweighted gain error. Zero is valid and leaves only the rounding-noise
 /// allowance. It is distinct from the strictly positive sensitivity quadrature gain tolerance in
-/// gain_tolerance_error_t.
+/// target::gain_tolerance_error_t.
 template <std::floating_point scalar_t> struct spline_tolerance_error_t
 {
     spline_tolerance_error_reason_t reason;

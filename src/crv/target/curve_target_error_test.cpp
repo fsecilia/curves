@@ -9,7 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace crv::spline {
+namespace crv::target {
 namespace {
 
 using scalar_t = float_t;
@@ -105,4 +105,4 @@ INSTANTIATE_TEST_SUITE_P(values, curve_target_nonfinite_result_test_t, ValuesIn(
     test_name_generator_t<nonfinite_result_case_t>{});
 
 } // namespace
-} // namespace crv::spline
+} // namespace crv::target

@@ -197,9 +197,9 @@ TEST_F(target_composition_integration_test_t, sensitivity_still_rejects_coordina
 
     ASSERT_TRUE(retained);
     EXPECT_THAT([&] { static_cast<void>(retained->gain(coordinate)); },
-        (throws_diagnostic<spline::curve_target_error_t<scalar_t>>(spline::curve_target_error_t<scalar_t>{
-            .reason = spline::curve_target_error_reason_t::coordinate_before_first_query,
-            .operation = spline::curve_target_operation_t::gain,
+        (throws_diagnostic<target::curve_target_error_t<scalar_t>>(target::curve_target_error_t<scalar_t>{
+            .reason = target::curve_target_error_reason_t::coordinate_before_first_query,
+            .operation = target::curve_target_operation_t::gain,
             .coordinate = coordinate})));
 }
 

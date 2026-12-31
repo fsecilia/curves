@@ -27,12 +27,12 @@
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/performance/latency_summary.hpp>
 #include <crv/test/performance/performance.hpp>
 #include <crv/test/performance/stage_recorder.hpp>
@@ -257,8 +257,8 @@ template <typename t_curve_factory_t> struct construction_graph_t
     using output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using critical_point_builder_t
         = model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>;
-    using gain_target_builder_t = spline::gain_curve_target_builder_t;
-    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using gain_target_builder_t = target::gain_curve_target_builder_t;
+    using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t = spline::spline_factory_t<policy_t, spline::spline_generator_factory_t<policy_t>>;
 
     using recorder_t = stage_recorder_t<steady_clock_t>;

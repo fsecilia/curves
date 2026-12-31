@@ -8,7 +8,7 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
-#include <crv/spline/construction/curve_target.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <array>
@@ -51,13 +51,13 @@ TEST_F(float128_adaptive_quadrature_test_t, rejects_invalid_tolerance)
 
 TEST_F(float128_adaptive_quadrature_test_t, rejects_gain_tolerance_at_its_own_range)
 {
-    using error_t = spline::gain_tolerance_error_t<scalar_t>;
+    using error_t = target::gain_tolerance_error_t<scalar_t>;
     EXPECT_THAT(
         [] {
-            static_cast<void>(spline::gain_tolerance_to_integral_tolerance(scalar_t{0.25Q}, limits_t::denorm_min()));
+            static_cast<void>(target::gain_tolerance_to_integral_tolerance(scalar_t{0.25Q}, limits_t::denorm_min()));
         },
         throws_diagnostic<error_t>(
-            Field(&error_t::reason, spline::gain_tolerance_error_reason_t::integral_tolerance_rounds_to_zero)));
+            Field(&error_t::reason, target::gain_tolerance_error_reason_t::integral_tolerance_rounds_to_zero)));
 }
 
 // only the left child of [0, 4] samples the spike at 1

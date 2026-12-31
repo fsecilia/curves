@@ -19,12 +19,12 @@
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/shaping/critical_point_error.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/spline/construction/spline_partition.hpp>
 #include <crv/spline/construction/spline_tolerance_error.hpp>
+#include <crv/target/curve_target_error.hpp>
 #include <concepts>
 #include <expected>
 #include <limits>
@@ -42,7 +42,7 @@ struct gain_compilation_error_t
             shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
             quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
             quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>,
-            spline::curve_target_error_t<scalar_t>, spline::segment_polynomial_error_t<scalar_t, x_t>,
+            target::curve_target_error_t<scalar_t>, spline::segment_polynomial_error_t<scalar_t, x_t>,
             spline::residual_error_t<scalar_t, x_t>, curve_error_t, admission_error_t>;
 
     detail_t detail;
@@ -126,7 +126,7 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
         {
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }
-        catch (spline::curve_target_exception_t<scalar_t> const& exception)
+        catch (target::curve_target_exception_t<scalar_t> const& exception)
         {
             return std::unexpected{error_t{.detail = exception.diagnostic()}};
         }

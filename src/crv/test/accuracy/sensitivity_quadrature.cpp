@@ -19,7 +19,7 @@
 #include <crv/quadrature/construction/evaluation_noise_allowance.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/target/default_target_policy.hpp>
 #include <crv/test/float128/float128.hpp>
 #include <algorithm>
@@ -458,7 +458,7 @@ struct recording_builder_factory_t
 };
 
 using recording_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t, recording_builder_factory_t>;
-using target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<recording_factory_t>;
+using target_builder_t = target::monotone_sensitivity_curve_target_builder_t<recording_factory_t>;
 
 // composes the sensitivity target as configuration::compiler_t does, apart from recording
 auto make_target_builder(std::vector<cell_t>& cells) -> target_builder_t

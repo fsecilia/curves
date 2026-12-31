@@ -14,11 +14,11 @@
 #include <crv/quadrature/antiderivative_error.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/spline/construction/spline/amr/refinement_report.hpp>
+#include <crv/target/curve_target_error.hpp>
 #include <concepts>
 #include <cstdlib>
 #include <iomanip>
@@ -153,7 +153,7 @@ template <std::floating_point scalar_t, is_fixed x_t> struct curve_accuracy_boun
                         << '\n';
             return EXIT_FAILURE;
         }
-        catch (spline::curve_target_exception_t<scalar_t> const& exception)
+        catch (target::curve_target_exception_t<scalar_t> const& exception)
         {
             auto const& diagnostic = exception.diagnostic();
             diagnostics << "Curve accuracy run aborted: curve target " << operation_name(diagnostic.operation) << ' '

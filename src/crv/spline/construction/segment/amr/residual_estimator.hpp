@@ -10,8 +10,8 @@
 #include <crv/algorithm.hpp>
 #include <crv/math/abs.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
-#include <crv/spline/construction/curve_target_error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
+#include <crv/target/curve_target_error.hpp>
 
 namespace crv::spline {
 
@@ -50,7 +50,7 @@ template <std::floating_point scalar_t> struct residual_t
 /// \pre left <= midpoint <= right
 /// \throws residual_exception_t<scalar_t, x_t> if a standard node is not strictly inside (0, 1), an approximation is
 /// not finite, a metric error or the weight is not finite and nonnegative, or the weighted error overflows
-/// \throws curve_target_exception_t<scalar_t> if the target returns a gain that is not finite
+/// \throws target::curve_target_exception_t<scalar_t> if the target returns a gain that is not finite
 template <std::floating_point scalar_t, typename node_generator_t, typename error_metric_t, typename weight_function_t>
 struct residual_estimator_t
 {
@@ -76,8 +76,8 @@ struct residual_estimator_t
             auto const approximation = require_finite_measurement(
                 approximant(domain_node), approximation_not_finite, left, right, domain_node);
             auto const coordinate = from_fixed<scalar_t>(domain_node);
-            auto const target_gain
-                = require_finite_result(target.gain(coordinate), curve_target_operation_t::gain, coordinate);
+            auto const target_gain = target::require_finite_result(
+                target.gain(coordinate), target::curve_target_operation_t::gain, coordinate);
             auto const metric_error = require_nonnegative_measurement(
                 measure_error(target_gain, approximation), metric_error_invalid, left, right, domain_node);
 

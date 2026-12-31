@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 /// \file
-/// \brief conditioned numerical views used to construct splines from authored curves
+/// \brief conditioned numerical views of authored curves, as gain and transfer
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #pragma once
@@ -11,8 +11,8 @@
 #include <crv/quadrature/mean_error.hpp>
 #include <crv/quadrature/partition.hpp>
 #include <crv/ranges.hpp>
-#include <crv/spline/construction/curve_target_error.hpp>
-#include <crv/spline/construction/gain_tolerance_error.hpp>
+#include <crv/target/curve_target_error.hpp>
+#include <crv/target/gain_tolerance_error.hpp>
 #include <array>
 #include <cmath>
 #include <concepts>
@@ -20,7 +20,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace crv::spline {
+namespace crv::target {
 
 /// conditioned target for a gain-authored curve
 ///
@@ -297,4 +297,4 @@ template <typename t_antiderivative_factory_t> struct monotone_sensitivity_curve
     }
 };
 
-} // namespace crv::spline
+} // namespace crv::target

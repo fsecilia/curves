@@ -26,9 +26,9 @@
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/test.hpp>
 #include <cmath>
 #include <expected>
@@ -90,7 +90,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using curve_factory_t = model::authored_curve_factory_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
-    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using point_builder_t
         = model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>;
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
@@ -117,7 +117,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
 
     using sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
-            point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
     using error_t = sut_t::error_t;
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
@@ -493,7 +493,7 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
 
     using unvalidated_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<unvalidated_curve_builder_t>,
-            point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
     unvalidated_sut_t const unvalidated_sut{
@@ -719,7 +719,7 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
         spline::spline_generator_factory_t<zero_tolerance_policy_t>>;
     using zero_tolerance_sut_t = gain_compiler_t<zero_tolerance_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
-            point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         zero_tolerance_factory_t>;
 
     zero_tolerance_sut_t const zero_tolerance_sut{
@@ -784,7 +784,7 @@ struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_te
 
     using unchecked_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
-            unchecked_point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            unchecked_point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
     std::vector<scalar_t> integration;
@@ -866,7 +866,7 @@ struct target_failure_case_t
 {
     char const* name;
     synthetic_evaluator_t evaluator;
-    spline::curve_target_error_t<scalar_t> error;
+    target::curve_target_error_t<scalar_t> error;
 };
 
 // Every sample of these curves is finite and passes shaped-output validation. Only multiplying by the coordinate can
@@ -902,12 +902,12 @@ TEST_P(gain_compiler_transfer_overflow_test_t, preserves_published_gain_and_reco
 auto transfer_overflow_cases() -> std::vector<target_failure_case_t>
 {
     using fixture_t = gain_compiler_synthetic_curve_test_t;
-    auto const transfer_error = [](spline::curve_target_error_reason_t reason, scalar_t coordinate) {
-        return spline::curve_target_error_t<scalar_t>{
-            .reason = reason, .operation = spline::curve_target_operation_t::transfer_jet, .coordinate = coordinate};
+    auto const transfer_error = [](target::curve_target_error_reason_t reason, scalar_t coordinate) {
+        return target::curve_target_error_t<scalar_t>{
+            .reason = reason, .operation = target::curve_target_operation_t::transfer_jet, .coordinate = coordinate};
     };
-    auto const primal = spline::curve_target_error_reason_t::primal_not_finite;
-    auto const tangent = spline::curve_target_error_reason_t::tangent_not_finite;
+    auto const primal = target::curve_target_error_reason_t::primal_not_finite;
+    auto const tangent = target::curve_target_error_reason_t::tangent_not_finite;
     auto const end = fixture_t::domain_end;
     auto const middle = fixture_t::midpoint;
 
@@ -1033,9 +1033,9 @@ TEST_P(gain_compiler_target_gain_failure_test_t, preserves_published_gain_and_re
 
     evaluator.scalar_defect_input = GetParam();
     evaluator.scalar_defect = inf_value;
-    auto const expected = error_t{.detail = spline::curve_target_error_t<scalar_t>{
-                                      .reason = spline::curve_target_error_reason_t::primal_not_finite,
-                                      .operation = spline::curve_target_operation_t::gain,
+    auto const expected = error_t{.detail = target::curve_target_error_t<scalar_t>{
+                                      .reason = target::curve_target_error_reason_t::primal_not_finite,
+                                      .operation = target::curve_target_operation_t::gain,
                                       .coordinate = GetParam(),
                                   }};
     EXPECT_EQ(unvalidated_sut(gain, curves), (unvalidated_sut_t::result_t{std::unexpected{expected}}));
@@ -1055,9 +1055,9 @@ TEST_F(gain_compiler_session_test_t, transfer_overflow_sends_nothing_and_correct
     evaluator.intercept = 1.8 * (max_value / domain_end);
 
     expect_failure_then_recovery(make_session(sut),
-        spline::curve_target_error_t<scalar_t>{
-            .reason = spline::curve_target_error_reason_t::primal_not_finite,
-            .operation = spline::curve_target_operation_t::transfer_jet,
+        target::curve_target_error_t<scalar_t>{
+            .reason = target::curve_target_error_reason_t::primal_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = domain_end,
         });
 }
@@ -1089,7 +1089,7 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
     struct cached_target_builder_t
     {
         using result_t
-            = spline::sensitivity_curve_target_result_t<spline::sensitivity_curve_target_t<antiderivative_t>>;
+            = target::sensitivity_curve_target_result_t<target::sensitivity_curve_target_t<antiderivative_t>>;
 
         scalar_t const* total_at_knot;
 
@@ -1106,7 +1106,7 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
 
     using cached_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
-            point_builder_t, spline::gain_curve_target_builder_t, cached_target_builder_t>,
+            point_builder_t, target::gain_curve_target_builder_t, cached_target_builder_t>,
         spline_factory_t>;
 
     scalar_t total_at_knot = knot;
@@ -1129,9 +1129,9 @@ TEST_F(gain_compiler_sensitivity_transfer_overflow_test_t, preserves_published_g
     auto const published = gain;
 
     total_at_knot = max_value;
-    auto const expected = error_t{.detail = spline::curve_target_error_t<scalar_t>{
-                                      .reason = spline::curve_target_error_reason_t::primal_not_finite,
-                                      .operation = spline::curve_target_operation_t::transfer_jet,
+    auto const expected = error_t{.detail = target::curve_target_error_t<scalar_t>{
+                                      .reason = target::curve_target_error_reason_t::primal_not_finite,
+                                      .operation = target::curve_target_operation_t::transfer_jet,
                                       .coordinate = knot,
                                   }};
     EXPECT_EQ(cached_sut(gain, curves), (cached_sut_t::result_t{std::unexpected{expected}}));
@@ -1262,7 +1262,7 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
     template <typename curve_t>
     using curve_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<knotted_curve_builder_t<curve_t>>,
-            point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
     template <typename curve_t>

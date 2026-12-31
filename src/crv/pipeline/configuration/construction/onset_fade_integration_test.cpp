@@ -26,10 +26,10 @@
 #include <crv/shaping/transforms/domain_warp.hpp>
 #include <crv/shaping/transforms/input_affine.hpp>
 #include <crv/shaping/transforms/onset_fade.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/test.hpp>
 #include <crv/transitions/smoothstep.hpp>
 #include <gmock/gmock.h>
@@ -75,8 +75,8 @@ struct onset_fade_integration_test_t : Test
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
             model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
                 model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>,
-                spline::gain_curve_target_builder_t,
-                spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>>,
+                target::gain_curve_target_builder_t,
+                target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>>,
             spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>;
 
         auto const compile = gain_compiler_t{

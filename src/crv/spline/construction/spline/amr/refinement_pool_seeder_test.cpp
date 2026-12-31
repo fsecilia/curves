@@ -221,7 +221,7 @@ INSTANTIATE_TEST_SUITE_P(partitions, spline_seed_admission_test_t, ValuesIn(seed
 // the strict mocks prove that neither sampling nor interval construction continues after a rejected sample
 struct spline_seed_sample_admission_test_t : spline_refinement_pool_seeder_test_t
 {
-    using error_t = curve_target_error_t<scalar_t>;
+    using error_t = target::curve_target_error_t<scalar_t>;
     using interval_result_t = std::expected<subdomain_t, interval_factory_t::error_t>;
 
     struct mock_target_t
@@ -265,8 +265,8 @@ TEST_F(spline_seed_sample_admission_test_t, rejected_origin_stops_seeding)
     EXPECT_CALL(mock_target, transfer(jet_t{0.0, 1.0})).WillOnce(Return(jet_t{0.0, inf}));
 
     EXPECT_THAT([&] { static_cast<void>(sample_sut(typestate_t{workspace}, mock_target, {x_t{4}})); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::tangent_not_finite,
-            .operation = curve_target_operation_t::transfer_jet,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::tangent_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = 0.0}));
     EXPECT_TRUE(workspace.refinement_pool.empty());
 }
@@ -281,8 +281,8 @@ TEST_F(spline_seed_sample_admission_test_t, rejected_midpoint_stops_seeding_afte
     EXPECT_CALL(mock_target, transfer(jet_t{10.0, 1.0})).WillOnce(Return(jet_t{inf, 1.0}));
 
     EXPECT_THAT([&] { static_cast<void>(sample_sut(typestate_t{workspace}, mock_target, {x_t{4}})); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
-            .operation = curve_target_operation_t::transfer_jet,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::primal_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = 10.0}));
     EXPECT_EQ(workspace.refinement_pool.size(), 1u);
 }

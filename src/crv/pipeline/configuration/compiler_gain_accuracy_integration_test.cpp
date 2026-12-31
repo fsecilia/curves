@@ -17,8 +17,8 @@
 #include <crv/model/curves.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/test.hpp>
 #include <crv/tuple.hpp>
 #include <algorithm>
@@ -77,7 +77,7 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using critical_point_builder_t
         = model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>;
-    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
     static constexpr auto off_estimator_fractions = std::array{scalar_t{1} / 8, scalar_t{2} / 8, scalar_t{3} / 8,
@@ -99,7 +99,7 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
         {
             case interpretation_t::gain:
             {
-                auto target = spline::gain_curve_target_builder_t{}(std::move(*shaped));
+                auto target = target::gain_curve_target_builder_t{}(std::move(*shaped));
                 return [target = std::move(target)](scalar_t x) { return target.gain(x); };
             }
             case interpretation_t::sensitivity:

@@ -23,11 +23,11 @@
 #include <crv/shaping/input_affine_curve.hpp>
 #include <crv/shaping/transforms/domain_warp.hpp>
 #include <crv/shaping/transforms/input_affine.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/spline_partition.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/test.hpp>
 #include <crv/transitions/smootherstep.hpp>
 #include <algorithm>
@@ -48,7 +48,7 @@ struct critical_point_builder_integration_test_t : Test
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using rule_t = antiderivative_factory_t::default_rule_t;
     using sut_t = model::construction::critical_point_builder_t<scalar_t, rule_t>;
-    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
@@ -83,7 +83,7 @@ struct critical_point_builder_integration_test_t : Test
     template <typename curve_t>
     using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<curve_t>, sut_t,
-            spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
+            target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
     static auto make_sensitivity_target_builder() -> sensitivity_target_builder_t

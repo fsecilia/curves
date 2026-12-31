@@ -7,10 +7,10 @@
 #include <crv/curves/domain.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -93,7 +93,7 @@ struct curve_accuracy_boundary_integration_test_t : Test
     // drives the real gain target and sweep runner through the executable's operation boundary
     auto sweep(bool fuzzed = false) -> void
     {
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const target = target::gain_curve_target_t{curve};
         auto const reference = [&target](scalar_t x) { return target.gain(x); };
         auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
             approximation_t{&mock_approximation}, reference, output};
@@ -203,7 +203,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_jet_failure_pres
         .WillOnce(throw_diagnostic_t{evaluation_failure(reason_t::nonfinite_derivative, midpoint)});
 
     auto const status = boundary([this] {
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const target = target::gain_curve_target_t{curve};
         auto approximation = policy_t::spline_t{};
         auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
         if (!construction) return report_construction_failure(diagnostics, construction.error());
@@ -257,7 +257,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_evaluator_detects_invali
         auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
     auto defect = std::numeric_limits<scalar_t>::quiet_NaN();
-    auto const target = spline::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
+    auto const target = target::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
     auto const reference = [&target](scalar_t x) { return target.gain(x); };
     auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
         approximation_t{&mock_approximation}, reference, output};
@@ -296,7 +296,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_gain_target_detects_over
         auto critical_points() const -> std::vector<scalar_t> { return {}; }
     };
     auto defect = std::numeric_limits<scalar_t>::infinity();
-    auto const target = spline::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
+    auto const target = target::gain_curve_target_t{shaping::curve_evaluator_t{evaluator_t{&defect}}};
     auto const reference = [&target](scalar_t x) { return target.gain(x); };
     auto const runner = accuracy_test_runner_t<approximation_t, decltype(reference), metrics_t>{
         approximation_t{&mock_approximation}, reference, output};
@@ -333,7 +333,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_transfer_overflo
         .WillOnce(Return(jet_t{1.0, std::numeric_limits<scalar_t>::max()}));
 
     auto const status = boundary([this] {
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const target = target::gain_curve_target_t{curve};
         auto approximation = policy_t::spline_t{};
         auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
         if (!construction) return report_construction_failure(diagnostics, construction.error());
@@ -361,7 +361,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, construction_polynomial_overf
     EXPECT_CALL(mock_curve, evaluate(jet_t{end, 1.0})).WillOnce(Return(jet_t{gain, 0.0}));
 
     auto const status = boundary([this] {
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const target = target::gain_curve_target_t{curve};
         auto approximation = policy_t::spline_t{};
         auto const construction = factory_t{}(approximation, target, policy_t::spline_gain_tolerance);
         if (!construction) return report_construction_failure(diagnostics, construction.error());
@@ -388,7 +388,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_quadrature_detects_inval
     };
     auto defect = scalar_t{2};
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const target = build_target(integrand_t{&defect}, scalar_t{4}).target;
     auto const reference = [&target](scalar_t x) { return target.gain(x); };
@@ -429,7 +429,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_detects_overf
     };
     constexpr auto max_value = std::numeric_limits<scalar_t>::max();
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const run_build = [&](integrand_t integrand) {
         return boundary([&] {
@@ -452,7 +452,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_detects_overf
 TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unsplittable_interval)
 {
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const knots = std::array{scalar_t{3}, std::nextafter(scalar_t{3}, scalar_t{4})};
 
@@ -469,7 +469,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unspl
 TEST_F(curve_accuracy_boundary_integration_test_t, real_refinement_reports_unresolved_interval)
 {
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const right = std::nextafter(std::nextafter(scalar_t{3}, scalar_t{4}), scalar_t{4});
     auto const knots = std::array{scalar_t{3}, right};
@@ -490,7 +490,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_cache_detects_overflowin
 {
     constexpr auto max_value = std::numeric_limits<scalar_t>::max();
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const run_build = [&](scalar_t height) {
         return boundary([&] {
@@ -516,7 +516,7 @@ TEST_F(curve_accuracy_boundary_integration_test_t, real_antiderivative_detects_i
 {
     auto defect = std::numeric_limits<scalar_t>::infinity();
     auto const build_target
-        = spline::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
             .build_antiderivative = {}, .gain_tolerance = 1e-10, .depth_limit = 8};
     auto const target
         = build_target([&](scalar_t x) { return x == scalar_t{0} ? defect : scalar_t{2}; }, scalar_t{4}).target;

@@ -377,11 +377,12 @@ struct spline_residual_estimator_gain_admission_test_t : spline_residual_estimat
     // the target's own diagnostic is kept, not converted to a residual diagnostic
     auto expect_target_rejection(x_t node) const -> void
     {
-        using target_error_t = curve_target_error_t<scalar_t>;
+        using target_error_t = target::curve_target_error_t<scalar_t>;
         EXPECT_THAT([&] { measure(); },
-            throws_diagnostic<target_error_t>(target_error_t{.reason = curve_target_error_reason_t::primal_not_finite,
-                .operation = curve_target_operation_t::gain,
-                .coordinate = from_fixed<scalar_t>(node)}));
+            throws_diagnostic<target_error_t>(
+                target_error_t{.reason = target::curve_target_error_reason_t::primal_not_finite,
+                    .operation = target::curve_target_operation_t::gain,
+                    .coordinate = from_fixed<scalar_t>(node)}));
     }
 };
 

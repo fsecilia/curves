@@ -93,7 +93,7 @@ TEST_F(spline_seed_subdomain_exception_test_t, second_new_sample_propagates_exce
 
 struct spline_seed_subdomain_admission_test_t : spline_seed_subdomain_exception_test_t
 {
-    using error_t = curve_target_error_t<scalar_t>;
+    using error_t = target::curve_target_error_t<scalar_t>;
 
     static constexpr auto inf = std::numeric_limits<scalar_t>::infinity();
 };
@@ -102,8 +102,8 @@ TEST_F(spline_seed_subdomain_admission_test_t, nonfinite_midpoint_stops_sampling
 {
     EXPECT_CALL(mock_target, transfer(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{inf, 1.0}));
     EXPECT_THAT([&] { sut_t{}(mock_target, left_sample, left, right); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
-            .operation = curve_target_operation_t::transfer_jet,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::primal_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = 3.0}));
 }
 
@@ -113,8 +113,8 @@ TEST_F(spline_seed_subdomain_admission_test_t, nonfinite_right_endpoint_is_rejec
     EXPECT_CALL(mock_target, transfer(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{3.0, 1.0}));
     EXPECT_CALL(mock_target, transfer(jet_t{5.0, 1.0})).WillOnce(Return(jet_t{5.0, inf}));
     EXPECT_THAT([&] { sut_t{}(mock_target, left_sample, left, right); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::tangent_not_finite,
-            .operation = curve_target_operation_t::transfer_jet,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::tangent_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = 5.0}));
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 /// \file
-/// \brief diagnostics for spline targets that cannot produce a finite gain or transfer
+/// \brief diagnostics for targets that cannot produce a finite gain or transfer
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #pragma once
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crv::spline {
+namespace crv::target {
 
 /// identifies the target quantity that was requested
 enum class curve_target_operation_t : uint8_t
@@ -128,4 +128,4 @@ constexpr auto require_finite_result(jet_t<scalar_t> result, curve_target_operat
     return result;
 }
 
-} // namespace crv::spline
+} // namespace crv::target

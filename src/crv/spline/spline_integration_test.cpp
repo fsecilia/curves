@@ -6,13 +6,13 @@
 #include <crv/math/abs.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/spline/validator.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <algorithm>
@@ -225,7 +225,7 @@ TEST_F(spline_fixed_residual_integration_test_t, measures_closed_endpoint_error_
 
 TEST(spline_factory_integration_test, gain_authored_fractional_power_returns_gain_without_near_zero_transfer_division)
 {
-    auto const target = gain_curve_target_t{fractional_power_t{.alpha = 0.5}};
+    auto const target = target::gain_curve_target_t{fractional_power_t{.alpha = 0.5}};
     auto const spline = build_spline(target);
 
     expect_gain_matches_target(spline, target, scalar_t{1.5} * policy_t::spline_gain_tolerance);
@@ -235,11 +235,12 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
 {
     auto const alpha = scalar_t{0.5};
     auto const curve = fractional_power_t{.alpha = alpha};
-    auto const built_target = sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
-        .build_antiderivative = quadrature::antiderivative_factory_t<scalar_t>{},
-        .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
-        .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
-    }(curve, scalar_t{policy_t::domain_end});
+    auto const built_target
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = quadrature::antiderivative_factory_t<scalar_t>{},
+            .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+            .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
+        }(curve, scalar_t{policy_t::domain_end});
     ASSERT_FALSE(built_target.refinement_limited);
 
     auto const spline = build_spline(built_target.target);
@@ -256,7 +257,7 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
 struct monotone_sensitivity_curve_target_integration_test_t : Test
 {
     using factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
-    monotone_sensitivity_curve_target_builder_t<factory_t> const build_target{
+    target::monotone_sensitivity_curve_target_builder_t<factory_t> const build_target{
         .build_antiderivative = factory_t{},
         .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
         .first_query = policy_t::target_policy_t::sensitivity_first_query,
@@ -288,11 +289,12 @@ TEST(sensitivity_curve_target_integration_test,
     auto constexpr gain_tolerance = scalar_t{1e-9};
     auto constexpr depth_limit = int_t{64};
 
-    auto const build_target = sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
-        .build_antiderivative = quadrature::antiderivative_factory_t<scalar_t>{},
-        .gain_tolerance = gain_tolerance,
-        .depth_limit = depth_limit,
-    };
+    auto const build_target
+        = target::sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
+            .build_antiderivative = quadrature::antiderivative_factory_t<scalar_t>{},
+            .gain_tolerance = gain_tolerance,
+            .depth_limit = depth_limit,
+        };
     auto const result = build_target(curve, domain_end);
     auto const& target = result.target;
 
@@ -349,11 +351,11 @@ struct sensitivity_curve_target_rounding_test_t : Test
     using antiderivative_t = factory_t::antiderivative_t<integrand_t>;
     using cache_t = antiderivative_t::cache_t;
     using integral_t = antiderivative_t::integral_t;
-    using error_t = curve_target_error_t<scalar_t>;
+    using error_t = target::curve_target_error_t<scalar_t>;
 
     static constexpr auto max_value = std::numeric_limits<scalar_t>::max();
 
-    sensitivity_curve_target_t<antiderivative_t> const sut{
+    target::sensitivity_curve_target_t<antiderivative_t> const sut{
         antiderivative_t{integral_t{integrand_t{}, {}}, cache_t{{0.0, 3.0}, {0.0, max_value}}}};
 };
 
@@ -365,22 +367,22 @@ TEST_F(sensitivity_curve_target_rounding_test_t, cached_mean_is_finite)
 TEST_F(sensitivity_curve_target_rounding_test_t, scalar_transfer_overflow_is_rejected)
 {
     EXPECT_THAT([&] { static_cast<void>(sut.transfer(3.0)); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
-            .operation = curve_target_operation_t::transfer,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::primal_not_finite,
+            .operation = target::curve_target_operation_t::transfer,
             .coordinate = 3.0}));
 }
 
 TEST_F(sensitivity_curve_target_rounding_test_t, jet_transfer_overflow_is_rejected)
 {
     EXPECT_THAT([&] { static_cast<void>(sut.transfer(jet_t<scalar_t>{3.0, 1.0})); },
-        throws_diagnostic<error_t>(error_t{.reason = curve_target_error_reason_t::primal_not_finite,
-            .operation = curve_target_operation_t::transfer_jet,
+        throws_diagnostic<error_t>(error_t{.reason = target::curve_target_error_reason_t::primal_not_finite,
+            .operation = target::curve_target_operation_t::transfer_jet,
             .coordinate = 3.0}));
 }
 
 TEST(spline_factory_integration_test, knot_ownership_and_tail_are_continuous_in_gain_space)
 {
-    auto const target = gain_curve_target_t{fractional_power_t{.alpha = 0.5}};
+    auto const target = target::gain_curve_target_t{fractional_power_t{.alpha = 0.5}};
     auto const spline = build_spline(target);
     auto const knot = to_fixed<x_t>(scalar_t{7.123456789});
     auto const before = x_t::literal(knot.value - 1);
@@ -1112,7 +1114,7 @@ struct spline_generator_target_exception_integration_test_t : spline_generator_r
 TEST_F(spline_generator_target_exception_integration_test_t, gain_origin_transfer_exception_preserves_destination)
 {
     auto const failure = exception_t{107, 0.0};
-    auto const target = gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = failure, .jet_failure = {}}};
+    auto const target = target::gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = failure, .jet_failure = {}}};
     expect_exception_and_reuse(target, {x_t{8}}, failure);
 }
 
@@ -1120,8 +1122,8 @@ TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_seed_mi
 {
     // The first interval [0, 8] has already been seeded when the second midpoint is evaluated.
     auto const failure = exception_t{109, 132.0};
-    auto const target
-        = sensitivity_curve_target_t{antiderivative_t{.gain = {}, .mean_failure = {}, .derivative_failure = failure}};
+    auto const target = target::sensitivity_curve_target_t{
+        antiderivative_t{.gain = {}, .mean_failure = {}, .derivative_failure = failure}};
     expect_exception_and_reuse(target, {x_t{8}}, failure);
 }
 
@@ -1133,7 +1135,7 @@ TEST_F(spline_generator_target_exception_integration_test_t, gain_seed_residual_
     auto const node = left + to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(width));
     auto const interior_failure = exception_t{113, from_fixed<scalar_t>(node)};
     auto const interior_target
-        = gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = interior_failure, .jet_failure = {}}};
+        = target::gain_curve_target_t{curve_t{.gain = {}, .scalar_failure = interior_failure, .jet_failure = {}}};
     expect_exception_and_reuse(interior_target, {left}, interior_failure);
 }
 
@@ -1143,8 +1145,8 @@ TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_seed_re
     auto const width = policy_t::domain_end_fixed - left;
     auto const node = left + to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(width));
     auto const failure = exception_t{127, from_fixed<scalar_t>(node)};
-    auto const target
-        = sensitivity_curve_target_t{antiderivative_t{.gain = {}, .mean_failure = failure, .derivative_failure = {}}};
+    auto const target = target::sensitivity_curve_target_t{
+        antiderivative_t{.gain = {}, .mean_failure = failure, .derivative_failure = {}}};
     expect_exception_and_reuse(target, {left}, failure);
 }
 
@@ -1153,7 +1155,7 @@ TEST_F(spline_generator_target_exception_integration_test_t, gain_child_midpoint
     // With no interior knots, the initial transfer samples are at 0, 128, and 256.
     // The jet at 64 is only sampled when the production refiner bisects that initial interval.
     auto const failure = exception_t{131, 64.0};
-    auto const target = gain_curve_target_t{
+    auto const target = target::gain_curve_target_t{
         curve_t{.gain = {.cubic_coefficient = 0.25}, .scalar_failure = {}, .jet_failure = failure}};
     expect_exception_and_reuse(target, {}, failure);
 }
@@ -1161,7 +1163,7 @@ TEST_F(spline_generator_target_exception_integration_test_t, gain_child_midpoint
 TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_child_midpoint_exception_preserves_destination)
 {
     auto const failure = exception_t{137, 192.0};
-    auto const target = sensitivity_curve_target_t{
+    auto const target = target::sensitivity_curve_target_t{
         antiderivative_t{.gain = {.cubic_coefficient = 0.25}, .mean_failure = {}, .derivative_failure = failure}};
     expect_exception_and_reuse(target, {}, failure);
 }
@@ -1172,7 +1174,7 @@ TEST_F(spline_generator_target_exception_integration_test_t, gain_child_residual
     auto const half = policy_t::domain_end_fixed >> 1;
     auto const node = to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(half));
     auto const failure = exception_t{139, from_fixed<scalar_t>(node)};
-    auto const target = gain_curve_target_t{
+    auto const target = target::gain_curve_target_t{
         curve_t{.gain = {.cubic_coefficient = 0.25}, .scalar_failure = failure, .jet_failure = {}}};
     expect_exception_and_reuse(target, {}, failure);
 }
@@ -1182,7 +1184,7 @@ TEST_F(spline_generator_target_exception_integration_test_t, sensitivity_child_r
     auto const half = policy_t::domain_end_fixed >> 1;
     auto const node = to_fixed<x_t>(policy_t::node_generator_t{}().front() * from_fixed<scalar_t>(half));
     auto const failure = exception_t{149, from_fixed<scalar_t>(node)};
-    auto const target = sensitivity_curve_target_t{
+    auto const target = target::sensitivity_curve_target_t{
         antiderivative_t{.gain = {.cubic_coefficient = 0.25}, .mean_failure = failure, .derivative_failure = {}}};
     expect_exception_and_reuse(target, {}, failure);
 }
@@ -1211,7 +1213,7 @@ struct spline_generator_quadrature_exception_integration_test_t : spline_generat
     };
 
     using factory_t = quadrature::antiderivative_factory_t<scalar_t>;
-    sensitivity_curve_target_builder_t<factory_t> build_target{
+    target::sensitivity_curve_target_builder_t<factory_t> build_target{
         .build_antiderivative = factory_t{},
         .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
         .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
@@ -1619,12 +1621,12 @@ struct spline_near_origin_power_integration_test_t : TestWithParam<near_origin_p
 
     auto build_gain() -> generator_t::result_t
     {
-        return build(gain_curve_target_t{fractional_power_t{.alpha = alpha}});
+        return build(target::gain_curve_target_t{fractional_power_t{.alpha = alpha}});
     }
 
     auto build_sensitivity() -> generator_t::result_t
     {
-        auto const built = monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>{
+        auto const built = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>{
             .build_antiderivative = antiderivative_factory_t{},
             .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
             .first_query = policy_t::target_policy_t::sensitivity_first_query,

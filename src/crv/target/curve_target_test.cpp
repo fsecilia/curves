@@ -15,7 +15,7 @@
 #include <ranges>
 #include <vector>
 
-namespace crv::spline {
+namespace crv::target {
 namespace {
 
 using scalar_t = float_t;
@@ -916,4 +916,4 @@ TEST(curve_target_sensitivity_test, builder_scales_gain_tolerance_into_integral_
 }
 
 } // namespace
-} // namespace crv::spline
+} // namespace crv::target

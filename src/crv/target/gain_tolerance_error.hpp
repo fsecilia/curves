@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crv::spline {
+namespace crv::target {
 
 enum class gain_tolerance_error_reason_t : uint8_t
 {
@@ -62,4 +62,4 @@ auto diagnostic_message(gain_tolerance_error_t<scalar_t> const& diagnostic) -> s
         diagnostic.domain_end, error_name(diagnostic.reason));
 }
 
-} // namespace crv::spline
+} // namespace crv::target

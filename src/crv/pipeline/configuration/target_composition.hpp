@@ -14,7 +14,7 @@
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
-#include <crv/spline/construction/curve_target.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/target/default_target_policy.hpp>
 
 namespace crv::pipeline::configuration {
@@ -38,12 +38,12 @@ private:
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using quadrature_rule_t = antiderivative_factory_t::default_rule_t;
     using critical_point_builder_t = model::construction::critical_point_builder_t<scalar_t, quadrature_rule_t>;
-    using gain_target_builder_t = spline::gain_curve_target_builder_t;
-    using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
+    using gain_target_builder_t = target::gain_curve_target_builder_t;
+    using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
 
-    // These limits are fixed here and proven valid, so a target cannot fail with spline::gain_tolerance_error_t or
+    // These limits are fixed here and proven valid, so a target cannot fail with target::gain_tolerance_error_t or
     // quadrature::adaptive_argument_error_t.
-    static_assert(spline::gain_tolerance_to_integral_tolerance(
+    static_assert(target::gain_tolerance_to_integral_tolerance(
                       scalar_t{policy_t::domain_end}, policy_t::sensitivity_gain_tolerance)
         > scalar_t{0});
     static_assert(policy_t::sensitivity_depth_limit >= int_t{0});

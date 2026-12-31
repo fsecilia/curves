@@ -7,9 +7,9 @@
 #include <crv/pipeline/configuration/candidate.hpp>
 #include <crv/pipeline/configuration/committer.hpp>
 #include <crv/pipeline/configuration/transaction.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/test.hpp>
 #include <array>
 #include <concepts>
@@ -53,7 +53,7 @@ struct pipeline_integration_test_t : Test
 
         auto result = spline_t{};
         auto const report = factory_t{}(
-            result, spline::gain_curve_target_t{curve}, spline_policy_t::spline_gain_tolerance, std::vector<speed_t>{});
+            result, target::gain_curve_target_t{curve}, spline_policy_t::spline_gain_tolerance, std::vector<speed_t>{});
         EXPECT_EQ(report.value().excess, std::nullopt);
         return result;
     }

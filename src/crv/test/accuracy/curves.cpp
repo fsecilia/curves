@@ -5,12 +5,12 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/composed_curve.hpp>
-#include <crv/spline/construction/curve_target.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <crv/target/curve_target.hpp>
 #include <crv/test/accuracy/accuracy_test_runner.hpp>
 #include <crv/test/accuracy/curve_accuracy_boundary.hpp>
 #include <cmath>
@@ -53,7 +53,7 @@ struct curves_test_t
         curve_config.smooth.value(0.25);
         curve_config.sync_speed.value(0.75);
         auto const curve = model::create_composed_curve<reference_float_t>(curve_config).value();
-        auto const target = spline::gain_curve_target_t{curve};
+        auto const target = target::gain_curve_target_t{curve};
         auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
         auto approx_impl = impl_t{};
