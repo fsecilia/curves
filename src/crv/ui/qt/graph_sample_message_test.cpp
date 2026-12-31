@@ -72,7 +72,7 @@ graph_sample_message_case_t const graph_sample_message_cases[] = {
     {"nonfinite_sensitivity",
         {fixture_t::rejection_t{
             .reason = ui::graph_sample_error_t::nonfinite_differential_sensitivity, .coordinate = 2.5}},
-        curve_input_t::sampled, "Curve returned a nonfinite differential sensitivity.\nSample input: 2.5"},
+        curve_input_t::sampled, "Curve returned a nonfinite sensitivity.\nSample input: 2.5"},
 
     // coordinate rejected by the target
     {"coordinate_not_finite",

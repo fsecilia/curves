@@ -201,8 +201,8 @@ auto GraphWidget::draw_error(QPainter* painter, QString const& message) -> void
 auto GraphWidget::draw_annotations(QPainter* painter) -> void
 {
     legend_entry_t const entries[] = {
-        {QString::fromStdString(CRV_TR_C("GraphWidget", "Applied gain")), gain_color},
-        {QString::fromStdString(CRV_TR_C("GraphWidget", "Differential sensitivity")), differential_sensitivity_color},
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Gain")), gain_color},
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Sensitivity")), differential_sensitivity_color},
     };
     auto const legend = legend_renderer_.draw(painter, boundingRect(), entries);
 

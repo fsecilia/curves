@@ -28,7 +28,7 @@ auto reason_message(ui::graph_sample_error_t reason) -> std::string
         case invalid_range: return CRV_TR_C("GraphWidget", "Graph sampling range is not representable.");
         case nonfinite_gain: return CRV_TR_C("GraphWidget", "Curve returned a nonfinite gain.");
         case nonfinite_differential_sensitivity:
-            return CRV_TR_C("GraphWidget", "Curve returned a nonfinite differential sensitivity.");
+            return CRV_TR_C("GraphWidget", "Curve returned a nonfinite sensitivity.");
     }
     std::unreachable();
 }

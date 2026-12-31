@@ -184,14 +184,14 @@ struct graph_test_t : Test
     auto expect_empty_grid() -> void
     {
         expect_grid();
-        EXPECT_CALL(mock_canvas, text("Applied gain")).Times(0);
-        EXPECT_CALL(mock_canvas, text("Differential sensitivity")).Times(0);
+        EXPECT_CALL(mock_canvas, text("Gain")).Times(0);
+        EXPECT_CALL(mock_canvas, text("Sensitivity")).Times(0);
     }
 
     auto expect_legend() -> void
     {
-        EXPECT_CALL(mock_canvas, text("Applied gain"));
-        EXPECT_CALL(mock_canvas, text("Differential sensitivity"));
+        EXPECT_CALL(mock_canvas, text("Gain"));
+        EXPECT_CALL(mock_canvas, text("Sensitivity"));
     }
 
     // the strict mock rejects the grid labels and traces that must not accompany a message
