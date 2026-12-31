@@ -158,8 +158,7 @@ auto print_environment(options_t const& options) -> void
         "samples:     {} after {} warmups\n", options.settings.sample_count, options.settings.warmup_count);
     std::cout << std::format("budget:      {} ms\n", options.budget_ms);
     std::cout << std::format("timeout:     {:.0f} ms per case\n", milliseconds_t{options.settings.time_limit}.count());
-    std::cout << std::format("evaluations: {} per batch\n\n",
-        construction_graph_t<model::authored_curve_factory_t<float_t>>::probe_t::evaluation_count);
+    std::cout << std::format("evaluations: {} per batch\n\n", target_probe_t<float_t>::evaluation_count);
 }
 
 template <typename unit_t> auto format_latency(latency_summary_t const& latency, int_t precision) -> std::string

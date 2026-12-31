@@ -16,7 +16,7 @@ auto verify_production_graph() -> void
     using graph_t = construction_graph_t<curve_factory_t>;
 
     auto recorder = graph_t::recorder_t{steady_clock_t{}};
-    auto const compile = graph_t::create_compiler(curve_factory_t{}, graph_t::spline_factory_t{}, recorder);
+    auto const compile = graph_t::create_compiler(curve_factory_t{}, recorder);
     auto const compile_production = pipeline::configuration::compiler_t{};
 
     auto device = model::device_t{};

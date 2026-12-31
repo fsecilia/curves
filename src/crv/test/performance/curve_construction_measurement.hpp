@@ -3,9 +3,10 @@
 /// \file
 /// \brief times the production gain compiler, stage by stage
 ///
-/// The graph here repeats the one that pipeline::configuration::compiler_t assembles privately. Each dependency is
-/// wrapped in a timer where the gain compiler accepts it, so every component between 2 timestamps is the production
-/// one. verify_production_graph() fails if the copy stops producing what the original does.
+/// The graph here repeats the ones that target_composition_t and pipeline::configuration::compiler_t assemble. Each
+/// dependency is wrapped in a timer where the target builder or the gain compiler accepts it, so every component
+/// between 2 timestamps is the production one, and so is the order that they run in. verify_production_graph() fails if
+/// the copy stops producing what the originals do.
 ///
 /// \copyright Copyright (C) 2026 Frank Secilia
 
@@ -185,17 +186,16 @@ struct steady_clock_t
     auto operator()() const noexcept -> duration_t { return std::chrono::steady_clock::now().time_since_epoch(); }
 };
 
-/// evaluates a completed target in place of building a spline from it
+/// times the evaluation of a completed target
+///
+/// This consumes targets directly, as a preview does, so no spline is involved.
 ///
 /// A preview draws gain, differential sensitivity, and transfer elasticity. All 3 follow from one transfer jet: T/x,
 /// T', and x*T'/T. The coordinates use the preview's half-step lattice over the whole mapped domain, with about one
 /// sample for each pixel of a graph.
-template <typename t_policy_t, typename t_result_t> struct target_probe_t
+template <std::floating_point t_scalar_t> struct target_probe_t
 {
-    using policy_t = t_policy_t;
-    using result_t = t_result_t;
-    using scalar_t = policy_t::scalar_t;
-    using x_t = policy_t::x_t;
+    using scalar_t = t_scalar_t;
 
     static constexpr auto evaluation_count = int_t{1024};
 
@@ -206,15 +206,15 @@ template <typename t_policy_t, typename t_result_t> struct target_probe_t
     };
 
     measurement_settings_t settings;
-    observation_t* observation;
 
-    template <typename target_t>
-    auto operator()(pipeline_t::gain_t&, target_t const& target, scalar_t tolerance, std::vector<x_t> const&) const
-        -> result_t
+    template <typename interpreted_target_t>
+    auto operator()(interpreted_target_t const& interpreted) const -> observation_t
     {
+        auto const& target = interpreted.target;
+        auto result = observation_t{};
         if constexpr (requires { target.antiderivative.segment_count(); })
         {
-            observation->quadrature_segment_count = target.antiderivative.segment_count();
+            result.quadrature_segment_count = target.antiderivative.segment_count();
         }
 
         auto const clock = steady_clock_t{};
@@ -222,18 +222,18 @@ template <typename t_policy_t, typename t_result_t> struct target_probe_t
         for (auto iteration = -settings.warmup_count; iteration < settings.sample_count; ++iteration)
         {
             auto const begin = clock();
-            evaluate(target);
+            evaluate(target, interpreted.domain_end);
             auto const end = clock();
             if (iteration >= 0) samples.push_back(end - begin);
         }
-        observation->latency = summarize_latency(std::move(samples));
-        return typename policy_t::refinement_report_t{.requested_tolerance = tolerance};
+        result.latency = summarize_latency(std::move(samples));
+        return result;
     }
 
 private:
-    static auto evaluate(auto const& target) -> void
+    static auto evaluate(auto const& target, scalar_t domain_end) -> void
     {
-        constexpr auto step = scalar_t{policy_t::domain_end} / scalar_t{evaluation_count};
+        auto const step = domain_end / scalar_t{evaluation_count};
         for (auto index = int_t{0}; index < evaluation_count; ++index)
         {
             auto const x = step * (static_cast<scalar_t>(index) + scalar_t{0.5});
@@ -270,16 +270,10 @@ template <typename t_curve_factory_t> struct construction_graph_t
         timed_operation_t<critical_point_builder_t, recorder_t, stage_t::critical_points>,
         timed_operation_t<gain_target_builder_t, recorder_t, stage_t::target>,
         timed_operation_t<sensitivity_target_builder_t, recorder_t, stage_t::target>>;
-    template <typename final_stage_t>
     using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t, target_builder_t,
-        timed_operation_t<final_stage_t, recorder_t, stage_t::spline>>;
+        timed_operation_t<spline_factory_t, recorder_t, stage_t::spline>>;
 
-    using probe_t = target_probe_t<policy_t, spline_factory_t::result_t>;
-
-    /// creates a compiler whose last stage is either the production spline factory or a probe
-    template <typename final_stage_t>
-    static auto create_compiler(curve_factory_t create_curve, final_stage_t final_stage, recorder_t& recorder)
-        -> compiler_t<final_stage_t>
+    static auto create_compiler(curve_factory_t create_curve, recorder_t& recorder) -> compiler_t
     {
         return {
             .build_target = {
@@ -303,7 +297,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
                     .recorder = &recorder,
                 },
             },
-            .build_spline = {.operation = std::move(final_stage), .recorder = &recorder},
+            .build_spline = {.operation = {.create_generator = {}}, .recorder = &recorder},
         };
     }
 };
@@ -358,6 +352,21 @@ inline auto summarize_constructions(std::vector<construction_times_t> const& con
 
 } // namespace detail
 
+/// builds the target once and repeatedly evaluates it
+///
+/// \throws std::runtime_error if the target cannot be built or evaluated
+template <typename target_builder_t>
+auto measure_evaluation(target_builder_t const& build_target, model::curves_t const& curves,
+    typename target_builder_t::scalar_t domain_end, measurement_settings_t const& settings)
+    -> target_probe_t<typename target_builder_t::scalar_t>::observation_t
+{
+    using probe_t = target_probe_t<typename target_builder_t::scalar_t>;
+    return build_target(
+        curves, domain_end, probe_t{.settings = settings}, [](auto const& error) -> probe_t::observation_t {
+            throw std::runtime_error{"target cannot be evaluated: " + describe(error)};
+        });
+}
+
 /// repeatedly compiles the active curve, creating the curve and every later stage anew each time
 ///
 /// The total covers the whole gain compiler call. That includes admitting the config, which belongs to no stage,
@@ -369,13 +378,11 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
     measurement_settings_t const& settings) -> case_report_t
 {
     using graph_t = construction_graph_t<curve_factory_t>;
-    using probe_t = graph_t::probe_t;
-    using compiler_t = graph_t::template compiler_t<typename graph_t::spline_factory_t>;
-    using quality_report_t = compiler_t::quality_report_t;
+    using quality_report_t = graph_t::compiler_t::quality_report_t;
 
     auto recorder = typename graph_t::recorder_t{steady_clock_t{}};
     auto gain = pipeline_t::gain_t{};
-    auto const compile = graph_t::create_compiler(create_curve, typename graph_t::spline_factory_t{}, recorder);
+    auto const compile = graph_t::create_compiler(create_curve, recorder);
 
     auto const clock = steady_clock_t{};
     auto const begin = clock();
@@ -418,13 +425,8 @@ auto measure_construction(curve_factory_t const& create_curve, model::curves_t c
         }
     }
 
-    auto observation = typename probe_t::observation_t{};
-    auto const evaluate
-        = graph_t::create_compiler(create_curve, probe_t{.settings = settings, .observation = &observation}, recorder);
-    if (auto const result = evaluate(gain, curves); !result)
-    {
-        throw std::runtime_error{"target cannot be evaluated: " + describe(result.error().detail)};
-    }
+    auto const observation = measure_evaluation(
+        compile.build_target, curves, typename graph_t::scalar_t{graph_t::policy_t::domain_end}, settings);
 
     auto const miss = detail::describe_tolerance_miss(*quality);
     auto report = case_report_t{
