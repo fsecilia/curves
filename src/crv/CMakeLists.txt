@@ -60,6 +60,7 @@ set(lib_files
     model/config.hpp
     model/config_store.hpp
     model/construction/common_output_builder.hpp
+    model/construction/curve_admitter.hpp
     model/curves.hpp
     overloaded.hpp
     pipeline/configuration/compiled_configuration.hpp
@@ -335,6 +336,7 @@ set(regression_test_files
     model/config_store_integration_test.cpp
     model/config_test.cpp
     model/construction/common_output_builder_test.cpp
+    model/construction/curve_admitter_test.cpp
     overloaded_test.cpp
     pipeline/configuration/compiler_gain_accuracy_integration_test.cpp
     pipeline/configuration/compiler_test.cpp
