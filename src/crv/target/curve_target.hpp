@@ -150,13 +150,18 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
     scalar_t first_query = 0; // zero accepts every coordinate
 
     /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query
-    constexpr auto gain(scalar_t x) const -> scalar_t { return assessed_gain(curve_target_operation_t::gain, x); }
+    constexpr auto gain(scalar_t x) const -> scalar_t
+    {
+        admit_coordinate(curve_target_operation_t::gain, x);
+        return antiderivative.mean_integrand(x);
+    }
 
     /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query, or if T(x) is not finite
     constexpr auto transfer(scalar_t x) const -> scalar_t
     {
         constexpr auto operation = curve_target_operation_t::transfer;
-        return require_finite_result(x * assessed_gain(operation, x), operation, x);
+        admit_coordinate(operation, x);
+        return require_finite_result(x * antiderivative.mean_integrand(x), operation, x);
     }
 
     /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query, or if the input tangent,
@@ -166,9 +171,10 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
         constexpr auto operation = curve_target_operation_t::transfer_jet;
         auto const primal_x = primal(x);
         require_finite(tangent(x), curve_target_error_reason_t::input_tangent_not_finite, operation, primal_x);
+        admit_coordinate(operation, primal_x);
 
-        auto const effective_gain = assessed_gain(operation, primal_x);
-        auto const result = jet_t{primal_x * effective_gain, antiderivative.derivative(primal_x) * tangent(x)};
+        auto const gain = antiderivative.mean_integrand(primal_x);
+        auto const result = jet_t{primal_x * gain, antiderivative.derivative(primal_x) * tangent(x)};
         return require_finite_result(result, operation, primal_x);
     }
 
@@ -179,12 +185,13 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
     /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query
     constexpr auto response(scalar_t x) const -> target_response_t<scalar_t>
     {
-        auto const effective_gain = assessed_gain(curve_target_operation_t::gain, x);
-        return {.gain = effective_gain, .differential_sensitivity = antiderivative.derivative(x)};
+        admit_coordinate(curve_target_operation_t::gain, x);
+        return {.gain = antiderivative.mean_integrand(x), .differential_sensitivity = antiderivative.derivative(x)};
     }
 
 private:
-    constexpr auto assessed_gain(curve_target_operation_t operation, scalar_t x) const -> scalar_t
+    /// rejects a positive coordinate before the first query, and names the operation that asked for it
+    constexpr auto admit_coordinate(curve_target_operation_t operation, scalar_t x) const -> void
     {
         if (scalar_t{0} < x && x < first_query)
         {
@@ -193,7 +200,6 @@ private:
                     .operation = operation,
                     .coordinate = x}};
         }
-        return antiderivative.mean_integrand(x);
     }
 };
 
