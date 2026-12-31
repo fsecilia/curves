@@ -10,6 +10,7 @@ add_library(ui
     command/stack.hpp
     command/stack.cpp
     command/timeline.hpp
+    graph_coordinates.hpp
     graph_sampler.hpp
     hierarchical_inspector.hpp
 )
@@ -22,6 +23,7 @@ if (BUILD_TESTING)
         command/mutate_param_test.cpp
         command/stack_test.cpp
         command/timeline_test.cpp
+        graph_coordinates_test.cpp
         graph_sampler_test.cpp
         graph_sampler_integration_test.cpp
         hierarchical_inspector_test.cpp
