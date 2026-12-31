@@ -136,6 +136,52 @@ TEST_F(retained_interpreted_target_test_t, describes_its_target)
 }
 
 //
+// integration quality
+//
+
+struct integration_excess_case_t
+{
+    char const* name;
+    std::optional<retained_interpreted_target_test_t::integration_report_t> report;
+    bool is_excess;
+};
+
+struct retained_interpreted_target_excess_test_t : retained_interpreted_target_test_t,
+                                                   WithParamInterface<integration_excess_case_t>
+{
+    // creates the report of an integration that stopped early
+    static constexpr auto limited_report(scalar_t gain_error) -> integration_report_t
+    {
+        return {.achieved_error = 0.5,
+            .max_error = 0.25,
+            .refinement_limited = true,
+            .limited_gain_error = quadrature::mean_error_t<scalar_t>{.error = gain_error, .coordinate = 7}};
+    }
+};
+
+TEST_P(retained_interpreted_target_excess_test_t, reports_only_error_above_published_tolerance)
+{
+    auto const& [name, report, is_excess] = GetParam();
+    auto const target = concrete_t{
+        interpreted_target_t{
+            .target = target_t{level}, .domain_end = domain_end, .critical_points = {}, .integration = report},
+        trace_sampler_t{&mock_trace_sampler}, gain_fitter_t{&mock_gain_fitter}};
+
+    EXPECT_EQ(target.integration_excess(), is_excess ? report->limited_gain_error : std::nullopt);
+}
+
+constexpr auto published_tolerance = retained_interpreted_target_test_t::interface_t::gain_tolerance;
+integration_excess_case_t const integration_excess_cases[] = {
+    {"gain", std::nullopt, false},
+    {"settled", retained_interpreted_target_test_t::integration_report_t{.achieved_error = 0.5, .max_error = 0.25},
+        false},
+    {"at_tolerance", retained_interpreted_target_excess_test_t::limited_report(published_tolerance), false},
+    {"above_tolerance", retained_interpreted_target_excess_test_t::limited_report(2 * published_tolerance), true},
+};
+INSTANTIATE_TEST_SUITE_P(reports, retained_interpreted_target_excess_test_t, ValuesIn(integration_excess_cases),
+    test_name_generator_t<integration_excess_case_t>{});
+
+//
 // sampling
 //
 

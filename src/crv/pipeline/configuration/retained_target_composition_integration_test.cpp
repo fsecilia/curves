@@ -595,6 +595,44 @@ TEST_F(retained_target_injected_curve_fixture_t, positive_gain_with_singular_slo
         (sample_t{.gain = 2, .differential_sensitivity = 2, .transfer_elasticity = scalar_t{1}}));
 }
 
+// Quadrature has to search for each step, and stops before it has found them all.
+struct retained_target_integration_excess_test_t : retained_target_injected_curve_fixture_t
+{
+    // rises by 1 in many equal steps without reporting any of them
+    struct staircase_t
+    {
+        using scalar_t = retained_target_integration_excess_test_t::scalar_t;
+        using jet_t = crv::jet_t<scalar_t>;
+
+        static constexpr auto step_count = scalar_t{200};
+
+        auto operator()(scalar_t x) const -> scalar_t
+        {
+            return 1 + std::floor(x * step_count / domain_end) / step_count;
+        }
+        auto operator()(jet_t x) const -> jet_t { return {(*this)(primal(x)), scalar_t{0}}; }
+
+        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
+        {
+            return curves::input_domain_t<scalar_t>::full();
+        }
+        auto critical_points() const -> std::vector<scalar_t> { return {}; }
+    };
+
+    built_t const built = build(staircase_t{}, interpretation_t::sensitivity);
+};
+
+TEST_F(retained_target_integration_excess_test_t, is_the_one_that_the_compiler_reports)
+{
+    ASSERT_TRUE(built.quality.integration_excess());
+    EXPECT_EQ(built.retained->integration_excess(), built.quality.integration_excess());
+}
+
+TEST_F(retained_target_integration_excess_test_t, does_not_prevent_sampling)
+{
+    EXPECT_TRUE(built.retained->sample_traces(scattered_coordinates()));
+}
+
 // --------------------------------------------------------------------------------------------------------------------
 // known traces
 //

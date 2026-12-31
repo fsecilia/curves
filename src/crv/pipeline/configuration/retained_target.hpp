@@ -11,6 +11,7 @@
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
 #include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
+#include <crv/quadrature/mean_error.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/target/trace_sampler.hpp>
 #include <concepts>
@@ -84,6 +85,7 @@ public:
     using x_t = spline_policy_t::x_t;
     using gain_t = spline_policy_t::spline_t;
     using integration_report_t = model::construction::integration_report_t<scalar_t>;
+    using integration_error_t = quadrature::mean_error_t<scalar_t>;
 
     using sample_t = target::trace_sample_t<scalar_t>;
     using evaluation_error_t = target_evaluation_error_t<scalar_t>;
@@ -93,6 +95,9 @@ public:
     using quality_report_t = construction::gain_quality_report_t<typename spline_policy_t::refinement_report_t>;
     using gain_error_t = retained_gain_error_t<scalar_t, x_t>;
     using gain_result_t = std::expected<quality_report_t, gain_error_t>;
+
+    /// largest gain error to publish without a warning, whether or not a spline is fitted
+    static constexpr auto gain_tolerance = scalar_t{spline_policy_t::spline_gain_tolerance};
 
     retained_target_t(retained_target_t const&) = delete;
     auto operator=(retained_target_t const&) -> retained_target_t& = delete;
@@ -128,6 +133,13 @@ public:
     ///
     /// Missing the requested tolerance limits the quality of the target. It is not a failure.
     [[nodiscard]] virtual auto integration() const noexcept -> std::optional<integration_report_t> const& = 0;
+
+    /// integration error that is worth a warning, by the same rule as a compiled gain
+    [[nodiscard]] auto integration_excess() const noexcept -> std::optional<integration_error_t>
+    {
+        auto const limited_error = integration().and_then([](auto const& report) { return report.limited_gain_error; });
+        return construction::find_integration_excess(limited_error, gain_tolerance);
+    }
 
 protected:
     retained_target_t() = default;
