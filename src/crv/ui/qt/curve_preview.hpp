@@ -8,8 +8,8 @@
 #include <crv/lib.hpp>
 #include <crv/pipeline/configuration/retained_target_composition.hpp>
 #include <QString>
+#include <cassert>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -26,10 +26,10 @@ class previewed_target_t
 public:
     using handle_t = std::shared_ptr<retained_target_t const>;
 
-    /// \throws std::runtime_error if target is null
+    /// \pre target is not null; a successful construction always has one
     explicit previewed_target_t(handle_t target) : target_{std::move(target)}
     {
-        if (!target_) throw std::runtime_error{"a successful curve preview must have a target"};
+        assert(target_ && "previewed_target_t: target must not be null");
     }
 
     previewed_target_t(previewed_target_t const&) = default;
