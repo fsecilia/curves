@@ -32,6 +32,7 @@ set(lib_files
     curves/smooth_gain/smooth_gain_config.hpp
     curves/synchronous/synchronous.hpp
     curves/synchronous/synchronous_config.hpp
+    diagnostic_capture.hpp
     diagnostic_exception.hpp
     i18n.cpp
     i18n.hpp
@@ -291,6 +292,7 @@ set(regression_test_files
     curves/smooth_gain/smooth_gain_test.cpp
     curves/synchronous/synchronous_config_test.cpp
     curves/synchronous/synchronous_test.cpp
+    diagnostic_capture_test.cpp
     diagnostic_exception_test.cpp
     i18n_test.cpp
     io/unique_fd_integration_test.cpp
