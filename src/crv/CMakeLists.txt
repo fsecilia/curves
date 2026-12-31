@@ -201,6 +201,7 @@ set(lib_files
 set(shared_lib_kernel_files
     algorithm.hpp
     bitwise_enum.hpp
+    curve_format.hpp
     kernel/abi.h
     kernel/control/abi.h
     kernel/control/prepared_configuration.cpp

@@ -5,6 +5,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
+#include <crv/curve_format.hpp>
 #include <crv/curves/log_normal/log_normal.hpp>
 #include <crv/curves/log_normal/log_normal_config.hpp>
 #include <crv/curves/smooth_gain/smooth_gain.hpp>
@@ -49,7 +50,7 @@ namespace {
 
 using scalar_t = float_t;
 using wide_t = float128_t;
-using policy_t = target::default_target_policy_t<scalar_t>;
+using policy_t = target::default_target_policy_t<scalar_t, prod_curve_format_t::x_t>;
 using monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
 
 constexpr auto domain_end = scalar_t{policy_t::domain_end};

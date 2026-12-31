@@ -7,7 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/math/fixed/fixed.hpp>
+#include <crv/curve_format.hpp>
 #include <crv/spline/segment.hpp>
 
 namespace crv::spline {
@@ -20,7 +20,7 @@ template <typename t_x_t, typename t_y_t, segment_layout_t t_segment_layout> str
     static constexpr auto segment_layout = t_segment_layout;
 };
 
-constexpr auto prod_pipeline_config = pipeline_config_t<fixed_t<int64_t, 52>, fixed_t<int64_t, 53>,
+constexpr auto prod_pipeline_config = pipeline_config_t<prod_curve_format_t::x_t, prod_curve_format_t::y_t,
     segment_layout_t<field_layout_t<uint64_t>>{
         .intermediate = {.shift_width = 7, .is_signed = false},
         .final = {.shift_width = 7, .is_signed = true},

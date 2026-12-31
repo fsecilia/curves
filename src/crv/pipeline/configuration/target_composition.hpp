@@ -7,6 +7,7 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/curve_format.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
@@ -26,7 +27,7 @@ namespace crv::pipeline::configuration {
 class target_composition_t
 {
 public:
-    using policy_t = target::default_target_policy_t<float_t>;
+    using policy_t = target::default_target_policy_t<float_t, prod_curve_format_t::x_t>;
     using scalar_t = policy_t::scalar_t;
 
 private:

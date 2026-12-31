@@ -4,6 +4,7 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
+#include <crv/curve_format.hpp>
 #include <crv/math/stats.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
@@ -34,7 +35,7 @@ namespace {
 
 using scalar_t = float_t;
 using wide_t = float128_t;
-using policy_t = target::default_target_policy_t<scalar_t>;
+using policy_t = target::default_target_policy_t<scalar_t, prod_curve_format_t::x_t>;
 using production_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
 using production_monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
 using rule_t = production_factory_t::default_rule_t;

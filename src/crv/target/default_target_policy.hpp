@@ -7,14 +7,16 @@
 #pragma once
 
 #include <crv/lib.hpp>
+#include <crv/math/fixed/fixed.hpp>
 #include <concepts>
 
 namespace crv::target {
 
 /// tunable, discretionary values for targets
-template <std::floating_point t_scalar_t> struct default_target_policy_t
+template <std::floating_point t_scalar_t, is_fixed t_x_t> struct default_target_policy_t
 {
     using scalar_t = t_scalar_t;
+    using x_t = t_x_t;
 
     /// targets are built over [0, domain_end]
     static constexpr auto domain_end = int_t{256};
@@ -37,8 +39,10 @@ template <std::floating_point t_scalar_t> struct default_target_policy_t
     /// smallest positive coordinate at which a sensitivity target can be used
     ///
     /// Quadrature stops refining toward the origin once it can no longer matter from here on. This is one quantum of
-    /// the runtime's input format, so nothing at runtime can ask for less.
-    static constexpr auto sensitivity_first_query = scalar_t{0x1p-52};
+    /// x_t, so nothing at runtime can ask for less.
+    ///
+    /// It is from_fixed(x_t::literal(1)), which is not a constant expression. The storage of 1 counts the quanta in it.
+    static constexpr auto sensitivity_first_query = scalar_t{1} / static_cast<scalar_t>(x_t{1}.value);
 };
 
 } // namespace crv::target

@@ -67,8 +67,9 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using x_t = pipeline_config_t::x_t;
     using y_t = pipeline_config_t::y_t;
 
-    // the spline covers the domain of its target and is held to the same tolerance
-    using target_policy_t = target::default_target_policy_t<scalar_t>;
+    // The spline covers the domain of its target and is held to the same tolerance. Construction queries the target
+    // only at fixed coordinates, so the target follows this x_t.
+    using target_policy_t = target::default_target_policy_t<scalar_t, x_t>;
 
     // bounds and constraints
     static constexpr auto depth_max = 4;
@@ -89,13 +90,6 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
 
     // Refinement stops once a segment is within this gain error.
     static constexpr auto spline_gain_tolerance = target_policy_t::gain_tolerance;
-
-    // Construction queries a target only at fixed coordinates, so its first positive query is one quantum. The target
-    // must be usable from there on.
-    //
-    // This is from_fixed(x_t::literal(1)), which is not a constant expression. The storage of 1 counts the quanta in
-    // it.
-    static_assert(target_policy_t::sensitivity_first_query <= scalar_t{1} / static_cast<scalar_t>(x_t{1}.value));
 
     // layout configuration
     static constexpr auto segment_layout = pipeline_config_t::segment_layout;

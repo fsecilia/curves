@@ -18,6 +18,8 @@ constexpr auto final_layout = policy_t::segment_layout.final;
 
 static_assert(std::same_as<decltype(policy_t::interval_factory_t::validate_segment), policy_t::segment_validator_t>);
 
+// the target is usable from the first coordinate that this format can ask about
+static_assert(std::same_as<policy_t::target_policy_t::x_t, policy_t::x_t>);
 static_assert(policy_t::domain_end == policy_t::target_policy_t::domain_end);
 static_assert(policy_t::domain_end_fixed == policy_t::x_t{policy_t::domain_end});
 
@@ -28,15 +30,6 @@ static_assert(geometry_classifier_t::min_width == policy_t::x_t{1} >> 16);
 static_assert(geometry_classifier_t{}.min_width_at(policy_t::domain_end_fixed) == geometry_classifier_t::min_width);
 static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover) == geometry_classifier_t::min_width);
 static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover >> 1) == geometry_classifier_t::min_width >> 1);
-
-struct default_spline_policy_test_t : Test
-{};
-
-TEST_F(default_spline_policy_test_t, target_is_usable_from_exactly_one_quantum)
-{
-    EXPECT_EQ(
-        policy_t::target_policy_t::sensitivity_first_query, from_fixed<policy_t::scalar_t>(policy_t::x_t::literal(1)));
-}
 
 struct segment_storage_layout_test_t : Test
 {
