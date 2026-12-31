@@ -31,10 +31,13 @@
 
 namespace crv::pipeline::configuration::construction {
 
-template <std::floating_point scalar_t, is_fixed x_t, typename shaping_error_t, typename curve_error_t,
+template <std::floating_point t_scalar_t, is_fixed t_x_t, typename shaping_error_t, typename curve_error_t,
     typename admission_error_t>
 struct gain_compilation_error_t
 {
+    using scalar_t = t_scalar_t;
+    using x_t = t_x_t;
+
     using detail_t
         = std::variant<shaping_error_t, spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
             shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,

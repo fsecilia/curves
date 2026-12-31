@@ -6,6 +6,8 @@
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
@@ -17,6 +19,7 @@
 #include <crv/quadrature/partition.hpp>
 #include <crv/quadrature/rule_error.hpp>
 #include <crv/shaping/critical_point_error.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
@@ -37,20 +40,25 @@ using compiler_error_t = pipeline::configuration::compiler_t::error_t;
 using authored_error_t = std::variant_alternative_t<0, compiler_error_t>;
 using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
 using runtime_error_t = std::variant_alternative_t<2, compiler_error_t>;
-using shaping_error_t = std::variant_alternative_t<0, gain_error_t::detail_t>;
-using spline_error_t = std::variant_alternative_t<1, gain_error_t::detail_t>;
-using critical_point_error_t = std::variant_alternative_t<2, gain_error_t::detail_t>;
-using evaluation_error_t = std::variant_alternative_t<3, gain_error_t::detail_t>;
-using partition_error_t = std::variant_alternative_t<4, gain_error_t::detail_t>;
-using rule_error_t = std::variant_alternative_t<5, gain_error_t::detail_t>;
-using adaptive_error_t = std::variant_alternative_t<6, gain_error_t::detail_t>;
-using cache_error_t = std::variant_alternative_t<7, gain_error_t::detail_t>;
-using antiderivative_error_t = std::variant_alternative_t<8, gain_error_t::detail_t>;
-using target_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
-using polynomial_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
-using residual_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
-using curve_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
-using admission_error_t = std::variant_alternative_t<13, gain_error_t::detail_t>;
+
+// Each diagnostic is named, not looked up by its position. A name that the compiler does not report leaves its handler
+// unused, and a missing handler does not compile.
+using scalar_t = gain_error_t::scalar_t;
+using x_t = gain_error_t::x_t;
+using shaping_error_t = model::construction::common_output_error_t;
+using spline_error_t = spline::spline_construction_error_t<x_t>;
+using critical_point_error_t = shaping::critical_point_error_t;
+using evaluation_error_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
+using partition_error_t = quadrature::partition_error_t<scalar_t>;
+using rule_error_t = quadrature::rule_error_t<scalar_t>;
+using adaptive_error_t = quadrature::adaptive_error_t<scalar_t>;
+using cache_error_t = quadrature::antiderivative_cache_error_t<scalar_t>;
+using antiderivative_error_t = quadrature::antiderivative_error_t<scalar_t>;
+using target_error_t = target::curve_target_error_t<scalar_t>;
+using polynomial_error_t = spline::segment_polynomial_error_t<scalar_t, x_t>;
+using residual_error_t = spline::residual_error_t<scalar_t, x_t>;
+using curve_error_t = model::authored_curve_error_t;
+using admission_error_t = model::construction::curve_admission_error_t;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
