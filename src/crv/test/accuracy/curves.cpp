@@ -4,7 +4,8 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/lib.hpp>
-#include <crv/model/composed_curve.hpp>
+#include <crv/model/authored_curve.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
@@ -52,7 +53,8 @@ struct curves_test_t
         curve_config.gamma.value(1.25);
         curve_config.smooth.value(0.25);
         curve_config.sync_speed.value(0.75);
-        auto const curve = model::create_composed_curve<reference_float_t>(curve_config).value();
+        auto const curve
+            = shaping::curve_evaluator_t{model::authored_curve_factory_t<reference_float_t>{}(curve_config).value()};
         auto const target = target::gain_curve_target_t{curve};
         auto const ref_impl = [&target](auto x) { return target.gain(x); };
 
