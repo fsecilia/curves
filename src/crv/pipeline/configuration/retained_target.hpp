@@ -100,8 +100,8 @@ public:
 
     /// samples the traces of the final shaped and interpreted target
     ///
-    /// Coordinates may be anywhere in [0, domain_end()], in any order, and may repeat. A sensitivity also rejects
-    /// positive coordinates before its first query. Each sample depends only on its own coordinate.
+    /// Coordinates may be zero or anywhere in [first_query(), domain_end()], in any order, and may repeat. Each sample
+    /// depends only on its own coordinate.
     ///
     /// Success has one sample for each coordinate, in the same order. One coordinate that fails fails the whole batch,
     /// so there is never a partial result. An elasticity that is undefined is not a failure.
@@ -115,6 +115,11 @@ public:
 
     /// right edge of the domain that the target was built and assessed over
     [[nodiscard]] virtual auto domain_end() const noexcept -> scalar_t = 0;
+
+    /// smallest positive coordinate that the target was assessed at; zero if there is no such limit
+    ///
+    /// The origin can always be sampled. Between it and a positive first query, the target rejects every coordinate.
+    [[nodiscard]] virtual auto first_query() const noexcept -> scalar_t = 0;
 
     /// every distinct critical point strictly inside the domain, in order
     [[nodiscard]] virtual auto critical_points() const noexcept -> std::vector<scalar_t> const& = 0;

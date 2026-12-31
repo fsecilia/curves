@@ -34,6 +34,7 @@ struct gain_compiler_fixture_t : Test
     struct target_t
     {
         scalar_t level{};
+        scalar_t first_query{};
 
         constexpr auto operator==(target_t const&) const noexcept -> bool = default;
     };

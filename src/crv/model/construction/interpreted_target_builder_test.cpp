@@ -57,8 +57,9 @@ struct interpreted_target_builder_test_t : Test
     struct sensitivity_target_t
     {
         scalar_t level;
+        scalar_t first_query;
 
-        explicit sensitivity_target_t(scalar_t level) noexcept : level{level} {}
+        sensitivity_target_t(scalar_t level, scalar_t first_query) noexcept : level{level}, first_query{first_query} {}
         sensitivity_target_t(sensitivity_target_t&&) = default;
     };
 
@@ -149,6 +150,7 @@ struct interpreted_target_builder_test_t : Test
     {
         scalar_t level;
         integration_report_t report;
+        scalar_t first_query = 0;
     };
 
     struct mock_sensitivity_target_builder_t
@@ -166,9 +168,9 @@ struct interpreted_target_builder_test_t : Test
         auto operator()(curve_t curve, scalar_t domain_end, std::vector<scalar_t> const& partition) const
             -> sensitivity_result_t
         {
-            auto const [level, report] = mock->call(curve.level, domain_end, partition);
+            auto const [level, report, first_query] = mock->call(curve.level, domain_end, partition);
             return {
-                .target = sensitivity_target_t{level},
+                .target = sensitivity_target_t{level, first_query},
                 .achieved_error = report.achieved_error,
                 .max_error = report.max_error,
                 .refinement_limited = report.refinement_limited,
@@ -339,6 +341,41 @@ TEST_F(interpreted_target_builder_test_t, interprets_curve_as_its_builder_says)
     EXPECT_CALL(mock_consumer, call(interpretation_t::gain, _, _, _, _)).WillOnce(Return(consumed));
 
     EXPECT_EQ(build(), consumed);
+}
+
+//
+// first query
+//
+
+struct interpreted_target_builder_first_query_test_t : interpreted_target_builder_test_t
+{
+    auto build_first_query() -> std::optional<scalar_t>
+    {
+        return sut(
+            curves, domain_end, [](auto const& product) { return std::optional{product.first_query}; },
+            [](auto) { return std::optional<scalar_t>{}; });
+    }
+};
+
+TEST_F(interpreted_target_builder_first_query_test_t, sensitivity_product_has_first_query_of_its_target)
+{
+    static constexpr auto first_query = scalar_t{0.125};
+    expect_curve();
+    expect_critical_points();
+    EXPECT_CALL(mock_sensitivity_target_builder, call)
+        .WillOnce(Return(integrated_level_t{.level = target_level, .report = {}, .first_query = first_query}));
+
+    EXPECT_EQ(build_first_query(), first_query);
+}
+
+TEST_F(interpreted_target_builder_first_query_test_t, gain_product_has_no_first_query)
+{
+    interpretation = interpretation_t::gain;
+    expect_curve();
+    expect_critical_points();
+    expect_target();
+
+    EXPECT_EQ(build_first_query(), 0);
 }
 
 //

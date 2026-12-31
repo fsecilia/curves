@@ -72,6 +72,8 @@ public:
 
     [[nodiscard]] auto domain_end() const noexcept -> scalar_t override { return interpreted_.domain_end; }
 
+    [[nodiscard]] auto first_query() const noexcept -> scalar_t override { return interpreted_.first_query; }
+
     [[nodiscard]] auto critical_points() const noexcept -> std::vector<scalar_t> const& override
     {
         return interpreted_.critical_points;

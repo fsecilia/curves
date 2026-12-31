@@ -91,6 +91,7 @@ struct retained_interpreted_target_test_t : Test
     static_assert(std::has_virtual_destructor_v<interface_t>);
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
+    static constexpr auto first_query = scalar_t{0.125};
     static constexpr auto level = scalar_t{5};
 
     std::vector<scalar_t> const critical_points{2, 3};
@@ -103,6 +104,7 @@ struct retained_interpreted_target_test_t : Test
     std::shared_ptr<interface_t const> const sut
         = std::make_shared<concrete_t const>(interpreted_target_t{.target = target_t{level},
                                                  .domain_end = domain_end,
+                                                 .first_query = first_query,
                                                  .critical_points = critical_points,
                                                  .integration = integration},
             trace_sampler_t{&mock_trace_sampler}, gain_fitter_t{&mock_gain_fitter});
@@ -128,6 +130,7 @@ struct retained_interpreted_target_test_t : Test
 TEST_F(retained_interpreted_target_test_t, describes_its_target)
 {
     EXPECT_EQ(sut->domain_end(), domain_end);
+    EXPECT_EQ(sut->first_query(), first_query);
     EXPECT_EQ(sut->critical_points(), critical_points);
     EXPECT_EQ(sut->integration(), integration);
 }

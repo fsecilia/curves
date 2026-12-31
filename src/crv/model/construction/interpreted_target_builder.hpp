@@ -41,9 +41,9 @@ template <std::floating_point t_scalar_t> struct integration_report_t
 /// The target gives the applied gain and the transfer, whether the author described a gain or a sensitivity. It owns
 /// everything that it evaluates, so it can outlive the config and the builder.
 ///
-/// It is valid over [0, domain_end]. A production sensitivity is integrated for queries from its first query on, and
-/// rejects positive coordinates before that, where nothing assessed its accuracy. A gain evaluates its curve directly,
-/// so it has no such limit.
+/// It is valid over [0, domain_end], apart from any positive coordinate before first_query. A production sensitivity is
+/// integrated for queries from its first query on, and rejects positive coordinates before that, where nothing assessed
+/// its accuracy. A gain evaluates its curve directly, so it has no such limit.
 template <typename t_target_t, std::floating_point t_scalar_t> struct interpreted_target_t
 {
     using target_t = t_target_t;
@@ -51,6 +51,9 @@ template <typename t_target_t, std::floating_point t_scalar_t> struct interprete
 
     target_t target;
     scalar_t domain_end;
+
+    /// smallest positive coordinate that the target accepts; zero if it accepts all of them
+    scalar_t first_query = 0;
 
     /// every distinct critical point that the curve reports strictly inside the domain, in order
     ///
@@ -135,13 +138,15 @@ private:
             case curves::curve_interpretation_t::sensitivity:
             {
                 auto result = build_sensitivity_target(std::move(curve), domain_end, critical_points.integration);
-                return consume(assemble(std::move(result.target), domain_end, std::move(critical_points.all),
-                    integration_report_t<scalar_t>{
-                        .achieved_error = result.achieved_error,
-                        .max_error = result.max_error,
-                        .refinement_limited = result.refinement_limited,
-                        .limited_gain_error = result.limited_gain_error,
-                    }));
+                auto const first_query = result.target.first_query;
+                return consume(
+                    assemble(std::move(result.target), domain_end, std::move(critical_points.all), first_query,
+                        integration_report_t<scalar_t>{
+                            .achieved_error = result.achieved_error,
+                            .max_error = result.max_error,
+                            .refinement_limited = result.refinement_limited,
+                            .limited_gain_error = result.limited_gain_error,
+                        }));
             }
         }
 
@@ -151,12 +156,13 @@ private:
     // names the product from the type of its target
     template <typename target_t>
     static auto assemble(target_t target, scalar_t domain_end, std::vector<scalar_t> critical_points,
-        std::optional<integration_report_t<scalar_t>> integration = std::nullopt)
+        scalar_t first_query = 0, std::optional<integration_report_t<scalar_t>> integration = std::nullopt)
         -> interpreted_target_t<target_t, scalar_t>
     {
         return {
             .target = std::move(target),
             .domain_end = domain_end,
+            .first_query = first_query,
             .critical_points = std::move(critical_points),
             .integration = integration,
         };

@@ -132,6 +132,16 @@ TEST_P(retained_target_registered_curve_test_t, covers_runtime_domain)
     EXPECT_EQ(retained->domain_end(), from_fixed<scalar_t>(spline_policy_t::domain_end_fixed));
 }
 
+TEST_P(retained_target_registered_curve_test_t, reports_first_query_only_for_a_sensitivity)
+{
+    EXPECT_EQ(retained->first_query(), interpretation == interpretation_t::sensitivity ? first_query : 0);
+}
+
+TEST_P(retained_target_registered_curve_test_t, accepts_the_first_query_that_it_reports)
+{
+    EXPECT_TRUE(retained->sample_traces(coordinates_t{retained->first_query()}));
+}
+
 TEST_P(retained_target_registered_curve_test_t, reports_integration_only_for_a_sensitivity)
 {
     EXPECT_EQ(retained->integration().has_value(), interpretation == interpretation_t::sensitivity);
