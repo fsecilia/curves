@@ -375,6 +375,72 @@ TEST_F(gain_curve_target_exception_test_t, gain_jet_accepts_signed_result)
     EXPECT_EQ(sut.gain(x), (jet_t{-5.0, -7.0}));
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// gain target response; the strict mock also proves that the curve is evaluated once
+// --------------------------------------------------------------------------------------------------------------------
+
+using response_t = target_response_t<scalar_t>;
+
+TEST_F(gain_curve_target_exception_test_t, response_applies_product_rule_to_one_jet)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{5.0, 7.0}));
+    EXPECT_EQ(sut.response(3.0), (response_t{.gain = 5.0, .differential_sensitivity = 26.0}));
+}
+
+TEST_F(gain_curve_target_exception_test_t, response_keeps_signs)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{5.0, -7.0}));
+    EXPECT_EQ(sut.response(3.0), (response_t{.gain = 5.0, .differential_sensitivity = -16.0}));
+}
+
+TEST_F(gain_curve_target_exception_test_t, response_at_origin_is_the_limiting_gain_without_its_derivative)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(5.0));
+    EXPECT_EQ(sut.response(0.0), (response_t{.gain = 5.0, .differential_sensitivity = 5.0}));
+}
+
+TEST_F(gain_curve_target_exception_test_t, response_propagates_curve_exception)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{3.0, 1.0})).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.response(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+// x * G(x) overflows, but neither result needs it
+TEST_F(gain_curve_target_exception_test_t, response_does_not_depend_on_transfer_being_finite)
+{
+    auto const gain = limits_t::max() / 2.0;
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{4.0, 1.0})).WillOnce(Return(jet_t{gain, 0.0}));
+    EXPECT_EQ(sut.response(4.0), (response_t{.gain = gain, .differential_sensitivity = gain}));
+}
+
+TEST_F(gain_curve_target_exception_test_t, response_rejects_overflowing_slope)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{4.0, 1.0})).WillOnce(Return(jet_t{1.0, limits_t::max() / 2.0}));
+    EXPECT_THAT([&] { sut.response(4.0); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::transfer_jet, 4.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, response_identifies_gain)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{value, 7.0}));
+    EXPECT_THAT([&] { sut.response(3.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, response_identifies_gain_derivative)
+{
+    EXPECT_CALL(mock_curve, evaluate_jet(jet_t{3.0, 1.0})).WillOnce(Return(jet_t{5.0, value}));
+    EXPECT_THAT([&] { sut.response(3.0); },
+        throws_target_error(target_reason_t::tangent_not_finite, target_operation_t::gain_jet, 3.0));
+}
+
+TEST_P(gain_curve_target_nonfinite_test_t, response_at_origin_identifies_gain)
+{
+    EXPECT_CALL(mock_curve, evaluate_scalar(0.0)).WillOnce(Return(value));
+    EXPECT_THAT([&] { sut.response(0.0); },
+        throws_target_error(target_reason_t::primal_not_finite, target_operation_t::gain, 0.0));
+}
+
 struct fake_antiderivative_t
 {
     using scalar_t = float_t;
@@ -457,6 +523,28 @@ TEST_F(sensitivity_curve_target_exception_test_t, transfer_jet_evaluates_mean_th
     EXPECT_EQ(sut.transfer(jet_t{3.0, 2.0}), (jet_t{15.0, 14.0}));
 }
 
+TEST_F(sensitivity_curve_target_exception_test_t, response_is_mean_and_derivative_evaluated_once_each)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Return(7.0));
+    EXPECT_EQ(sut.response(3.0), (response_t{.gain = 5.0, .differential_sensitivity = 7.0}));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, response_propagates_mean_exception_without_derivative)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.response(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
+TEST_F(sensitivity_curve_target_exception_test_t, response_propagates_derivative_exception)
+{
+    InSequence sequence;
+    EXPECT_CALL(mock_antiderivative, mean_integrand(3.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(3.0)).WillOnce(Throw(failure));
+    EXPECT_THAT([&] { sut.response(3.0); }, Throws<exception_t>(Field(&exception_t::code, failure.code)));
+}
+
 // --------------------------------------------------------------------------------------------------------------------
 // sensitivity target admission
 // --------------------------------------------------------------------------------------------------------------------
@@ -522,6 +610,19 @@ TEST_F(sensitivity_curve_target_first_query_test_t, transfer_jet_rejects_coordin
 {
     EXPECT_THAT([&] { sut.transfer(jet_t{before, 1.0}); },
         throws_target_error(target_reason_t::coordinate_before_first_query, target_operation_t::transfer_jet, before));
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, response_rejects_coordinate_before_first_query)
+{
+    EXPECT_THAT([&] { sut.response(before); },
+        throws_target_error(target_reason_t::coordinate_before_first_query, target_operation_t::gain, before));
+}
+
+TEST_F(sensitivity_curve_target_first_query_test_t, response_accepts_origin)
+{
+    EXPECT_CALL(mock_antiderivative, mean_integrand(0.0)).WillOnce(Return(5.0));
+    EXPECT_CALL(mock_antiderivative, derivative(0.0)).WillOnce(Return(5.0));
+    EXPECT_EQ(sut.response(0.0), (response_t{.gain = 5.0, .differential_sensitivity = 5.0}));
 }
 
 TEST_F(sensitivity_curve_target_first_query_test_t, accepts_first_query)

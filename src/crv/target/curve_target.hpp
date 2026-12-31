@@ -22,6 +22,20 @@
 
 namespace crv::target {
 
+/// what a target does to motion at one input speed
+///
+/// Both values describe the same transfer T(x). They are evaluated together because they share most of their work, and
+/// so that neither has to be recovered from T(x), which loses its scale near the origin.
+template <std::floating_point t_scalar_t> struct target_response_t
+{
+    using scalar_t = t_scalar_t;
+
+    scalar_t gain; // G(x) = T(x) / x, or its limit at the origin
+    scalar_t differential_sensitivity; // S(x) = T'(x)
+
+    constexpr auto operator==(target_response_t const&) const noexcept -> bool = default;
+};
+
 /// conditioned target for a gain-authored curve
 ///
 /// A finite gain can still have a cusp or singular derivative at the origin. Interpolating transfer
@@ -76,6 +90,29 @@ template <typename t_curve_t> struct gain_curve_target_t
         }
 
         return require_finite_result(x * gain(x), operation, primal_x);
+    }
+
+    /// evaluates the gain and the slope of the transfer from one curve evaluation
+    ///
+    /// The transfer itself is not a result, so its overflow is not a failure here. A slope that is not finite is
+    /// reported as the tangent of the transfer jet, which is where the same slope appears.
+    ///
+    /// \throws curve_target_exception_t<scalar_t> if G(x), its derivative at positive x, or T'(x) is not finite
+    template <std::floating_point scalar_t> constexpr auto response(scalar_t x) const -> target_response_t<scalar_t>
+    {
+        // T'(0) = G(0), as in transfer(), so a singular gain derivative there is never evaluated
+        if (x == scalar_t{0})
+        {
+            auto const limit = gain(x);
+            return {.gain = limit, .differential_sensitivity = limit};
+        }
+
+        auto const input = jet_t<scalar_t>{x, scalar_t{1}};
+        auto const gain_jet = gain(input);
+        auto const slope = tangent(input * gain_jet);
+        require_finite(
+            slope, curve_target_error_reason_t::tangent_not_finite, curve_target_operation_t::transfer_jet, x);
+        return {.gain = primal(gain_jet), .differential_sensitivity = slope};
     }
 };
 
@@ -133,6 +170,17 @@ template <typename t_antiderivative_t> struct sensitivity_curve_target_t
         auto const effective_gain = assessed_gain(operation, primal_x);
         auto const result = jet_t{primal_x * effective_gain, antiderivative.derivative(primal_x) * tangent(x)};
         return require_finite_result(result, operation, primal_x);
+    }
+
+    /// evaluates the gain and the slope of the transfer from one integral evaluation
+    ///
+    /// The slope is the authored sensitivity itself. The antiderivative guarantees that both values are finite.
+    ///
+    /// \throws curve_target_exception_t<scalar_t> if x is positive but before the first query
+    constexpr auto response(scalar_t x) const -> target_response_t<scalar_t>
+    {
+        auto const effective_gain = assessed_gain(curve_target_operation_t::gain, x);
+        return {.gain = effective_gain, .differential_sensitivity = antiderivative.derivative(x)};
     }
 
 private:
