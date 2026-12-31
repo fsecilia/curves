@@ -63,6 +63,7 @@ set(lib_files
     model/construction/common_output_builder.hpp
     model/construction/critical_point_builder.hpp
     model/construction/curve_admitter.hpp
+    model/construction/interpreted_target_builder.hpp
     model/curves.hpp
     overloaded.hpp
     pipeline/configuration/compiled_configuration.hpp
@@ -342,6 +343,7 @@ set(regression_test_files
     model/construction/common_output_builder_test.cpp
     model/construction/critical_point_builder_test.cpp
     model/construction/curve_admitter_test.cpp
+    model/construction/interpreted_target_builder_test.cpp
     overloaded_test.cpp
     pipeline/configuration/compiler_gain_accuracy_integration_test.cpp
     pipeline/configuration/compiler_test.cpp

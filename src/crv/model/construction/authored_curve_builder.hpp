@@ -21,9 +21,9 @@ namespace crv::model::construction {
 
 /// builds the active authored curve and passes it to a continuation
 ///
-/// Consumers that share it see the same function and reject the same configs for the same reasons. The compiler uses
-/// it. The preview still builds only the mathematical curve, until it can keep an interpreted target. The stages run in
-/// this order:
+/// Consumers that share it see the same function and reject the same configs for the same reasons. The interpreted
+/// target builder continues from it. The preview still builds only the mathematical curve, until it can keep an
+/// interpreted target. The stages run in this order:
 ///
 ///     admission -> mathematical curve -> checked evaluation -> output shaping -> consumer
 ///
