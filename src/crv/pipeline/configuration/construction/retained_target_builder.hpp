@@ -37,15 +37,14 @@ struct target_construction_error_t
 /// The target builder does all of the mathematical construction. This only takes ownership of the finished target,
 /// inside the branch that knows its type, and hides the type from there on.
 ///
-/// Every retained target gets its own copies of the sampler and the spline factory, so it does not refer back here.
-template <typename t_spline_policy_t, typename t_target_builder_t, typename t_trace_sampler_t,
-    typename t_spline_factory_t>
+/// Every retained target gets its own copies of the sampler and the gain fitter, so it does not refer back here.
+template <typename t_spline_policy_t, typename t_target_builder_t, typename t_trace_sampler_t, typename t_gain_fitter_t>
 struct retained_target_builder_t
 {
     using spline_policy_t = t_spline_policy_t;
     using target_builder_t = t_target_builder_t;
     using trace_sampler_t = t_trace_sampler_t;
-    using spline_factory_t = t_spline_factory_t;
+    using gain_fitter_t = t_gain_fitter_t;
 
     using scalar_t = spline_policy_t::scalar_t;
     using product_t = std::shared_ptr<retained_target_t<spline_policy_t> const>;
@@ -59,7 +58,7 @@ struct retained_target_builder_t
 
     [[no_unique_address]] target_builder_t build_target;
     [[no_unique_address]] trace_sampler_t sample;
-    [[no_unique_address]] spline_factory_t build_spline;
+    [[no_unique_address]] gain_fitter_t fit_gain;
 
     /// builds a target over the domain that a runtime spline covers
     ///
@@ -82,8 +81,8 @@ private:
     template <typename interpreted_target_t> auto retain(interpreted_target_t interpreted) const -> product_t
     {
         using retained_t
-            = retained_interpreted_target_t<spline_policy_t, interpreted_target_t, trace_sampler_t, spline_factory_t>;
-        return std::make_shared<retained_t const>(std::move(interpreted), sample, build_spline);
+            = retained_interpreted_target_t<spline_policy_t, interpreted_target_t, trace_sampler_t, gain_fitter_t>;
+        return std::make_shared<retained_t const>(std::move(interpreted), sample, fit_gain);
     }
 };
 

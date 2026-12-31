@@ -11,6 +11,7 @@
 #include <crv/pipeline/configuration/construction/compiler.hpp>
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler_test_fixture.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitter.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
 #include <crv/quadrature/rules.hpp>
@@ -52,6 +53,7 @@ admission_case_t const admission_cases[] = {
 // and session
 struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 {
+    using spline_result_t = std::expected<spline_report_t, spline_error_t>;
     using points_builder_t
         = model::construction::critical_point_builder_t<scalar_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
     using interpretation_t = curves::curve_interpretation_t;
@@ -129,9 +131,27 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
         }
     };
 
+    struct mock_spline_factory_t
+    {
+        virtual ~mock_spline_factory_t() = default;
+        MOCK_METHOD(spline_result_t, call, (pipeline_t::gain_t&, target_t, scalar_t, std::vector<x_t> const&), (const));
+    };
+    StrictMock<mock_spline_factory_t> mock_spline_factory;
+
+    struct spline_factory_t
+    {
+        mock_spline_factory_t* mock;
+        auto operator()(pipeline_t::gain_t& gain, target_t target, scalar_t tolerance, std::vector<x_t> points) const
+            -> spline_result_t
+        {
+            return mock->call(gain, std::move(target), tolerance, points);
+        }
+    };
+
     using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
         points_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
-    using gain_compiler_t = compiler_t<target_builder_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, target_builder_t,
+        construction::gain_fitter_t<spline_policy_t, spline_factory_t>>;
     using gain_error_t = gain_compiler_t::error_t;
     using authored_validator_t = construction::authored_validator_t<half_life_builder_t>;
     using output_transform_builder_t
@@ -201,7 +221,7 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
             .build_gain_target = {&mock_gain_target_builder},
             .build_sensitivity_target = {&mock_sensitivity_target_builder},
         },
-        .build_spline = {&mock_spline_factory},
+        .fit_gain = {.build_spline = {&mock_spline_factory}},
     };
     configuration_compiler_t compile_config{
         .validate_authored = authored_validator_t{half_life_builder_t{}},

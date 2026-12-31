@@ -29,7 +29,7 @@ class compiler_t
     using authored_validator_t = construction::authored_validator_t<construction::half_life_builder_t>;
     using target_builder_t = target_composition_t::builder_t;
     using gain_compiler_t = construction::gain_compiler_t<spline_composition_t::policy_t, target_builder_t,
-        spline_composition_t::factory_t>;
+        spline_composition_t::gain_fitter_t>;
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
@@ -69,7 +69,7 @@ private:
         },
         .compile_gain = gain_compiler_t{
             .build_target = target_composition_t::create_builder(),
-            .build_spline = spline_composition_t::create_factory(),
+            .fit_gain = spline_composition_t::create_gain_fitter(),
         },
         .validate_runtime = pipeline_t::validator_t{},
     };

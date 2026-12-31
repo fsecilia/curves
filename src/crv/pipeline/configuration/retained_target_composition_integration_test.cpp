@@ -383,7 +383,7 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
 
     template <typename curve_t>
     using retained_builder_t = construction::retained_target_builder_t<spline_policy_t, target_builder_t<curve_t>,
-        sut_t::builder_t::trace_sampler_t, sut_t::builder_t::spline_factory_t>;
+        sut_t::builder_t::trace_sampler_t, sut_t::builder_t::gain_fitter_t>;
 
     struct built_t
     {
@@ -414,7 +414,7 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
         return {
             .build_target = create_target_builder(std::move(curve)),
             .sample = production.sample,
-            .build_spline = production.build_spline,
+            .fit_gain = production.fit_gain,
         };
     }
 
@@ -434,9 +434,9 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
     template <typename curve_t> static auto build(curve_t curve, interpretation_t interpretation) -> built_t
     {
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, target_builder_t<curve_t>,
-            sut_t::builder_t::spline_factory_t>;
+            sut_t::builder_t::gain_fitter_t>;
         auto const compile = gain_compiler_t{
-            .build_target = create_target_builder(curve), .build_spline = spline_composition_t::create_factory()};
+            .build_target = create_target_builder(curve), .fit_gain = spline_composition_t::create_gain_fitter()};
 
         auto gain = gain_t{};
         auto const quality = compile(gain, interpret(interpretation));

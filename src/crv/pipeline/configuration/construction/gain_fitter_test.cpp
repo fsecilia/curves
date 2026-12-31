@@ -3,7 +3,7 @@
 /// \file
 /// \copyright Copyright (C) 2026 Frank Secilia
 
-#include "gain_fitting.hpp"
+#include "gain_fitter.hpp"
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/spline/construction/residual_error.hpp>
@@ -19,7 +19,7 @@
 namespace crv::pipeline::configuration::construction {
 namespace {
 
-struct gain_fitting_test_t : Test
+struct gain_fitter_test_t : Test
 {
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
@@ -28,8 +28,6 @@ struct gain_fitting_test_t : Test
     using spline_report_t = spline_policy_t::refinement_report_t;
     using spline_error_t = spline::spline_construction_error_t<x_t>;
     using spline_result_t = std::expected<spline_report_t, spline_error_t>;
-    using quality_report_t = gain_quality_report_t<spline_report_t>;
-    using result_t = std::expected<quality_report_t, spline_error_t>;
     using integration_report_t = model::construction::integration_report_t<scalar_t>;
 
     // cannot be copied or moved, so fitting can only borrow it
@@ -60,22 +58,24 @@ struct gain_fitting_test_t : Test
             return mock->call(gain, target, tolerance, points);
         }
     };
-    spline_factory_t const build_spline{&mock_spline_factory};
+
+    using sut_t = gain_fitter_t<spline_policy_t, spline_factory_t>;
+    using quality_report_t = sut_t::quality_report_t;
+    using result_t = sut_t::result_t;
+    static_assert(std::same_as<sut_t::error_t, spline_error_t>);
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
     static constexpr auto tolerance = scalar_t{spline_policy_t::spline_gain_tolerance};
 
     spline_report_t const report{.requested_tolerance = 0.25};
     gain_t gain{};
+    interpreted_target_t const empty_target{.target = {}, .domain_end = domain_end, .critical_points = {}};
 
-    auto fit(interpreted_target_t const& interpreted) -> result_t
-    {
-        return fit_gain<spline_policy_t>(build_spline, gain, interpreted);
-    }
+    sut_t const sut{.build_spline = {&mock_spline_factory}};
 };
 
 // 0.1 is not on the fixed grid, and the smallest scalar rounds onto the origin, where the spline already has a knot
-TEST_F(gain_fitting_test_t, borrows_target_and_rounds_its_critical_points)
+TEST_F(gain_fitter_test_t, borrows_target_and_rounds_its_critical_points)
 {
     auto const interpreted = interpreted_target_t{.target = {},
         .domain_end = domain_end,
@@ -84,10 +84,10 @@ TEST_F(gain_fitting_test_t, borrows_target_and_rounds_its_critical_points)
     EXPECT_CALL(mock_spline_factory, call(Ref(gain), Ref(interpreted.target), tolerance, knots))
         .WillOnce(Return(report));
 
-    EXPECT_EQ(fit(interpreted), (result_t{quality_report_t{.spline = report}}));
+    EXPECT_EQ(sut(gain, interpreted), (result_t{quality_report_t{.spline = report}}));
 }
 
-TEST_F(gain_fitting_test_t, same_target_can_be_fitted_again)
+TEST_F(gain_fitter_test_t, same_target_can_be_fitted_again)
 {
     auto const interpreted = interpreted_target_t{.target = {}, .domain_end = domain_end, .critical_points = {2}};
     auto const knots = std::vector<x_t>{x_t{2}};
@@ -95,12 +95,12 @@ TEST_F(gain_fitting_test_t, same_target_can_be_fitted_again)
         .WillOnce(Return(report))
         .WillOnce(Return(report));
 
-    auto const first = fit(interpreted);
+    auto const first = sut(gain, interpreted);
 
-    EXPECT_EQ(fit(interpreted), first);
+    EXPECT_EQ(sut(gain, interpreted), first);
 }
 
-TEST_F(gain_fitting_test_t, settled_integration_has_nothing_to_report)
+TEST_F(gain_fitter_test_t, settled_integration_has_nothing_to_report)
 {
     auto const interpreted = interpreted_target_t{.target = {},
         .domain_end = domain_end,
@@ -108,10 +108,10 @@ TEST_F(gain_fitting_test_t, settled_integration_has_nothing_to_report)
         .integration = integration_report_t{.achieved_error = 0.5, .max_error = 0.25}};
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(report));
 
-    EXPECT_EQ(fit(interpreted), (result_t{quality_report_t{.spline = report}}));
+    EXPECT_EQ(sut(gain, interpreted), (result_t{quality_report_t{.spline = report}}));
 }
 
-TEST_F(gain_fitting_test_t, limited_integration_is_reported_with_the_spline)
+TEST_F(gain_fitter_test_t, limited_integration_is_reported_with_the_spline)
 {
     auto const integration_error = quality_report_t::integration_error_t{.error = 3, .coordinate = 2};
     auto const interpreted = interpreted_target_t{.target = {},
@@ -123,10 +123,11 @@ TEST_F(gain_fitting_test_t, limited_integration_is_reported_with_the_spline)
             .limited_gain_error = integration_error}};
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(report));
 
-    EXPECT_EQ(fit(interpreted), (result_t{quality_report_t{.spline = report, .integration_error = integration_error}}));
+    EXPECT_EQ(
+        sut(gain, interpreted), (result_t{quality_report_t{.spline = report, .integration_error = integration_error}}));
 }
 
-TEST_F(gain_fitting_test_t, spline_failure_is_returned)
+TEST_F(gain_fitter_test_t, spline_failure_is_returned)
 {
     auto const error = spline_error_t{
         .reason = spline::spline_construction_error_reason_t::gain_anchor_not_representable,
@@ -135,10 +136,10 @@ TEST_F(gain_fitting_test_t, spline_failure_is_returned)
     };
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(std::unexpected{error}));
 
-    EXPECT_EQ(fit({.target = {}, .domain_end = domain_end, .critical_points = {}}), (result_t{std::unexpected{error}}));
+    EXPECT_EQ(sut(gain, empty_target), (result_t{std::unexpected{error}}));
 }
 
-TEST_F(gain_fitting_test_t, thrown_diagnostic_propagates)
+TEST_F(gain_fitter_test_t, thrown_diagnostic_propagates)
 {
     using residual_error_t = spline::residual_error_t<scalar_t, x_t>;
     auto const error = residual_error_t{
@@ -150,8 +151,7 @@ TEST_F(gain_fitting_test_t, thrown_diagnostic_propagates)
     };
     EXPECT_CALL(mock_spline_factory, call).WillOnce(throw_diagnostic_t{error});
 
-    EXPECT_THAT([&] { static_cast<void>(fit({.target = {}, .domain_end = domain_end, .critical_points = {}})); },
-        throws_diagnostic<residual_error_t>(error));
+    EXPECT_THAT([&] { static_cast<void>(sut(gain, empty_target)); }, throws_diagnostic<residual_error_t>(error));
 }
 
 } // namespace

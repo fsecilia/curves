@@ -73,7 +73,7 @@ set(lib_files
     pipeline/configuration/construction/compiler.hpp
     pipeline/configuration/construction/config_builder.hpp
     pipeline/configuration/construction/gain_compiler.hpp
-    pipeline/configuration/construction/gain_fitting.hpp
+    pipeline/configuration/construction/gain_fitter.hpp
     pipeline/configuration/construction/gain_quality_report.hpp
     pipeline/configuration/construction/output_transform_builder.hpp
     pipeline/configuration/construction/retained_interpreted_target.hpp
@@ -369,7 +369,7 @@ set(regression_test_files
     pipeline/configuration/construction/gain_compiler_evaluation_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_integration_test.cpp
     pipeline/configuration/construction/gain_compiler_test.cpp
-    pipeline/configuration/construction/gain_fitting_test.cpp
+    pipeline/configuration/construction/gain_fitter_test.cpp
     pipeline/configuration/construction/gain_quality_report_test.cpp
     pipeline/configuration/construction/onset_fade_integration_test.cpp
     pipeline/configuration/construction/output_transform_builder_test.cpp

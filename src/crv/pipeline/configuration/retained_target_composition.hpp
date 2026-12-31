@@ -26,14 +26,14 @@ public:
     using scalar_t = spline_policy_t::scalar_t;
     using retained_target_t = configuration::retained_target_t<spline_policy_t>;
     using builder_t = construction::retained_target_builder_t<spline_policy_t, target_composition_t::builder_t,
-        target::trace_sampler_t<scalar_t>, spline_composition_t::factory_t>;
+        target::trace_sampler_t<scalar_t>, spline_composition_t::gain_fitter_t>;
 
     static auto create_builder() -> builder_t
     {
         return {
             .build_target = target_composition_t::create_builder(),
             .sample = target::trace_sampler_t<scalar_t>{},
-            .build_spline = spline_composition_t::create_factory(),
+            .fit_gain = spline_composition_t::create_gain_fitter(),
         };
     }
 };

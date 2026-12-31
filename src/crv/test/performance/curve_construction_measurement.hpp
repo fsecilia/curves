@@ -26,6 +26,7 @@
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
@@ -270,8 +271,10 @@ template <typename t_curve_factory_t> struct construction_graph_t
         timed_operation_t<critical_point_builder_t, recorder_t, stage_t::critical_points>,
         timed_operation_t<gain_target_builder_t, recorder_t, stage_t::target>,
         timed_operation_t<sensitivity_target_builder_t, recorder_t, stage_t::target>>;
-    using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t, target_builder_t,
+    using gain_fitter_t = pipeline::configuration::construction::gain_fitter_t<policy_t,
         timed_operation_t<spline_factory_t, recorder_t, stage_t::spline>>;
+    using compiler_t
+        = pipeline::configuration::construction::gain_compiler_t<policy_t, target_builder_t, gain_fitter_t>;
 
     static auto create_compiler(curve_factory_t create_curve, recorder_t& recorder) -> compiler_t
     {
@@ -297,7 +300,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
                     .recorder = &recorder,
                 },
             },
-            .build_spline = {.operation = {.create_generator = {}}, .recorder = &recorder},
+            .fit_gain = {.build_spline = {.operation = {.create_generator = {}}, .recorder = &recorder}},
         };
     }
 };

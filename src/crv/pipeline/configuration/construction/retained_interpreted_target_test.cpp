@@ -37,7 +37,7 @@ struct retained_interpreted_target_test_t : Test
     using coordinates_t = std::vector<scalar_t>;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using spline_error_t = spline::spline_construction_error_t<x_t>;
-    using spline_result_t = std::expected<spline_report_t, spline_error_t>;
+    using fitting_result_t = std::expected<quality_report_t, spline_error_t>;
 
     // Each instance can be told apart, and can only be moved. An operation that copied its target would not compile.
     struct target_t
@@ -67,27 +67,25 @@ struct retained_interpreted_target_test_t : Test
         }
     };
 
-    struct mock_spline_factory_t
+    struct mock_gain_fitter_t
     {
-        virtual ~mock_spline_factory_t() = default;
-        MOCK_METHOD(
-            spline_result_t, call, (gain_t&, scalar_t level, scalar_t tolerance, std::vector<x_t> const&), (const));
+        virtual ~mock_gain_fitter_t() = default;
+        MOCK_METHOD(fitting_result_t, call, (gain_t&, scalar_t level), (const));
     };
-    StrictMock<mock_spline_factory_t> mock_spline_factory;
+    StrictMock<mock_gain_fitter_t> mock_gain_fitter;
 
-    struct spline_factory_t
+    struct gain_fitter_t
     {
-        mock_spline_factory_t* mock;
+        mock_gain_fitter_t* mock;
 
-        auto operator()(gain_t& gain, target_t const& target, scalar_t tolerance, std::vector<x_t> const& points) const
-            -> spline_result_t
+        auto operator()(gain_t& gain, interpreted_target_t const& interpreted) const -> fitting_result_t
         {
-            return mock->call(gain, target.level, tolerance, points);
+            return mock->call(gain, interpreted.target.level);
         }
     };
 
     using concrete_t
-        = retained_interpreted_target_t<spline_policy_t, interpreted_target_t, trace_sampler_t, spline_factory_t>;
+        = retained_interpreted_target_t<spline_policy_t, interpreted_target_t, trace_sampler_t, gain_fitter_t>;
 
     static_assert(!std::is_copy_constructible_v<concrete_t> && !std::is_move_constructible_v<concrete_t>);
     static_assert(std::has_virtual_destructor_v<interface_t>);
@@ -96,7 +94,6 @@ struct retained_interpreted_target_test_t : Test
     static constexpr auto level = scalar_t{5};
 
     std::vector<scalar_t> const critical_points{2, 3};
-    std::vector<x_t> const knots{x_t{2}, x_t{3}};
     integration_report_t const integration{.achieved_error = 0.5,
         .max_error = 0.25,
         .refinement_limited = true,
@@ -108,13 +105,13 @@ struct retained_interpreted_target_test_t : Test
                                                  .domain_end = domain_end,
                                                  .critical_points = critical_points,
                                                  .integration = integration},
-            trace_sampler_t{&mock_trace_sampler}, spline_factory_t{&mock_spline_factory});
+            trace_sampler_t{&mock_trace_sampler}, gain_fitter_t{&mock_gain_fitter});
 
     coordinates_t const coordinates{7, 0, 7};
     samples_t const samples{{.gain = 1, .differential_sensitivity = 2, .transfer_elasticity = 2},
         {.gain = 0, .differential_sensitivity = 0, .transfer_elasticity = std::nullopt},
         {.gain = 1, .differential_sensitivity = 2, .transfer_elasticity = 2}};
-    spline_report_t const spline_report{.requested_tolerance = 0.25};
+    quality_report_t const quality{.spline = spline_report_t{.requested_tolerance = 0.25}};
     gain_t gain{};
 
     template <typename error_t> static auto sampling_failure(error_t const& error) -> sampling_result_t
@@ -160,14 +157,10 @@ TEST_F(retained_interpreted_target_test_t, samples_again_after_a_failed_batch)
 // fitting
 //
 
-TEST_F(retained_interpreted_target_test_t, fits_kept_target_with_production_policy)
+TEST_F(retained_interpreted_target_test_t, fits_kept_target)
 {
-    EXPECT_CALL(mock_spline_factory, call(Ref(gain), level, scalar_t{spline_policy_t::spline_gain_tolerance}, knots))
-        .WillOnce(Return(spline_report));
-
-    EXPECT_EQ(sut->compile_gain(gain),
-        (gain_result_t{
-            quality_report_t{.spline = spline_report, .integration_error = integration.limited_gain_error}}));
+    EXPECT_CALL(mock_gain_fitter, call(Ref(gain), level)).WillOnce(Return(quality));
+    EXPECT_EQ(sut->compile_gain(gain), (gain_result_t{quality}));
 }
 
 // a target can be complete and still have no runtime spline
@@ -178,7 +171,7 @@ TEST_F(retained_interpreted_target_test_t, target_survives_spline_failure)
         .left = x_t{1},
         .right = x_t{2},
     };
-    EXPECT_CALL(mock_spline_factory, call(_, level, _, knots)).WillOnce(Return(std::unexpected{error}));
+    EXPECT_CALL(mock_gain_fitter, call(_, level)).WillOnce(Return(std::unexpected{error}));
     EXPECT_CALL(mock_trace_sampler, call(level, domain_end, coordinates)).WillOnce(Return(samples));
 
     ASSERT_EQ(sut->compile_gain(gain), gain_failure(error));
@@ -193,7 +186,7 @@ TEST_F(retained_interpreted_target_test_t, segment_polynomial_failure_is_transla
         .left = x_t{1},
         .right = x_t{2},
     };
-    EXPECT_CALL(mock_spline_factory, call).WillOnce(throw_diagnostic_t{error});
+    EXPECT_CALL(mock_gain_fitter, call).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_EQ(sut->compile_gain(gain), gain_failure(error));
 }
@@ -207,7 +200,7 @@ TEST_F(retained_interpreted_target_test_t, residual_failure_is_translated)
         .sample = x_t{1},
         .value = -0.5,
     };
-    EXPECT_CALL(mock_spline_factory, call).WillOnce(throw_diagnostic_t{error});
+    EXPECT_CALL(mock_gain_fitter, call).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_EQ(sut->compile_gain(gain), gain_failure(error));
 }
@@ -242,7 +235,7 @@ TEST_P(retained_interpreted_target_evaluation_test_t, sampling_reports_it)
 
 TEST_P(retained_interpreted_target_evaluation_test_t, fitting_reports_it)
 {
-    EXPECT_CALL(mock_spline_factory, call).WillOnce([](auto const&...) -> spline_result_t { fail(); });
+    EXPECT_CALL(mock_gain_fitter, call).WillOnce([](auto const&...) -> fitting_result_t { fail(); });
     EXPECT_EQ(sut->compile_gain(gain), gain_failure(GetParam().error));
 }
 
@@ -283,7 +276,7 @@ TEST_F(retained_interpreted_target_test_t, unrelated_sampling_exception_propagat
 
 TEST_F(retained_interpreted_target_test_t, unrelated_fitting_exception_propagates)
 {
-    EXPECT_CALL(mock_spline_factory, call).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
+    EXPECT_CALL(mock_gain_fitter, call).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
     EXPECT_THAT(
         [&] { static_cast<void>(sut->compile_gain(gain)); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
 }

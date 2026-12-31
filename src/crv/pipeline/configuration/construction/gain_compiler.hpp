@@ -11,7 +11,6 @@
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline.hpp>
-#include <crv/pipeline/configuration/construction/gain_fitting.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
 #include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/spline/construction/error.hpp>
@@ -40,13 +39,14 @@ struct gain_compilation_error_t
 
 // compiles the target that an injected builder passes to it
 //
-// The target builder owns everything up to the finished mathematical target. The compiler fits a spline to it with
-// fit_gain(). It continues with the concrete type of the target, so evaluation during fitting is never indirect.
-template <typename t_spline_policy_t, typename t_target_builder_t, typename t_spline_factory_t> struct gain_compiler_t
+// The target builder owns everything up to the finished mathematical target, and the gain fitter owns everything from
+// there to the spline. The compiler joins them. The fitter sees the concrete type of the target, so evaluation during
+// fitting is never indirect.
+template <typename t_spline_policy_t, typename t_target_builder_t, typename t_gain_fitter_t> struct gain_compiler_t
 {
     using spline_policy_t = t_spline_policy_t;
     using target_builder_t = t_target_builder_t;
-    using spline_factory_t = t_spline_factory_t;
+    using gain_fitter_t = t_gain_fitter_t;
 
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
@@ -63,7 +63,7 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
     static_assert(0 < spline_policy_t::domain_end);
 
     [[no_unique_address]] target_builder_t build_target;
-    [[no_unique_address]] spline_factory_t build_spline;
+    [[no_unique_address]] gain_fitter_t fit_gain;
 
     // compiles the authored curve into the runtime gain spline
     //
@@ -79,8 +79,8 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
         return error_t::thrown_diagnostics_t::capture(
             [&] {
                 return build_target(
-                    curves, domain_end, [&](auto const& interpreted) { return compile_target(gain, interpreted); },
-                    fail);
+                    curves, domain_end,
+                    [&](auto const& interpreted) { return fit_gain(gain, interpreted).or_else(fail); }, fail);
             },
             fail);
     }
@@ -88,14 +88,6 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
 private:
     // the target is built over the same domain that the spline covers
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
-
-    template <typename interpreted_target_t>
-    auto compile_target(pipeline_t::gain_t& gain, interpreted_target_t const& interpreted) const -> result_t
-    {
-        auto result = fit_gain<spline_policy_t>(build_spline, gain, interpreted);
-        if (!result) return std::unexpected{error_t{.detail = result.error()}};
-        return *std::move(result);
-    }
 };
 
 } // namespace crv::pipeline::configuration::construction

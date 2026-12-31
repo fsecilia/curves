@@ -13,10 +13,6 @@
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/test/test.hpp>
-#include <expected>
-#include <gmock/gmock.h>
-#include <utility>
-#include <vector>
 
 namespace crv::pipeline::configuration::construction::test {
 
@@ -28,7 +24,7 @@ struct gain_compiler_fixture_t : Test
     using x_t = spline_policy_t::x_t;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
-    using spline_result_t = std::expected<spline_report_t, spline::spline_construction_error_t<x_t>>;
+    using spline_error_t = spline::spline_construction_error_t<x_t>;
 
     using admission_error_t = model::construction::curve_admission_error_t;
     using curve_error_t = model::authored_curve_error_t;
@@ -41,26 +37,6 @@ struct gain_compiler_fixture_t : Test
 
         constexpr auto operator==(target_t const&) const noexcept -> bool = default;
     };
-
-    struct mock_spline_factory_t
-    {
-        virtual ~mock_spline_factory_t() = default;
-        MOCK_METHOD(spline_result_t, call, (pipeline_t::gain_t&, target_t, scalar_t, std::vector<x_t> const&), (const));
-    };
-    StrictMock<mock_spline_factory_t> mock_spline_factory;
-
-    struct spline_factory_t
-    {
-        mock_spline_factory_t* mock;
-        auto operator()(pipeline_t::gain_t& gain, target_t target, scalar_t tolerance, std::vector<x_t> points) const
-            -> spline_result_t
-        {
-            return mock->call(gain, std::move(target), tolerance, points);
-        }
-    };
-
-    template <typename target_builder_t>
-    using compiler_t = gain_compiler_t<spline_policy_t, target_builder_t, spline_factory_t>;
 
     // describes one segment that the budget left above its tolerance
     static auto limited_report() -> spline_report_t

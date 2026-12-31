@@ -28,8 +28,8 @@ struct retained_target_builder_test_t : Test
     using gain_t = spline_policy_t::spline_t;
     using sample_t = target::trace_sample_t<scalar_t>;
     using samples_t = std::vector<sample_t>;
-    using spline_report_t = spline_policy_t::refinement_report_t;
-    using spline_result_t = std::expected<spline_report_t, spline::spline_construction_error_t<x_t>>;
+    using quality_report_t = gain_quality_report_t<spline_policy_t::refinement_report_t>;
+    using fitting_result_t = std::expected<quality_report_t, spline::spline_construction_error_t<x_t>>;
     using integration_report_t = model::construction::integration_report_t<scalar_t>;
 
     enum class admission_error_t
@@ -112,25 +112,24 @@ struct retained_target_builder_test_t : Test
         }
     };
 
-    struct mock_spline_factory_t
+    struct mock_gain_fitter_t
     {
-        virtual ~mock_spline_factory_t() = default;
-        MOCK_METHOD(spline_result_t, call, (gain_t&, scalar_t level), (const));
+        virtual ~mock_gain_fitter_t() = default;
+        MOCK_METHOD(fitting_result_t, call, (gain_t&, scalar_t level), (const));
     };
-    StrictMock<mock_spline_factory_t> mock_spline_factory;
+    StrictMock<mock_gain_fitter_t> mock_gain_fitter;
 
-    struct spline_factory_t
+    struct gain_fitter_t
     {
-        mock_spline_factory_t* mock;
+        mock_gain_fitter_t* mock;
 
-        auto operator()(gain_t& gain, target_t const& target, scalar_t, std::vector<x_t> const&) const
-            -> spline_result_t
+        auto operator()(gain_t& gain, interpreted_target_t const& interpreted) const -> fitting_result_t
         {
-            return mock->call(gain, target.level);
+            return mock->call(gain, interpreted.target.level);
         }
     };
 
-    using sut_t = retained_target_builder_t<spline_policy_t, target_builder_t, trace_sampler_t, spline_factory_t>;
+    using sut_t = retained_target_builder_t<spline_policy_t, target_builder_t, trace_sampler_t, gain_fitter_t>;
     using product_t = sut_t::product_t;
     using error_t = sut_t::error_t;
 
@@ -148,7 +147,7 @@ struct retained_target_builder_test_t : Test
         return {
             .build_target = {&mock_target_builder},
             .sample = {&mock_trace_sampler},
-            .build_spline = {&mock_spline_factory},
+            .fit_gain = {&mock_gain_fitter},
         };
     }
 
@@ -186,17 +185,14 @@ TEST_F(retained_target_builder_test_t, product_samples_its_target_with_the_sampl
     EXPECT_EQ(retained->sample_traces({}), samples);
 }
 
-TEST_F(retained_target_builder_test_t, product_fits_its_target_with_the_spline_factory)
+TEST_F(retained_target_builder_test_t, product_fits_its_target_with_the_gain_fitter)
 {
-    auto const report = spline_report_t{.requested_tolerance = 0.25};
+    auto const quality = quality_report_t{.spline = {.requested_tolerance = 0.25}};
     auto gain = gain_t{};
     expect_target();
-    EXPECT_CALL(mock_spline_factory, call(Ref(gain), level)).WillOnce(Return(report));
+    EXPECT_CALL(mock_gain_fitter, call(Ref(gain), level)).WillOnce(Return(quality));
 
-    auto const quality = create_sut()(curves).value()->compile_gain(gain);
-
-    ASSERT_TRUE(quality);
-    EXPECT_EQ(quality->spline, report);
+    EXPECT_EQ(create_sut()(curves).value()->compile_gain(gain), quality);
 }
 
 //

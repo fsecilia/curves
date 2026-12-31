@@ -21,6 +21,7 @@
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitter.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
@@ -118,7 +119,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
     using error_t = sut_t::error_t;
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
@@ -162,7 +163,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
                 .depth_limit = spline_policy_t::target_policy_t::sensitivity_depth_limit,
             },
         },
-        .build_spline = {.create_generator = {}},
+        .fit_gain = {.build_spline = {.create_generator = {}}},
     };
 };
 
@@ -494,7 +495,7 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
     using unvalidated_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<unvalidated_curve_builder_t>,
             point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
 
     unvalidated_sut_t const unvalidated_sut{
         .build_target = {
@@ -503,7 +504,7 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
             .build_gain_target = sut.build_target.build_gain_target,
             .build_sensitivity_target = sut.build_target.build_sensitivity_target,
         },
-        .build_spline = sut.build_spline,
+        .fit_gain = sut.fit_gain,
     };
 };
 
@@ -720,7 +721,7 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
     using zero_tolerance_sut_t = gain_compiler_t<zero_tolerance_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        zero_tolerance_factory_t>;
+        gain_fitter_t<zero_tolerance_policy_t, zero_tolerance_factory_t>>;
 
     zero_tolerance_sut_t const zero_tolerance_sut{
         .build_target = {
@@ -729,7 +730,7 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
             .build_gain_target = {},
             .build_sensitivity_target = sut.build_target.build_sensitivity_target,
         },
-        .build_spline = {.create_generator = {}},
+        .fit_gain = {.build_spline = {.create_generator = {}}},
     };
 
     auto SetUp() -> void override
@@ -785,7 +786,7 @@ struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_te
     using unchecked_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             unchecked_point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
 
     std::vector<scalar_t> integration;
     unchecked_sut_t const unchecked_sut{
@@ -795,7 +796,7 @@ struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_te
             .build_gain_target = sut.build_target.build_gain_target,
             .build_sensitivity_target = sut.build_target.build_sensitivity_target,
         },
-        .build_spline = sut.build_spline,
+        .fit_gain = sut.fit_gain,
     };
 };
 
@@ -1107,7 +1108,7 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
     using cached_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, target::gain_curve_target_builder_t, cached_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
 
     scalar_t total_at_knot = knot;
     cached_sut_t const cached_sut{
@@ -1117,7 +1118,7 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
             .build_gain_target = sut.build_target.build_gain_target,
             .build_sensitivity_target = {.total_at_knot = &total_at_knot},
         },
-        .build_spline = sut.build_spline,
+        .fit_gain = sut.fit_gain,
     };
 };
 
@@ -1263,7 +1264,7 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
     using curve_sut_t = gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<knotted_curve_builder_t<curve_t>>,
             point_builder_t, target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
 
     template <typename curve_t>
     auto expect_failure(interpretation_t interpretation, curve_t const& curve, std::vector<scalar_t> const& knots,
@@ -1280,7 +1281,7 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
                 .build_gain_target = sut.build_target.build_gain_target,
                 .build_sensitivity_target = sut.build_target.build_sensitivity_target,
             },
-            .build_spline = sut.build_spline,
+            .fit_gain = sut.fit_gain,
         };
         EXPECT_EQ(curve_sut(gain, curves),
             (typename curve_sut_t<curve_t>::result_t{std::unexpected{error_t{.detail = error}}}));

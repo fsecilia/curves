@@ -18,6 +18,7 @@
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/model/construction/interpreted_target_builder.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
 #include <crv/shaping/domain_warp_curve.hpp>
@@ -77,7 +78,8 @@ struct onset_fade_integration_test_t : Test
                 model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>,
                 target::gain_curve_target_builder_t,
                 target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>>,
-            spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>;
+            gain_fitter_t<spline_policy_t,
+                spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>>;
 
         auto const compile = gain_compiler_t{
             .build_target = {
@@ -91,7 +93,7 @@ struct onset_fade_integration_test_t : Test
                     .depth_limit = spline_policy_t::target_policy_t::sensitivity_depth_limit,
                 },
             },
-            .build_spline = {.create_generator = {}},
+            .fit_gain = {.build_spline = {.create_generator = {}}},
         };
 
         auto curves = model::curves_t{};

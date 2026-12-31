@@ -8,7 +8,6 @@
 
 #include <crv/lib.hpp>
 #include <crv/diagnostic_list.hpp>
-#include <crv/pipeline/configuration/construction/gain_fitting.hpp>
 #include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/pipeline/configuration/retained_target.hpp>
 #include <expected>
@@ -25,14 +24,14 @@ namespace crv::pipeline::configuration::construction {
 /// Sampling and fitting can both throw diagnostics. This is the boundary that turns the ones they are known to throw
 /// into results.
 template <typename t_spline_policy_t, typename t_interpreted_target_t, typename t_trace_sampler_t,
-    typename t_spline_factory_t>
+    typename t_gain_fitter_t>
 class retained_interpreted_target_t final : public retained_target_t<t_spline_policy_t>
 {
 public:
     using spline_policy_t = t_spline_policy_t;
     using interpreted_target_t = t_interpreted_target_t;
     using trace_sampler_t = t_trace_sampler_t;
-    using spline_factory_t = t_spline_factory_t;
+    using gain_fitter_t = t_gain_fitter_t;
 
     using base_t = retained_target_t<spline_policy_t>;
     using typename base_t::evaluation_error_t;
@@ -45,9 +44,8 @@ public:
     using typename base_t::scalar_t;
     using typename base_t::x_t;
 
-    retained_interpreted_target_t(
-        interpreted_target_t interpreted, trace_sampler_t sample, spline_factory_t build_spline)
-        : interpreted_{std::move(interpreted)}, sample_{std::move(sample)}, build_spline_{std::move(build_spline)}
+    retained_interpreted_target_t(interpreted_target_t interpreted, trace_sampler_t sample, gain_fitter_t fit_gain)
+        : interpreted_{std::move(interpreted)}, sample_{std::move(sample)}, fit_gain_{std::move(fit_gain)}
     {}
 
     [[nodiscard]] auto sample_traces(std::span<scalar_t const> coordinates) const -> sampling_result_t override
@@ -68,7 +66,7 @@ public:
 
         return capture_evaluation_errors([&] {
             return gain_fitting_diagnostics_t<scalar_t, x_t>::capture(
-                [&] { return fit_gain<spline_policy_t>(build_spline_, gain, interpreted_).or_else(fail); }, fail);
+                [&] { return fit_gain_(gain, interpreted_).or_else(fail); }, fail);
         });
     }
 
@@ -99,7 +97,7 @@ private:
 
     interpreted_target_t interpreted_;
     [[no_unique_address]] trace_sampler_t sample_;
-    [[no_unique_address]] spline_factory_t build_spline_;
+    [[no_unique_address]] gain_fitter_t fit_gain_;
 };
 
 } // namespace crv::pipeline::configuration::construction

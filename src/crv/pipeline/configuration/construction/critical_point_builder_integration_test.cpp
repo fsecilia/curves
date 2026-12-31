@@ -17,6 +17,7 @@
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/model/construction/interpreted_target_builder.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
 #include <crv/shaping/domain_warp_curve.hpp>
@@ -84,7 +85,7 @@ struct critical_point_builder_integration_test_t : Test
     using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
         model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<curve_t>, sut_t,
             target::gain_curve_target_builder_t, sensitivity_target_builder_t>,
-        spline_factory_t>;
+        gain_fitter_t<spline_policy_t, spline_factory_t>>;
 
     static auto make_sensitivity_target_builder() -> sensitivity_target_builder_t
     {
@@ -107,7 +108,7 @@ struct critical_point_builder_integration_test_t : Test
                 .build_gain_target = {},
                 .build_sensitivity_target = make_sensitivity_target_builder(),
             },
-            .build_spline = {.create_generator = {}},
+            .fit_gain = {.build_spline = {.create_generator = {}}},
         };
         auto curves = model::curves_t{};
         std::get<0>(curves.configs).interpretation.value(interpretation);
