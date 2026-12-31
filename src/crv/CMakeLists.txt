@@ -77,6 +77,7 @@ set(lib_files
     pipeline/configuration/construction/gain_quality_report.hpp
     pipeline/configuration/construction/output_transform_builder.hpp
     pipeline/configuration/construction/retained_interpreted_target.hpp
+    pipeline/configuration/construction/retained_target_builder.hpp
     pipeline/configuration/retained_target.hpp
     pipeline/configuration/runtime.hpp
     pipeline/configuration/spline_composition.hpp
@@ -371,6 +372,7 @@ set(regression_test_files
     pipeline/configuration/construction/onset_fade_integration_test.cpp
     pipeline/configuration/construction/output_transform_builder_test.cpp
     pipeline/configuration/construction/retained_interpreted_target_test.cpp
+    pipeline/configuration/construction/retained_target_builder_test.cpp
     pipeline/configuration/target_composition_integration_test.cpp
     pipeline/configuration/transaction_test.cpp
     pipeline/control/client_test.cpp
