@@ -582,6 +582,7 @@ set(shared_lib_kernel_cxx_options_clang
     -Wno-documentation-unknown-command
     -Wno-lifetime-safety-invalidation
     -Wno-lifetime-safety-suggestions
+    -Wno-missing-noreturn
     -Wno-missing-prototypes
     -Wno-padded
     -Wno-reserved-macro-identifier
