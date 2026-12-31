@@ -186,6 +186,7 @@ set(lib_files
     target/curve_target_error.hpp
     target/default_target_policy.hpp
     target/gain_tolerance_error.hpp
+    target/trace_sampler.hpp
     transitions/concepts.hpp
     transitions/continuity.hpp
     transitions/factory.hpp
@@ -500,6 +501,7 @@ set(regression_test_files
     target/curve_target_test.cpp
     target/default_target_policy_test.cpp
     target/gain_tolerance_error_test.cpp
+    target/trace_sampler_test.cpp
     test/accuracy/curve_accuracy_boundary_integration_test.cpp
     test/accuracy/curve_accuracy_boundary_test.cpp
     test/performance/latency_summary_test.cpp
