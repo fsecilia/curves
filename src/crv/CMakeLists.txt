@@ -75,6 +75,7 @@ set(lib_files
     pipeline/configuration/construction/gain_quality_report.hpp
     pipeline/configuration/construction/output_transform_builder.hpp
     pipeline/configuration/runtime.hpp
+    pipeline/configuration/target_composition.hpp
     pipeline/control/client.hpp
     pipeline/control/session.hpp
     pipeline/control/linux_io.cpp
@@ -358,6 +359,7 @@ set(regression_test_files
     pipeline/configuration/construction/gain_quality_report_test.cpp
     pipeline/configuration/construction/onset_fade_integration_test.cpp
     pipeline/configuration/construction/output_transform_builder_test.cpp
+    pipeline/configuration/target_composition_integration_test.cpp
     pipeline/configuration/transaction_test.cpp
     pipeline/control/client_test.cpp
     pipeline/control/session_test.cpp
