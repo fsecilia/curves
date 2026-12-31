@@ -77,6 +77,7 @@ set(lib_files
     pipeline/configuration/construction/gain_quality_report.hpp
     pipeline/configuration/construction/output_transform_builder.hpp
     pipeline/configuration/runtime.hpp
+    pipeline/configuration/spline_composition.hpp
     pipeline/configuration/target_composition.hpp
     pipeline/control/client.hpp
     pipeline/control/session.hpp

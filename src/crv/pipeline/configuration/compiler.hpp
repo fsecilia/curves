@@ -14,30 +14,22 @@
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
+#include <crv/pipeline/configuration/spline_composition.hpp>
 #include <crv/pipeline/configuration/target_composition.hpp>
-#include <crv/spline/construction/spline/amr/spline_generator.hpp>
-#include <crv/spline/default_spline_policy.hpp>
-#include <crv/spline/pipeline_config.hpp>
-#include <crv/spline/spline_factory.hpp>
-#include <concepts>
 #include <expected>
 
 namespace crv::pipeline::configuration {
 
 class compiler_t
 {
-    using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
-    static_assert(std::same_as<spline_policy_t::target_policy_t, target_composition_t::policy_t>);
-
     using output_transform_builder_t
         = construction::output_transform_builder_t<decltype(pipeline_t::config_t{}.output_transform)>;
     using config_builder_t = construction::config_builder_t<construction::velocity_scale_builder_t,
         construction::half_life_builder_t, output_transform_builder_t>;
     using authored_validator_t = construction::authored_validator_t<construction::half_life_builder_t>;
     using target_builder_t = target_composition_t::builder_t;
-    using spline_factory_t
-        = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
-    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, target_builder_t, spline_factory_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_composition_t::policy_t, target_builder_t,
+        spline_composition_t::factory_t>;
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
@@ -77,7 +69,7 @@ private:
         },
         .compile_gain = gain_compiler_t{
             .build_target = target_composition_t::create_builder(),
-            .build_spline = spline_factory_t{.create_generator = spline::spline_generator_factory_t<spline_policy_t>{}},
+            .build_spline = spline_composition_t::create_factory(),
         },
         .validate_runtime = pipeline_t::validator_t{},
     };
