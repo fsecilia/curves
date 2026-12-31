@@ -14,6 +14,7 @@ namespace crv::qt {
 namespace {
 
 using quality_report_t = pipeline::configuration::compiler_t::quality_report_t;
+using integration_error_t = quality_report_t::integration_error_t;
 using spline_report_t = quality_report_t::spline_report_t;
 using scalar_t = quality_report_t::scalar_t;
 using x_t = spline_report_t::x_t;
@@ -113,8 +114,9 @@ auto spline_message(spline_report_t const& report) -> std::optional<status_messa
     return std::nullopt;
 }
 
-// describes an integration that may have missed the tolerance before the spline was fitted
-auto integration_message(quality_report_t::integration_error_t const& error, scalar_t tolerance) -> QString
+} // namespace
+
+auto integration_excess_message(integration_error_t const& error, scalar_t tolerance) -> QString
 {
     auto result = CRV_TR("Warning: the sensitivity curve could not be integrated accurately enough.");
     result += '\n';
@@ -123,14 +125,12 @@ auto integration_message(quality_report_t::integration_error_t const& error, sca
     return QString::fromStdString(result);
 }
 
-} // namespace
-
 auto quality_report_message(quality_report_t const& report) -> std::optional<status_message_t>
 {
     auto const integration_excess = report.integration_excess();
     if (!integration_excess) return spline_message(report.spline);
 
-    auto text = integration_message(*integration_excess, report.spline.requested_tolerance);
+    auto text = integration_excess_message(*integration_excess, report.spline.requested_tolerance);
     if (auto const spline = spline_message(report.spline)) text += "\n\n" + spline->text;
     return status_message_t{.text = std::move(text), .severity = status_severity_t::warning};
 }
