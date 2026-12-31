@@ -4,16 +4,24 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "gain_compiler.hpp"
+#include <crv/curves/curve_interpretation.hpp>
+#include <crv/model/construction/critical_point_builder.hpp>
+#include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
 #include <crv/pipeline/configuration/construction/config_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler_test_fixture.hpp>
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/control/session.hpp>
+#include <crv/quadrature/rules.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/ui/qt/session_model.hpp>
 #include <cerrno>
 #include <limits>
+#include <optional>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace crv::pipeline::configuration::construction {
 namespace {
@@ -40,10 +48,90 @@ admission_case_t const admission_cases[] = {
         shaping::critical_point_error_reason_t::negative_infinity},
 };
 
-// connects a mocked curve builder and mocked targets to the real gain compiler, configuration compiler, and session
+// connects a mocked curve builder and mocked targets to the real target builder, gain compiler, configuration compiler,
+// and session
 struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 {
-    using gain_compiler_t = compiler_t<points_builder_t>;
+    using points_builder_t
+        = model::construction::critical_point_builder_t<scalar_t, x_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
+    using interpretation_t = curves::curve_interpretation_t;
+
+    struct curve_t
+    {
+        std::vector<scalar_t> points;
+        auto critical_points() const -> std::vector<scalar_t> { return points; }
+    };
+
+    struct built_curve_t
+    {
+        curve_t curve;
+        interpretation_t interpretation;
+    };
+
+    struct mock_curve_builder_t
+    {
+        virtual ~mock_curve_builder_t() = default;
+        MOCK_METHOD(built_curve_t, call, (model::curves_t const&, scalar_t domain_end), (const));
+    };
+    StrictMock<mock_curve_builder_t> mock_curve_builder;
+
+    struct curve_builder_t
+    {
+        using admission_error_t = gain_compiler_integration_fixture_t::admission_error_t;
+        using curve_error_t = gain_compiler_integration_fixture_t::curve_error_t;
+        using shaping_error_t = gain_compiler_integration_fixture_t::shaping_error_t;
+        using error_t = std::variant<admission_error_t, curve_error_t, shaping_error_t>;
+        mock_curve_builder_t* mock;
+
+        auto operator()(model::curves_t const& curves, scalar_t domain_end, auto&& consume, auto&&) const
+        {
+            auto built = mock->call(curves, domain_end);
+            return consume(std::move(built.curve), built.interpretation);
+        }
+    };
+
+    struct target_result_t
+    {
+        target_t target{};
+        scalar_t achieved_error{};
+        scalar_t max_error{};
+        bool refinement_limited = false;
+        std::optional<quadrature::mean_error_t<scalar_t>> limited_gain_error{};
+    };
+
+    struct mock_gain_target_builder_t
+    {
+        virtual ~mock_gain_target_builder_t() = default;
+        MOCK_METHOD(target_t, call, (curve_t), (const));
+    };
+    StrictMock<mock_gain_target_builder_t> mock_gain_target_builder;
+
+    struct gain_target_builder_t
+    {
+        mock_gain_target_builder_t* mock;
+        auto operator()(curve_t curve) const -> target_t { return mock->call(std::move(curve)); }
+    };
+
+    struct mock_sensitivity_target_builder_t
+    {
+        virtual ~mock_sensitivity_target_builder_t() = default;
+        MOCK_METHOD(target_result_t, call, (curve_t, scalar_t, std::vector<scalar_t> const&), (const));
+    };
+    StrictMock<mock_sensitivity_target_builder_t> mock_sensitivity_target_builder;
+
+    struct sensitivity_target_builder_t
+    {
+        mock_sensitivity_target_builder_t* mock;
+        auto operator()(curve_t curve, scalar_t domain_end, std::vector<scalar_t> const& points) const
+            -> target_result_t
+        {
+            return mock->call(std::move(curve), domain_end, points);
+        }
+    };
+
+    using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t,
+        points_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
+    using gain_compiler_t = compiler_t<target_builder_t>;
     using gain_error_t = gain_compiler_t::error_t;
     using authored_validator_t = construction::authored_validator_t<half_life_builder_t>;
     using output_transform_builder_t
@@ -105,7 +193,16 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
     using session_t = control::generic::session_t<configuration_compiler_t, client_t>;
     using session_model_t = qt::generic::session_model_t<session_t>;
 
-    gain_compiler_t compile_gain = make_compiler(points_builder_t{});
+    interpretation_t interpretation = interpretation_t::sensitivity;
+    gain_compiler_t compile_gain{
+        .build_target = {
+            .build_curve = {&mock_curve_builder},
+            .build_critical_points = {},
+            .build_gain_target = {&mock_gain_target_builder},
+            .build_sensitivity_target = {&mock_sensitivity_target_builder},
+        },
+        .build_spline = {&mock_spline_factory},
+    };
     configuration_compiler_t compile_config{
         .validate_authored = authored_validator_t{half_life_builder_t{}},
         .build_config
@@ -117,6 +214,12 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
     model::device_t device;
     model::profile_t profile;
     static constexpr auto attachment = attachment_id_t{17};
+
+    // describes a built curve with the interpretation under test
+    auto built_curve(std::vector<scalar_t> points = {}) const -> built_curve_t
+    {
+        return {.curve = {.points = std::move(points)}, .interpretation = interpretation};
+    }
 
     auto configure(interpretation_t interpretation) -> void
     {

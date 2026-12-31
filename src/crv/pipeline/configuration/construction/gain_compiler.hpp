@@ -7,7 +7,6 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/curves/curve_interpretation.hpp>
 #include <crv/diagnostic_exception.hpp>
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/model/config.hpp>
@@ -28,10 +27,8 @@
 #include <concepts>
 #include <expected>
 #include <limits>
-#include <optional>
 #include <utility>
 #include <variant>
-#include <vector>
 
 namespace crv::pipeline::configuration::construction {
 
@@ -52,25 +49,20 @@ struct gain_compilation_error_t
     constexpr auto operator==(gain_compilation_error_t const&) const noexcept -> bool = default;
 };
 
-// compiles the curve that an injected builder passes to it
+// compiles the target that an injected builder passes to it
 //
-// The curve builder owns everything up to the finished mathematical curve. The compiler continues from there with the
-// concrete type of the curve, so evaluation during construction is never indirect.
-template <typename t_spline_policy_t, typename t_curve_builder_t, typename t_critical_point_builder_t,
-    typename t_gain_target_builder_t, typename t_sensitivity_target_builder_t, typename t_spline_factory_t>
-struct gain_compiler_t
+// The target builder owns everything up to the finished mathematical target. The compiler only fits a spline to it. It
+// continues with the concrete type of the target, so evaluation during fitting is never indirect.
+template <typename t_spline_policy_t, typename t_target_builder_t, typename t_spline_factory_t> struct gain_compiler_t
 {
     using spline_policy_t = t_spline_policy_t;
-    using curve_builder_t = t_curve_builder_t;
-    using critical_point_builder_t = t_critical_point_builder_t;
-    using gain_target_builder_t = t_gain_target_builder_t;
-    using sensitivity_target_builder_t = t_sensitivity_target_builder_t;
+    using target_builder_t = t_target_builder_t;
     using spline_factory_t = t_spline_factory_t;
 
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
-    using error_t = gain_compilation_error_t<scalar_t, x_t, typename curve_builder_t::shaping_error_t,
-        typename curve_builder_t::curve_error_t, typename curve_builder_t::admission_error_t>;
+    using error_t = gain_compilation_error_t<scalar_t, x_t, typename target_builder_t::shaping_error_t,
+        typename target_builder_t::curve_error_t, typename target_builder_t::admission_error_t>;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
     using result_t = std::expected<quality_report_t, error_t>;
@@ -85,25 +77,22 @@ struct gain_compiler_t
     // throws for an invalid constant, which fails constant evaluation here.
     static_assert(spline::admit_spline_tolerance(scalar_t{spline_policy_t::spline_gain_tolerance}) >= scalar_t{0});
 
-    [[no_unique_address]] curve_builder_t build_curve;
-    [[no_unique_address]] critical_point_builder_t build_critical_points;
-    [[no_unique_address]] gain_target_builder_t build_gain_target;
-    [[no_unique_address]] sensitivity_target_builder_t build_sensitivity_target;
+    [[no_unique_address]] target_builder_t build_target;
     [[no_unique_address]] spline_factory_t build_spline;
 
     // compiles the authored curve into the runtime gain spline
     //
     // Success returns how well the spline fits the curve. Compilation is best effort, so missing a tolerance is
     // reported there and is not an error. An error means that the curve is invalid or cannot be represented at all.
+    //
+    // The same diagnostics can come from building the target or from evaluating it while fitting. Either way there is
+    // no spline, so they are translated alike.
     auto operator()(pipeline_t::gain_t& gain, model::curves_t const& curves) const -> result_t
     {
         try
         {
-            return build_curve(
-                curves, domain_end,
-                [&](auto curve, curves::curve_interpretation_t interpretation) {
-                    return compile_curve(gain, std::move(curve), interpretation);
-                },
+            return build_target(
+                curves, domain_end, [&](auto target) { return compile_target(gain, std::move(target)); },
                 [](auto error) { return result_t{std::unexpected{error_t{.detail = std::move(error)}}}; });
         }
         catch (shaping::critical_point_exception_t const& exception)
@@ -149,50 +138,21 @@ struct gain_compiler_t
     }
 
 private:
-    // the curve is built, partitioned, and integrated over the same domain
+    // the target is built over the same domain that the spline covers
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 
-    template <typename curve_t>
-    auto compile_curve(pipeline_t::gain_t& gain, curve_t curve, curves::curve_interpretation_t interpretation) const
-        -> result_t
+    template <typename interpreted_target_t>
+    auto compile_target(pipeline_t::gain_t& gain, interpreted_target_t interpreted) const -> result_t
     {
-        auto critical_points = build_critical_points(curve, domain_end);
-
-        switch (interpretation)
-        {
-            case curves::curve_interpretation_t::gain:
-                return compile_gain_curve(gain, std::move(curve), std::move(critical_points.spline));
-            case curves::curve_interpretation_t::sensitivity:
-                return compile_sensitivity_curve(gain, std::move(curve), std::move(critical_points));
-        }
-
-        std::unreachable();
-    }
-
-    template <typename curve_t>
-    auto compile_gain_curve(pipeline_t::gain_t& gain, curve_t curve, std::vector<x_t> spline_points) const -> result_t
-    {
-        return compile_target(gain, build_gain_target(std::move(curve)), std::move(spline_points));
-    }
-
-    template <typename curve_t, typename critical_points_t>
-    auto compile_sensitivity_curve(pipeline_t::gain_t& gain, curve_t curve, critical_points_t critical_points) const
-        -> result_t
-    {
-        auto target = build_sensitivity_target(std::move(curve), domain_end, critical_points.integration);
-        return compile_target(
-            gain, std::move(target.target), std::move(critical_points.spline), target.limited_gain_error);
-    }
-
-    template <typename target_t>
-    auto compile_target(pipeline_t::gain_t& gain, target_t target, std::vector<x_t> spline_points,
-        std::optional<typename quality_report_t::integration_error_t> integration_error = std::nullopt) const
-        -> result_t
-    {
-        auto spline_result
-            = build_spline(gain, std::move(target), spline_policy_t::spline_gain_tolerance, std::move(spline_points));
+        auto spline_result = build_spline(gain, std::move(interpreted.target), spline_policy_t::spline_gain_tolerance,
+            std::move(interpreted.spline_partition));
         if (!spline_result) return std::unexpected{error_t{.detail = spline_result.error()}};
-        return quality_report_t{.spline = *std::move(spline_result), .integration_error = integration_error};
+
+        return quality_report_t{
+            .spline = *std::move(spline_result),
+            .integration_error
+            = interpreted.integration.and_then([](auto const& report) { return report.limited_gain_error; }),
+        };
     }
 };
 

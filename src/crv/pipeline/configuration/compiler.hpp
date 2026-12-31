@@ -13,6 +13,7 @@
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
+#include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
@@ -49,8 +50,10 @@ class compiler_t
     using common_output_builder_t = model::construction::common_output_builder_t<spline_policy_t::scalar_t>;
     using curve_builder_t = model::construction::authored_curve_builder_t<spline_policy_t::scalar_t,
         model::construction::curve_admitter_t, curve_factory_t, common_output_builder_t>;
-    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_builder_t, critical_point_builder_t,
-        gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using target_builder_t
+        = model::construction::interpreted_target_builder_t<spline_policy_t::scalar_t, spline_policy_t::x_t,
+            curve_builder_t, critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, target_builder_t, spline_factory_t>;
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
@@ -78,7 +81,7 @@ public:
         auto const authored_result = compiler_.validate_authored(device, profile);
         if (!authored_result) return std::unexpected{error_t{authored_result}};
 
-        auto const admission = compiler_.compile_gain.build_curve.admit_curves(profile.curves);
+        auto const admission = compiler_.compile_gain.build_target.build_curve.admit_curves(profile.curves);
         if (!admission) return std::unexpected{error_t{gain_compiler_t::error_t{.detail = admission.error()}}};
 
         return {};
@@ -98,21 +101,23 @@ private:
             .build_output_transform = output_transform_builder_t{},
         },
         .compile_gain = gain_compiler_t{
-            .build_curve = curve_builder_t{
-                .admit_curves = model::construction::curve_admitter_t{},
-                .create_curve = curve_factory_t{},
-                // the fitted spline may stray from the curve by this much anyway, even below zero
-                .shape_curve = common_output_builder_t{
-                    .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+            .build_target = target_builder_t{
+                .build_curve = curve_builder_t{
+                    .admit_curves = model::construction::curve_admitter_t{},
+                    .create_curve = curve_factory_t{},
+                    // the fitted spline may stray from the curve by this much anyway, even below zero
+                    .shape_curve = common_output_builder_t{
+                        .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+                    },
                 },
-            },
-            .build_critical_points = critical_point_builder_t{.rule = quadrature_rule_t{}},
-            .build_gain_target = gain_target_builder_t{},
-            .build_sensitivity_target = sensitivity_target_builder_t{
-                .build_antiderivative = antiderivative_factory_t{},
-                .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
-                .first_query = spline_policy_t::sensitivity_first_query,
-                .depth_limit = spline_policy_t::sensitivity_depth_limit,
+                .build_critical_points = critical_point_builder_t{.rule = quadrature_rule_t{}},
+                .build_gain_target = gain_target_builder_t{},
+                .build_sensitivity_target = sensitivity_target_builder_t{
+                    .build_antiderivative = antiderivative_factory_t{},
+                    .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
+                    .first_query = spline_policy_t::sensitivity_first_query,
+                    .depth_limit = spline_policy_t::sensitivity_depth_limit,
+                },
             },
             .build_spline = spline_factory_t{.create_generator = spline::spline_generator_factory_t<spline_policy_t>{}},
         },

@@ -22,6 +22,7 @@
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
+#include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
@@ -265,11 +266,12 @@ template <typename t_curve_factory_t> struct construction_graph_t
     using curve_builder_t = model::construction::authored_curve_builder_t<scalar_t, curve_admitter_t,
         timed_fallible_operation_t<curve_factory_t, recorder_t, stage_t::curve>,
         timed_fallible_operation_t<output_builder_t, recorder_t, stage_t::curve>>;
-    template <typename final_stage_t>
-    using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t, curve_builder_t,
+    using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, policy_t::x_t, curve_builder_t,
         timed_operation_t<critical_point_builder_t, recorder_t, stage_t::critical_points>,
         timed_operation_t<gain_target_builder_t, recorder_t, stage_t::target>,
-        timed_operation_t<sensitivity_target_builder_t, recorder_t, stage_t::target>,
+        timed_operation_t<sensitivity_target_builder_t, recorder_t, stage_t::target>>;
+    template <typename final_stage_t>
+    using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t, target_builder_t,
         timed_operation_t<final_stage_t, recorder_t, stage_t::spline>>;
 
     using probe_t = target_probe_t<policy_t, spline_factory_t::result_t>;
@@ -280,24 +282,26 @@ template <typename t_curve_factory_t> struct construction_graph_t
         -> compiler_t<final_stage_t>
     {
         return {
-            .build_curve = {
-                .admit_curves = {},
-                .create_curve = {{.operation = std::move(create_curve), .recorder = &recorder}},
-                .shape_curve = {{
-                    .operation = {.negative_output_tolerance = policy_t::spline_gain_tolerance},
-                    .recorder = &recorder,
-                }},
-            },
-            .build_critical_points = {.operation = {.rule = {}}, .recorder = &recorder},
-            .build_gain_target = {.operation = {}, .recorder = &recorder},
-            .build_sensitivity_target = {
-                .operation = {
-                    .build_antiderivative = {},
-                    .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-                    .first_query = policy_t::sensitivity_first_query,
-                    .depth_limit = policy_t::sensitivity_depth_limit,
+            .build_target = {
+                .build_curve = {
+                    .admit_curves = {},
+                    .create_curve = {{.operation = std::move(create_curve), .recorder = &recorder}},
+                    .shape_curve = {{
+                        .operation = {.negative_output_tolerance = policy_t::spline_gain_tolerance},
+                        .recorder = &recorder,
+                    }},
                 },
-                .recorder = &recorder,
+                .build_critical_points = {.operation = {.rule = {}}, .recorder = &recorder},
+                .build_gain_target = {.operation = {}, .recorder = &recorder},
+                .build_sensitivity_target = {
+                    .operation = {
+                        .build_antiderivative = {},
+                        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+                        .first_query = policy_t::sensitivity_first_query,
+                        .depth_limit = policy_t::sensitivity_depth_limit,
+                    },
+                    .recorder = &recorder,
+                },
             },
             .build_spline = {.operation = std::move(final_stage), .recorder = &recorder},
         };
