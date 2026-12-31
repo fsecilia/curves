@@ -62,6 +62,8 @@ set(qml_files
 set(qml_cpp_files
     "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph/grid_renderer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph/grid_renderer.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph/legend_renderer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph/legend_renderer.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/widgets/graph.hpp"
 )
@@ -203,6 +205,7 @@ if (BUILD_TESTING)
         session_status_test.cpp
         session_view_test.cpp
         widgets/graph/grid_renderer_test.cpp
+        widgets/graph/legend_renderer_test.cpp
         widgets/graph_test.cpp
     )
     target_link_libraries(qt_ui_regression_tests PRIVATE qt_ui qt_ui_testing testing Qt6::Test)
