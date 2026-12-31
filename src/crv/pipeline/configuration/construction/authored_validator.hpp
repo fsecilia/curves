@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 /// \file
-/// \brief validates authored model values required for runtime construction
+/// \brief validates authored device and profile values required for runtime construction
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #pragma once
@@ -9,7 +9,6 @@
 #include <crv/lib.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline.hpp>
-#include <crv/tuple.hpp>
 
 namespace crv::pipeline::configuration::construction {
 
@@ -19,11 +18,6 @@ enum class authored_validation_error_t : uint8_t
     dpi,
     output_dpi,
     filter_half_life_underflow,
-    curve_id,
-    curve_interpretation,
-    unsupported_shaping,
-    positioning_mode,
-    fixed_anchor_negative,
 };
 
 struct authored_validation_result_t
@@ -34,12 +28,12 @@ struct authored_validation_result_t
     constexpr auto operator==(authored_validation_result_t const&) const noexcept -> bool = default;
 };
 
-// validates the device, the profile, the active curve selection, and what every curve config shares
+// validates the device and what the profile holds besides its curves
 //
 // Parameters already apply their own constraints, so this checks only what those constraints allow.
 //
-// It does not check whether the active curve exists for its specific config. Only the curve knows that, so
-// authored_curve_factory_t reports it when the gain is compiled.
+// The curve builder admits the curves when the gain is compiled. A consumer without a valid device needs that check
+// too, so it does not belong here.
 template <typename t_half_life_builder_t> struct authored_validator_t
 {
     using half_life_builder_t = t_half_life_builder_t;
@@ -62,57 +56,6 @@ template <typename t_half_life_builder_t> struct authored_validator_t
             return {.error = authored_validation_error_t::filter_half_life_underflow};
         }
 
-        auto const curve_index = static_cast<int_t>(profile.curves.active.value());
-        if (curve_index < 0 || curve_index >= model::curves_count)
-        {
-            return {.error = authored_validation_error_t::curve_id};
-        }
-
-        auto result = result_t{};
-        tuple::visit_at(profile.curves.configs, static_cast<std::size_t>(curve_index),
-            [&](auto const& curve_config) { result = validate_curve_config(curve_config); });
-        return result;
-    }
-
-private:
-    // validates what every curve shares; the specific config is checked where its curve is constructed
-    template <typename curve_config_t> static auto validate_curve_config(curve_config_t const& curve_config) -> result_t
-    {
-        auto const interpretation = curve_config.interpretation.value();
-        if (interpretation != curves::curve_interpretation_t::gain
-            && interpretation != curves::curve_interpretation_t::sensitivity)
-        {
-            return {.error = authored_validation_error_t::curve_interpretation};
-        }
-
-        return validate_common(curve_config.common);
-    }
-
-    static auto validate_common(model::common_curve_config_t const& config) -> result_t
-    {
-        auto const defaults = model::common_curve_config_t{};
-        if (config.scale.input != defaults.scale.input || config.offset != defaults.offset
-            || config.ceiling != defaults.ceiling)
-        {
-            return {.error = authored_validation_error_t::unsupported_shaping};
-        }
-
-        if (config.anchor.mode.value() != model::anchor_mode_t::offset
-            && config.anchor.mode.value() != model::anchor_mode_t::fixed)
-        {
-            return {.error = authored_validation_error_t::positioning_mode};
-        }
-
-        switch (config.anchor.mode.value())
-        {
-            case model::anchor_mode_t::offset: break;
-            case model::anchor_mode_t::fixed:
-                if (config.anchor.height.value() < 0)
-                {
-                    return {.error = authored_validation_error_t::fixed_anchor_negative};
-                }
-                break;
-        }
         return {};
     }
 };

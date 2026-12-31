@@ -57,90 +57,12 @@ TEST_F(authored_validator_test_t, rejects_positive_half_life_that_rounds_to_zero
     EXPECT_EQ(validate().error, authored_validation_error_t::filter_half_life_underflow);
 }
 
-TEST_F(authored_validator_test_t, rejects_invalid_curve_id_before_tuple_dispatch)
+// the curve builder reports these, so that consumers without a device do too
+TEST_F(authored_validator_test_t, leaves_curves_to_their_builder)
 {
     profile.curves.active.value(static_cast<model::curve_id_t>(99));
-    EXPECT_EQ(validate().error, authored_validation_error_t::curve_id);
-}
-
-TEST_F(authored_validator_test_t, rejects_invalid_curve_interpretation)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.interpretation.value(static_cast<curves::curve_interpretation_t>(99));
-    EXPECT_EQ(validate().error, authored_validation_error_t::curve_interpretation);
-}
-
-TEST_F(authored_validator_test_t, rejects_unimplemented_shaping)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.scale.input.value(2.0);
-    EXPECT_EQ(validate().error, authored_validation_error_t::unsupported_shaping);
-}
-
-TEST_F(authored_validator_test_t, accepts_common_output_scale)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.scale.output.value(2.0);
     EXPECT_TRUE(validate());
 }
-
-TEST_F(authored_validator_test_t, accepts_negative_relative_positioning_height)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.anchor.height.value(-0.25);
-    EXPECT_TRUE(validate());
-}
-
-TEST_F(authored_validator_test_t, accepts_nonnegative_fixed_anchor)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.anchor.mode.value(model::anchor_mode_t::fixed);
-    synchronous.common.anchor.height.value(0.25);
-    EXPECT_TRUE(validate());
-}
-
-TEST_F(authored_validator_test_t, rejects_negative_fixed_anchor)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.anchor.mode.value(model::anchor_mode_t::fixed);
-    synchronous.common.anchor.height.value(-0.25);
-    EXPECT_EQ(validate().error, authored_validation_error_t::fixed_anchor_negative);
-}
-
-TEST_F(authored_validator_test_t, rejects_invalid_positioning_mode)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.anchor.mode.value(static_cast<model::anchor_mode_t>(99));
-    EXPECT_EQ(validate().error, authored_validation_error_t::positioning_mode);
-}
-
-TEST_F(authored_validator_test_t, still_rejects_unimplemented_ceiling)
-{
-    auto& synchronous = std::get<0>(profile.curves.configs);
-    synchronous.common.ceiling.height.value(999.0);
-    EXPECT_EQ(validate().error, authored_validation_error_t::unsupported_shaping);
-}
-
-// Each of these specific configs has no curve. The validator does not know that, whichever curve is active.
-struct authored_validator_specific_config_test_t : authored_validator_test_t, WithParamInterface<model::curve_id_t>
-{
-    authored_validator_specific_config_test_t()
-    {
-        std::get<1>(profile.curves.configs).specific.accel_peak.value(0.0);
-        std::get<2>(profile.curves.configs).specific.g_f.value(0.5);
-        std::get<3>(profile.curves.configs).specific.limit.value(0.5);
-        profile.curves.active.value(GetParam());
-    }
-};
-
-TEST_P(authored_validator_specific_config_test_t, leaves_specific_config_to_its_curve)
-{
-    EXPECT_TRUE(validate());
-}
-
-INSTANTIATE_TEST_SUITE_P(curves, authored_validator_specific_config_test_t,
-    Values(model::curve_id_t::synchronous, model::curve_id_t::log_normal, model::curve_id_t::smooth_gain,
-        model::curve_id_t::saturating_ramp));
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

@@ -89,12 +89,6 @@ TEST_F(pipeline_compiler_test_t, high_anisotropy_rotated_transform_is_accepted_e
     EXPECT_TRUE(sut(device, profile));
 }
 
-TEST_F(pipeline_compiler_test_t, authored_validation_is_available_without_compilation)
-{
-    device.dpi.value(0);
-    EXPECT_EQ(sut.validate(device, profile).error, construction::authored_validation_error_t::dpi);
-}
-
 TEST_F(pipeline_compiler_test_t, zero_dpi_fails_before_numerical_construction)
 {
     device.dpi.value(0);
@@ -324,6 +318,118 @@ auto slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
 }
 INSTANTIATE_TEST_SUITE_P(slow_origin, pipeline_compiler_difficult_sensitivity_test_t, ValuesIn(slow_origin_cases()),
     test_name_generator_t<difficult_sensitivity_case_t>{});
+
+// Configurations that are rejected before anything is constructed from them. Validation finds the same errors.
+struct inadmissible_config_case_t
+{
+    char const* name;
+    void (*author)(model::device_t& device, model::curves_t& curves);
+    compiler_t::error_t error;
+};
+
+struct pipeline_compiler_inadmissible_config_test_t : pipeline_compiler_test_t,
+                                                      WithParamInterface<inadmissible_config_case_t>
+{
+    static auto authored_error(construction::authored_validation_error_t error) -> compiler_t::error_t
+    {
+        return construction::authored_validation_result_t{.error = error};
+    }
+
+    static auto admission_error(model::construction::curve_admission_error_t error) -> compiler_t::error_t
+    {
+        using gain_error_t = std::variant_alternative_t<1, compiler_t::error_t>;
+        return gain_error_t{.detail = error};
+    }
+};
+
+TEST_P(pipeline_compiler_inadmissible_config_test_t, compilation_reports_reason_and_recovers)
+{
+    auto const valid_device = device;
+    auto const valid_profile = profile;
+    GetParam().author(device, profile.curves);
+
+    auto const result = sut(device, profile);
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), GetParam().error);
+    EXPECT_TRUE(sut(valid_device, valid_profile));
+}
+
+TEST_P(pipeline_compiler_inadmissible_config_test_t, validation_reports_same_reason)
+{
+    GetParam().author(device, profile.curves);
+
+    EXPECT_EQ(sut.validate(device, profile), compiler_t::validation_result_t{std::unexpected{GetParam().error}});
+}
+
+auto inadmissible_config_cases() -> std::vector<inadmissible_config_case_t>
+{
+    using fixture_t = pipeline_compiler_inadmissible_config_test_t;
+    using authored_error_t = construction::authored_validation_error_t;
+    using admission_error_t = model::construction::curve_admission_error_t;
+    using model::curves_t;
+    using model::device_t;
+
+    static constexpr auto select_invalid_curve
+        = [](curves_t& curves) { curves.active.value(static_cast<model::curve_id_t>(99)); };
+    static constexpr auto author_unsupported_shaping = [](auto& config) { config.common.scale.input.value(2.0); };
+
+    return {
+        {"dpi", [](device_t& device, curves_t&) { device.dpi.value(0); },
+            fixture_t::authored_error(authored_error_t::dpi)},
+        {"curve_id", [](device_t&, curves_t& curves) { select_invalid_curve(curves); },
+            fixture_t::admission_error(admission_error_t::curve_id)},
+        {"curve_interpretation",
+            [](device_t&, curves_t& curves) {
+                std::get<0>(curves.configs).interpretation.value(static_cast<curves::curve_interpretation_t>(99));
+            },
+            fixture_t::admission_error(admission_error_t::curve_interpretation)},
+        {"unsupported_shaping",
+            [](device_t&, curves_t& curves) { author_unsupported_shaping(std::get<0>(curves.configs)); },
+            fixture_t::admission_error(admission_error_t::unsupported_shaping)},
+        {"positioning_mode",
+            [](device_t&, curves_t& curves) {
+                std::get<0>(curves.configs).common.anchor.mode.value(static_cast<model::anchor_mode_t>(99));
+            },
+            fixture_t::admission_error(admission_error_t::positioning_mode)},
+        {"fixed_anchor_negative",
+            [](device_t&, curves_t& curves) {
+                auto& anchor = std::get<0>(curves.configs).common.anchor;
+                anchor.mode.value(model::anchor_mode_t::fixed);
+                anchor.height.value(-1.0);
+            },
+            fixture_t::admission_error(admission_error_t::fixed_anchor_negative)},
+
+        // the device is checked before the curves, and the curve's own config last
+        {"dpi_and_curve_id",
+            [](device_t& device, curves_t& curves) {
+                device.dpi.value(0);
+                select_invalid_curve(curves);
+            },
+            fixture_t::authored_error(authored_error_t::dpi)},
+        {"unsupported_shaping_of_missing_curve",
+            [](device_t&, curves_t& curves) {
+                curves.active.value(model::curve_id_t::log_normal);
+                std::get<1>(curves.configs).specific.accel_peak.value(0.0);
+                author_unsupported_shaping(std::get<1>(curves.configs));
+            },
+            fixture_t::admission_error(admission_error_t::unsupported_shaping)},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(configs, pipeline_compiler_inadmissible_config_test_t, ValuesIn(inadmissible_config_cases()),
+    test_name_generator_t<inadmissible_config_case_t>{});
+
+TEST_F(pipeline_compiler_test_t, validation_accepts_config_that_compiles)
+{
+    EXPECT_TRUE(sut.validate(device, profile));
+}
+
+TEST_F(pipeline_compiler_test_t, validation_leaves_specific_config_to_compilation)
+{
+    profile.curves.active.value(model::curve_id_t::log_normal);
+    std::get<1>(profile.curves.configs).specific.accel_peak.value(0.0);
+    EXPECT_TRUE(sut.validate(device, profile));
+}
 
 // Configurations that have no curve. Compilation has to report the curve's own reason, then accept a corrected config.
 struct invalid_curve_case_t

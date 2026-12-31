@@ -24,6 +24,7 @@
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <expected>
 
 namespace crv::pipeline::configuration {
 
@@ -64,14 +65,22 @@ class compiler_t
 public:
     using error_t = construction_compiler_t::error_t;
     using result_t = construction_compiler_t::result_t;
-    using validation_result_t = authored_validator_t::result_t;
+    using validation_result_t = std::expected<void, error_t>;
     using quality_report_t = construction_compiler_t::quality_report_t;
     using product_t = construction_compiler_t::product_t;
 
     /// validates everything except the active curve's specific config, which only compilation constructs
+    ///
+    /// An error is the one that compiling the same device and profile would report.
     auto validate(model::device_t const& device, model::profile_t const& profile) const -> validation_result_t
     {
-        return compiler_.validate_authored(device, profile);
+        auto const authored_result = compiler_.validate_authored(device, profile);
+        if (!authored_result) return std::unexpected{error_t{authored_result}};
+
+        auto const admission = compiler_.compile_gain.build_curve.admit_curves(profile.curves);
+        if (!admission) return std::unexpected{error_t{gain_compiler_t::error_t{.detail = admission.error()}}};
+
+        return {};
     }
 
     auto operator()(model::device_t const& device, model::profile_t const& profile) const -> result_t
