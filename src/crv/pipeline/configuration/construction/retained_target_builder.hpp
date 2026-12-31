@@ -7,23 +7,14 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/diagnostic_capture.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline/configuration/construction/retained_interpreted_target.hpp>
+#include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/pipeline/configuration/retained_target.hpp>
-#include <crv/quadrature/adaptive_error.hpp>
-#include <crv/quadrature/antiderivative_cache_error.hpp>
-#include <crv/quadrature/antiderivative_error.hpp>
-#include <crv/quadrature/partition.hpp>
-#include <crv/quadrature/rule_error.hpp>
-#include <crv/shaping/critical_point_error.hpp>
-#include <crv/shaping/curve_evaluator.hpp>
-#include <crv/target/curve_target_error.hpp>
 #include <concepts>
 #include <expected>
 #include <memory>
 #include <utility>
-#include <variant>
 
 namespace crv::pipeline::configuration::construction {
 
@@ -33,11 +24,8 @@ namespace crv::pipeline::configuration::construction {
 template <std::floating_point scalar_t, typename admission_error_t, typename curve_error_t, typename shaping_error_t>
 struct target_construction_error_t
 {
-    using detail_t = std::variant<admission_error_t, curve_error_t, shaping_error_t, shaping::critical_point_error_t,
-        shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
-        quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
-        quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>,
-        target::curve_target_error_t<scalar_t>>;
+    using thrown_diagnostics_t = target_construction_diagnostics_t<scalar_t>;
+    using detail_t = thrown_diagnostics_t::template variant_t<admission_error_t, curve_error_t, shaping_error_t>;
 
     detail_t detail;
 
@@ -81,10 +69,7 @@ struct retained_target_builder_t
     {
         auto const fail = [](auto error) { return result_t{std::unexpected{error_t{.detail = std::move(error)}}}; };
 
-        return capture_diagnostics<shaping::critical_point_error_t, shaping::curve_evaluation_diagnostic_t<scalar_t>,
-            quadrature::partition_error_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
-            quadrature::adaptive_error_t<scalar_t>, quadrature::antiderivative_cache_error_t<scalar_t>,
-            quadrature::antiderivative_error_t<scalar_t>, target::curve_target_error_t<scalar_t>>(
+        return error_t::thrown_diagnostics_t::capture(
             [&] {
                 return build_target(
                     curves, scalar_t{spline_policy_t::domain_end},

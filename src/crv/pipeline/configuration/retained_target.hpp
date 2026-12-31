@@ -10,13 +10,8 @@
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
-#include <crv/quadrature/antiderivative_error.hpp>
-#include <crv/quadrature/rule_error.hpp>
-#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/spline/construction/error.hpp>
-#include <crv/spline/construction/residual_error.hpp>
-#include <crv/spline/construction/segment_polynomial_error.hpp>
-#include <crv/target/curve_target_error.hpp>
 #include <crv/target/trace_sampler.hpp>
 #include <concepts>
 #include <expected>
@@ -34,8 +29,7 @@ namespace crv::pipeline::configuration {
 /// node, which is not the coordinate that was sampled.
 template <std::floating_point scalar_t> struct target_evaluation_error_t
 {
-    using detail_t = std::variant<shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
-        quadrature::antiderivative_error_t<scalar_t>, target::curve_target_error_t<scalar_t>>;
+    using detail_t = construction::target_evaluation_diagnostics_t<scalar_t>::template variant_t<>;
 
     detail_t detail;
 
@@ -61,8 +55,8 @@ template <std::floating_point scalar_t> struct trace_sampling_error_t
 /// affects the target, which can still be sampled.
 template <std::floating_point scalar_t, is_fixed x_t> struct retained_gain_error_t
 {
-    using detail_t = std::variant<target_evaluation_error_t<scalar_t>, spline::spline_construction_error_t<x_t>,
-        spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>>;
+    using detail_t = construction::gain_fitting_diagnostics_t<scalar_t,
+        x_t>::template variant_t<target_evaluation_error_t<scalar_t>, spline::spline_construction_error_t<x_t>>;
 
     detail_t detail;
 

@@ -7,8 +7,9 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/diagnostic_capture.hpp>
+#include <crv/diagnostic_list.hpp>
 #include <crv/pipeline/configuration/construction/gain_fitting.hpp>
+#include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/pipeline/configuration/retained_target.hpp>
 #include <expected>
 #include <optional>
@@ -52,7 +53,7 @@ public:
     [[nodiscard]] auto sample_traces(std::span<scalar_t const> coordinates) const -> sampling_result_t override
     {
         return capture_evaluation_errors([&] {
-            return capture_diagnostics<target::trace_coordinate_error_t<scalar_t>>(
+            return diagnostic_list_t<target::trace_coordinate_error_t<scalar_t>>::capture(
                 [&] { return sampling_result_t{sample_(interpreted_.target, interpreted_.domain_end, coordinates)}; },
                 [](auto const& error) -> sampling_result_t {
                     return std::unexpected{sampling_error_t{.detail = error}};
@@ -66,8 +67,7 @@ public:
             = [](auto const& error) -> gain_result_t { return std::unexpected{gain_error_t{.detail = error}}; };
 
         return capture_evaluation_errors([&] {
-            return capture_diagnostics<spline::segment_polynomial_error_t<scalar_t, x_t>,
-                spline::residual_error_t<scalar_t, x_t>>(
+            return gain_fitting_diagnostics_t<scalar_t, x_t>::capture(
                 [&] { return fit_gain<spline_policy_t>(build_spline_, gain, interpreted_).or_else(fail); }, fail);
         });
     }
@@ -92,11 +92,9 @@ private:
         using result_t = std::invoke_result_t<operation_t const&>;
         using error_t = result_t::error_type;
 
-        return capture_diagnostics<shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
-            quadrature::antiderivative_error_t<scalar_t>, target::curve_target_error_t<scalar_t>>(
-            operation, [](auto const& error) -> result_t {
-                return std::unexpected{error_t{.detail = evaluation_error_t{.detail = error}}};
-            });
+        return target_evaluation_diagnostics_t<scalar_t>::capture(operation, [](auto const& error) -> result_t {
+            return std::unexpected{error_t{.detail = evaluation_error_t{.detail = error}}};
+        });
     }
 
     interpreted_target_t interpreted_;

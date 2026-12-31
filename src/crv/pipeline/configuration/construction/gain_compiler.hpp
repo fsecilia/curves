@@ -7,27 +7,17 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/diagnostic_capture.hpp>
+#include <crv/diagnostic_list.hpp>
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_fitting.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
-#include <crv/quadrature/adaptive_error.hpp>
-#include <crv/quadrature/antiderivative_cache_error.hpp>
-#include <crv/quadrature/antiderivative_error.hpp>
-#include <crv/quadrature/partition.hpp>
-#include <crv/quadrature/rule_error.hpp>
-#include <crv/shaping/critical_point_error.hpp>
-#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/pipeline/configuration/construction/thrown_diagnostics.hpp>
 #include <crv/spline/construction/error.hpp>
-#include <crv/spline/construction/residual_error.hpp>
-#include <crv/spline/construction/segment_polynomial_error.hpp>
-#include <crv/target/curve_target_error.hpp>
 #include <concepts>
 #include <expected>
 #include <utility>
-#include <variant>
 
 namespace crv::pipeline::configuration::construction {
 
@@ -38,13 +28,10 @@ struct gain_compilation_error_t
     using scalar_t = t_scalar_t;
     using x_t = t_x_t;
 
-    using detail_t
-        = std::variant<shaping_error_t, spline::spline_construction_error_t<x_t>, shaping::critical_point_error_t,
-            shaping::curve_evaluation_diagnostic_t<scalar_t>, quadrature::partition_error_t<scalar_t>,
-            quadrature::rule_error_t<scalar_t>, quadrature::adaptive_error_t<scalar_t>,
-            quadrature::antiderivative_cache_error_t<scalar_t>, quadrature::antiderivative_error_t<scalar_t>,
-            target::curve_target_error_t<scalar_t>, spline::segment_polynomial_error_t<scalar_t, x_t>,
-            spline::residual_error_t<scalar_t, x_t>, curve_error_t, admission_error_t>;
+    using thrown_diagnostics_t
+        = join_diagnostics_t<target_construction_diagnostics_t<scalar_t>, gain_fitting_diagnostics_t<scalar_t, x_t>>;
+    using detail_t = thrown_diagnostics_t::template variant_t<shaping_error_t, spline::spline_construction_error_t<x_t>,
+        curve_error_t, admission_error_t>;
 
     detail_t detail;
 
@@ -89,11 +76,7 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
     {
         auto const fail = [](auto error) { return result_t{std::unexpected{error_t{.detail = std::move(error)}}}; };
 
-        return capture_diagnostics<shaping::critical_point_error_t, shaping::curve_evaluation_diagnostic_t<scalar_t>,
-            quadrature::partition_error_t<scalar_t>, quadrature::rule_error_t<scalar_t>,
-            quadrature::adaptive_error_t<scalar_t>, quadrature::antiderivative_cache_error_t<scalar_t>,
-            quadrature::antiderivative_error_t<scalar_t>, target::curve_target_error_t<scalar_t>,
-            spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>>(
+        return error_t::thrown_diagnostics_t::capture(
             [&] {
                 return build_target(
                     curves, domain_end, [&](auto const& interpreted) { return compile_target(gain, interpreted); },

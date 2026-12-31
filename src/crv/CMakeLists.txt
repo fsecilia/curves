@@ -32,8 +32,8 @@ set(lib_files
     curves/smooth_gain/smooth_gain_config.hpp
     curves/synchronous/synchronous.hpp
     curves/synchronous/synchronous_config.hpp
-    diagnostic_capture.hpp
     diagnostic_exception.hpp
+    diagnostic_list.hpp
     i18n.cpp
     i18n.hpp
     io/unique_fd.hpp
@@ -78,6 +78,7 @@ set(lib_files
     pipeline/configuration/construction/output_transform_builder.hpp
     pipeline/configuration/construction/retained_interpreted_target.hpp
     pipeline/configuration/construction/retained_target_builder.hpp
+    pipeline/configuration/construction/thrown_diagnostics.hpp
     pipeline/configuration/retained_target.hpp
     pipeline/configuration/retained_target_composition.hpp
     pipeline/configuration/runtime.hpp
@@ -298,8 +299,8 @@ set(regression_test_files
     curves/smooth_gain/smooth_gain_test.cpp
     curves/synchronous/synchronous_config_test.cpp
     curves/synchronous/synchronous_test.cpp
-    diagnostic_capture_test.cpp
     diagnostic_exception_test.cpp
+    diagnostic_list_test.cpp
     i18n_test.cpp
     io/unique_fd_integration_test.cpp
     io/unique_fd_test.cpp
