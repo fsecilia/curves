@@ -23,6 +23,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/spline/construction/spline_partition.hpp>
 #include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <concepts>
 #include <expected>
@@ -51,8 +52,9 @@ struct gain_compilation_error_t
 
 // compiles the target that an injected builder passes to it
 //
-// The target builder owns everything up to the finished mathematical target. The compiler only fits a spline to it. It
-// continues with the concrete type of the target, so evaluation during fitting is never indirect.
+// The target builder owns everything up to the finished mathematical target. The compiler rounds its critical points to
+// knots and fits a spline to it. It continues with the concrete type of the target, so evaluation during fitting is
+// never indirect.
 template <typename t_spline_policy_t, typename t_target_builder_t, typename t_spline_factory_t> struct gain_compiler_t
 {
     using spline_policy_t = t_spline_policy_t;
@@ -69,7 +71,8 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
 
     static_assert(std::same_as<typename spline_policy_t::spline_t, pipeline_t::gain_t>);
 
-    // The critical point builder cannot reject this domain end, so domain_end_error_t is not a compilation error.
+    // This domain end can bound a partition and has an exact fixed value. Neither the target builder nor the spline
+    // partition can reject it, so their domain end errors are not compilation errors.
     static_assert(0 < spline_policy_t::domain_end
         && spline_policy_t::domain_end <= (std::numeric_limits<typename x_t::value_t>::max() >> x_t::frac_bits));
 
@@ -145,7 +148,7 @@ private:
     auto compile_target(pipeline_t::gain_t& gain, interpreted_target_t interpreted) const -> result_t
     {
         auto spline_result = build_spline(gain, std::move(interpreted.target), spline_policy_t::spline_gain_tolerance,
-            std::move(interpreted.spline_partition));
+            spline::create_spline_partition<x_t>(interpreted.critical_points, domain_end));
         if (!spline_result) return std::unexpected{error_t{.detail = spline_result.error()}};
 
         return quality_report_t{

@@ -5,7 +5,7 @@
 ///
 /// A target is only useful to a preview if it is the one that the compiler would fit. These tests keep each target
 /// after everything that built it is gone, and then fit a spline to it as the compiler does. Any difference in the
-/// target, its partition, or its policy would change the packed result.
+/// target, its critical points, or its policy would change the packed result.
 ///
 /// \copyright Copyright (C) 2026 Frank Secilia
 
@@ -27,6 +27,7 @@
 #include <crv/shaping/transforms/domain_warp.hpp>
 #include <crv/shaping/transforms/onset_fade.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
+#include <crv/spline/construction/spline_partition.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -55,7 +56,7 @@ struct target_composition_integration_test_t : Test
     using sut_t = target_composition_t;
     using spline_policy_t = sut_t::spline_policy_t;
     using scalar_t = sut_t::scalar_t;
-    using x_t = sut_t::x_t;
+    using x_t = spline_policy_t::x_t;
     using jet_t = crv::jet_t<scalar_t>;
     using interpretation_t = curves::curve_interpretation_t;
     using gain_t = pipeline_t::gain_t;
@@ -70,7 +71,7 @@ struct target_composition_integration_test_t : Test
         std::function<jet_t(jet_t)> transfer;
         std::function<spline_factory_t::result_t(gain_t&)> fit;
         scalar_t domain_end;
-        std::vector<x_t> spline_partition;
+        std::vector<scalar_t> critical_points;
         std::optional<integration_report_t> integration;
     };
 
@@ -84,11 +85,12 @@ struct target_composition_integration_test_t : Test
                 .transfer = [kept](jet_t x) { return kept->target.transfer(x); },
                 .fit =
                     [kept](gain_t& gain) {
-                        return spline_factory_t{.create_generator = {}}(
-                            gain, kept->target, spline_policy_t::spline_gain_tolerance, kept->spline_partition);
+                        return spline_factory_t{.create_generator = {}}(gain, kept->target,
+                            spline_policy_t::spline_gain_tolerance,
+                            spline::create_spline_partition<x_t>(kept->critical_points, kept->domain_end));
                     },
                 .domain_end = kept->domain_end,
-                .spline_partition = kept->spline_partition,
+                .critical_points = kept->critical_points,
                 .integration = kept->integration,
             };
         }
@@ -171,7 +173,7 @@ INSTANTIATE_TEST_SUITE_P(curves, target_composition_registered_curve_test_t,
         Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
 static_assert(model::curves_count == 4, "update target_composition_registered_curve_test_t");
 
-TEST_F(target_composition_integration_test_t, partition_has_fixed_critical_point_of_curve)
+TEST_F(target_composition_integration_test_t, reports_critical_point_of_curve)
 {
     auto const curves = model::curves_t{};
     auto const sync_speed = std::get<0>(curves.configs).specific.sync_speed.value();
@@ -179,7 +181,7 @@ TEST_F(target_composition_integration_test_t, partition_has_fixed_critical_point
     auto const retained = retain(sut_t::create_builder(), curves);
 
     ASSERT_TRUE(retained);
-    EXPECT_THAT(retained->spline_partition, Contains(to_fixed<x_t>(sync_speed)));
+    EXPECT_THAT(retained->critical_points, Contains(sync_speed));
 }
 
 TEST_F(target_composition_integration_test_t, sensitivity_still_rejects_coordinates_that_were_not_assessed)
@@ -287,7 +289,7 @@ struct target_composition_injected_curve_fixture_t : target_composition_integrat
         using curve_builder_t
             = model::construction::authored_curve_builder_t<scalar_t, production_t::curve_builder_t::curve_admitter_t,
                 injected_curve_factory_t<curve_t>, production_t::curve_builder_t::output_builder_t>;
-        using builder_t = model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t,
+        using builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
             production_t::critical_point_builder_t, production_t::gain_target_builder_t,
             production_t::sensitivity_target_builder_t>;
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, builder_t, spline_factory_t>;

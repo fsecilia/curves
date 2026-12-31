@@ -53,7 +53,7 @@ admission_case_t const admission_cases[] = {
 struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 {
     using points_builder_t
-        = model::construction::critical_point_builder_t<scalar_t, x_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
+        = model::construction::critical_point_builder_t<scalar_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
     using interpretation_t = curves::curve_interpretation_t;
 
     struct curve_t
@@ -129,7 +129,7 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
         }
     };
 
-    using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t,
+    using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
         points_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
     using gain_compiler_t = compiler_t<target_builder_t>;
     using gain_error_t = gain_compiler_t::error_t;

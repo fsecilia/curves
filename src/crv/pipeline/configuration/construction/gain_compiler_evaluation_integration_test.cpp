@@ -92,7 +92,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using point_builder_t
-        = model::construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
+        = model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>;
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
     using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
 
@@ -116,7 +116,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     };
 
     using sut_t = gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<synthetic_curve_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
     using error_t = sut_t::error_t;
@@ -492,7 +492,7 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
     };
 
     using unvalidated_sut_t = gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<unvalidated_curve_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<unvalidated_curve_builder_t>,
             point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
@@ -718,7 +718,7 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
     using zero_tolerance_factory_t = spline::spline_factory_t<zero_tolerance_policy_t,
         spline::spline_generator_factory_t<zero_tolerance_policy_t>>;
     using zero_tolerance_sut_t = gain_compiler_t<zero_tolerance_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<synthetic_curve_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         zero_tolerance_factory_t>;
 
@@ -779,11 +779,11 @@ struct gain_compiler_invalid_partition_test_t : gain_compiler_synthetic_curve_te
 
         std::vector<scalar_t> const* integration;
 
-        auto operator()(auto const&, scalar_t) const -> result_t { return {.integration = *integration, .spline = {}}; }
+        auto operator()(auto const&, scalar_t) const -> result_t { return {.all = {}, .integration = *integration}; }
     };
 
     using unchecked_sut_t = gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<synthetic_curve_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             unchecked_point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
@@ -1105,7 +1105,7 @@ struct gain_compiler_sensitivity_transfer_overflow_test_t : gain_compiler_synthe
     };
 
     using cached_sut_t = gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<synthetic_curve_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<synthetic_curve_builder_t>,
             point_builder_t, spline::gain_curve_target_builder_t, cached_target_builder_t>,
         spline_factory_t>;
 
@@ -1261,9 +1261,8 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 
     template <typename curve_t>
     using curve_sut_t = gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t,
-            curve_builder_t<knotted_curve_builder_t<curve_t>>, point_builder_t, spline::gain_curve_target_builder_t,
-            sensitivity_target_builder_t>,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<knotted_curve_builder_t<curve_t>>,
+            point_builder_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
     template <typename curve_t>

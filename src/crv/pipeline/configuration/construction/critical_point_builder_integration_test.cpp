@@ -24,6 +24,7 @@
 #include <crv/shaping/transforms/domain_warp.hpp>
 #include <crv/shaping/transforms/input_affine.hpp>
 #include <crv/spline/construction/curve_target.hpp>
+#include <crv/spline/construction/spline_partition.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
@@ -46,7 +47,7 @@ struct critical_point_builder_integration_test_t : Test
     using x_t = spline_policy_t::x_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using rule_t = antiderivative_factory_t::default_rule_t;
-    using sut_t = model::construction::critical_point_builder_t<scalar_t, x_t, rule_t>;
+    using sut_t = model::construction::critical_point_builder_t<scalar_t, rule_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
@@ -81,7 +82,7 @@ struct critical_point_builder_integration_test_t : Test
 
     template <typename curve_t>
     using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
-        model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t<curve_t>, sut_t,
+        model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t<curve_t>, sut_t,
             spline::gain_curve_target_builder_t, sensitivity_target_builder_t>,
         spline_factory_t>;
 
@@ -471,7 +472,8 @@ TEST_P(critical_point_builder_cluster_test_t, integration_resolves_every_interva
 
 TEST_P(critical_point_builder_cluster_test_t, spline_keeps_distinct_points)
 {
-    EXPECT_EQ(std::ssize(sut(curve, domain_end).spline), GetParam().spline_count);
+    EXPECT_EQ(std::ssize(spline::create_spline_partition<x_t>(sut(curve, domain_end).all, domain_end)),
+        GetParam().spline_count);
 }
 
 TEST_P(critical_point_builder_cluster_test_t, gain_follows_curve)

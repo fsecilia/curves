@@ -29,7 +29,6 @@ class target_composition_t
 public:
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
-    using x_t = spline_policy_t::x_t;
 
 private:
     using curve_admitter_t = model::construction::curve_admitter_t;
@@ -39,7 +38,7 @@ private:
         common_output_builder_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using quadrature_rule_t = antiderivative_factory_t::default_rule_t;
-    using critical_point_builder_t = model::construction::critical_point_builder_t<scalar_t, x_t, quadrature_rule_t>;
+    using critical_point_builder_t = model::construction::critical_point_builder_t<scalar_t, quadrature_rule_t>;
     using gain_target_builder_t = spline::gain_curve_target_builder_t;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
 
@@ -53,7 +52,7 @@ private:
         && spline_policy_t::sensitivity_first_query < spline_policy_t::domain_end);
 
 public:
-    using builder_t = model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t,
+    using builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
         critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
 
     /// domain that the runtime spline covers, which production targets are built over

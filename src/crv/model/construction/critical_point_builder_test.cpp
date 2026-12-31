@@ -4,8 +4,6 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "critical_point_builder.hpp"
-#include <crv/spline/default_spline_policy.hpp>
-#include <crv/spline/pipeline_config.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
 #include <exception>
@@ -16,9 +14,7 @@
 namespace crv::model::construction {
 namespace {
 
-using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
-using scalar_t = spline_policy_t::scalar_t;
-using x_t = spline_policy_t::x_t;
+using scalar_t = float_t;
 
 // separates every distinct pair, so these tests see only what the builder does on its own
 struct distinct_rule_t
@@ -28,38 +24,35 @@ struct distinct_rule_t
 
 struct critical_point_sequence_test_t : Test
 {
-    using scalar_t = spline_policy_t::scalar_t;
-    using x_t = spline_policy_t::x_t;
-
     struct mock_curve_t
     {
         virtual ~mock_curve_t() = default;
         MOCK_METHOD(std::vector<scalar_t>, critical_points, (), (const));
     };
     StrictMock<mock_curve_t> mock_curve;
-    critical_point_builder_t<scalar_t, x_t, distinct_rule_t> const sut{};
-    static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
+    critical_point_builder_t<scalar_t, distinct_rule_t> const sut{};
+    static constexpr auto domain_end = scalar_t{256};
 };
 
-TEST_F(critical_point_sequence_test_t, curve_without_points_has_empty_partitions)
+TEST_F(critical_point_sequence_test_t, curve_without_points_has_none)
 {
     EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(std::vector<scalar_t>{}));
 
     auto const points = sut(mock_curve, domain_end);
 
+    EXPECT_TRUE(points.all.empty());
     EXPECT_TRUE(points.integration.empty());
-    EXPECT_TRUE(points.spline.empty());
 }
 
-// none of these is on the fixed grid
-TEST_F(critical_point_sequence_test_t, sorts_scalars_exactly_and_rounds_only_spline_points)
+// a rule that resolves every point leaves both lists the same
+TEST_F(critical_point_sequence_test_t, sorts_points)
 {
     EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(std::vector<scalar_t>{0.3, 0.1, 0.2}));
 
     auto const points = sut(mock_curve, domain_end);
 
-    EXPECT_EQ(points.integration, (std::vector<scalar_t>{0.1, 0.2, 0.3}));
-    EXPECT_EQ(points.spline, (std::vector<x_t>{to_fixed<x_t>(0.1), to_fixed<x_t>(0.2), to_fixed<x_t>(0.3)}));
+    EXPECT_EQ(points.all, (std::vector<scalar_t>{0.1, 0.2, 0.3}));
+    EXPECT_EQ(points.integration, points.all);
 }
 
 TEST_F(critical_point_sequence_test_t, omits_points_outside_open_domain)
@@ -68,8 +61,23 @@ TEST_F(critical_point_sequence_test_t, omits_points_outside_open_domain)
 
     auto const points = sut(mock_curve, domain_end);
 
-    EXPECT_EQ(points.integration, (std::vector<scalar_t>{1, 2}));
-    EXPECT_EQ(points.spline, (std::vector<x_t>{x_t{1}, x_t{2}}));
+    EXPECT_EQ(points.all, (std::vector<scalar_t>{1, 2}));
+    EXPECT_EQ(points.integration, points.all);
+}
+
+// only equal scalars are duplicates, however close the others are to each other or to an end of the domain
+TEST_F(critical_point_sequence_test_t, omits_only_exact_duplicates)
+{
+    static constexpr auto limits = std::numeric_limits<scalar_t>{};
+    auto const next = std::nextafter(scalar_t{1}, scalar_t{2});
+    auto const last = std::nextafter(domain_end, scalar_t{0});
+    EXPECT_CALL(mock_curve, critical_points)
+        .WillOnce(Return(std::vector<scalar_t>{last, 1, next, limits.denorm_min(), 1, last}));
+
+    auto const points = sut(mock_curve, domain_end);
+
+    EXPECT_EQ(points.all, (std::vector<scalar_t>{limits.denorm_min(), 1, next, last}));
+    EXPECT_EQ(points.integration, points.all);
 }
 
 struct invalid_point_case_t
@@ -110,25 +118,6 @@ TEST_P(invalid_critical_point_test_t, rejects_nonfinite_coordinate_before_filter
 
 INSTANTIATE_TEST_SUITE_P(points, invalid_critical_point_test_t, ValuesIn(invalid_point_cases));
 
-TEST_F(critical_point_sequence_test_t, preserves_scalar_partition_and_independent_fixed_geometry)
-{
-    auto const quantum = std::ldexp(scalar_t{1}, -static_cast<int>(x_t::frac_bits));
-    auto const near_zero = quantum / 4;
-    // The production domain is too large to represent a scalar just below its fixed endpoint.
-    auto const small_domain_end = scalar_t{1} / 8;
-    auto const near_end = small_domain_end - quantum / 4;
-    auto const interior = small_domain_end / 2;
-    auto const near_interior = interior + quantum / 4;
-    EXPECT_CALL(mock_curve, critical_points)
-        .WillOnce(Return(
-            std::vector<scalar_t>{small_domain_end, -1, near_interior, near_zero, interior, near_end, interior, 0, 1}));
-
-    auto const points = sut(mock_curve, small_domain_end);
-
-    EXPECT_EQ(points.integration, (std::vector<scalar_t>{near_zero, interior, near_interior, near_end}));
-    EXPECT_EQ(points.spline, (std::vector<x_t>{to_fixed<x_t>(interior)}));
-}
-
 // The rule decides which points partition the integration domain. The strict mock also proves which neighbors the
 // builder asks about.
 struct critical_point_admission_test_t : critical_point_sequence_test_t
@@ -150,7 +139,7 @@ struct critical_point_admission_test_t : critical_point_sequence_test_t
         auto resolves(scalar_t left, scalar_t right) const noexcept -> bool { return mock->resolves(left, right); }
     };
 
-    using sut_t = critical_point_builder_t<scalar_t, x_t, rule_t>;
+    using sut_t = critical_point_builder_t<scalar_t, rule_t>;
     sut_t const sut{.rule = rule_t{&mock_rule}};
 
     auto expect_points(std::vector<scalar_t> points) -> void
@@ -168,13 +157,6 @@ struct critical_point_admission_test_t : critical_point_sequence_test_t
     {
         expect_resolved(previous, point, true);
         expect_resolved(point, domain_end, true);
-    }
-
-    static auto fixed(std::vector<scalar_t> const& points) -> std::vector<x_t>
-    {
-        auto result = std::vector<x_t>{};
-        for (auto const point : points) result.push_back(to_fixed<x_t>(point));
-        return result;
     }
 };
 
@@ -245,14 +227,14 @@ TEST_F(critical_point_admission_test_t, compares_with_last_admitted_point)
     EXPECT_EQ(sut(mock_curve, domain_end).integration, (std::vector<scalar_t>{first, third}));
 }
 
-TEST_F(critical_point_admission_test_t, spline_keeps_points_omitted_from_integration)
+TEST_F(critical_point_admission_test_t, keeps_every_point_for_other_consumers)
 {
     expect_points({first, second, third});
     expect_admitted(0, first);
     expect_resolved(first, second, false);
     expect_resolved(first, third, true);
     expect_resolved(third, domain_end, false);
-    EXPECT_EQ(sut(mock_curve, domain_end).spline, fixed({first, second, third}));
+    EXPECT_EQ(sut(mock_curve, domain_end).all, (std::vector<scalar_t>{first, second, third}));
 }
 
 struct invalid_domain_end_case_t
@@ -263,9 +245,6 @@ struct invalid_domain_end_case_t
 };
 
 constexpr auto scalar_limits = std::numeric_limits<scalar_t>{};
-auto const x_quantum = from_fixed<scalar_t>(x_t::literal(1));
-auto const x_limit
-    = std::ldexp(scalar_t{1}, std::numeric_limits<x_t::value_t>::digits - static_cast<int>(x_t::frac_bits));
 
 invalid_domain_end_case_t const invalid_domain_end_cases[] = {
     {"nan", scalar_limits.quiet_NaN(), domain_end_error_reason_t::not_finite},
@@ -275,10 +254,6 @@ invalid_domain_end_case_t const invalid_domain_end_cases[] = {
     {"negative_zero", -0.0, domain_end_error_reason_t::not_positive},
     {"smallest_negative", -scalar_limits.denorm_min(), domain_end_error_reason_t::not_positive},
     {"negative", -256.0, domain_end_error_reason_t::not_positive},
-    {"first_above_fixed_range", x_limit, domain_end_error_reason_t::not_representable},
-    {"largest_scalar", scalar_limits.max(), domain_end_error_reason_t::not_representable},
-    {"smallest_positive", scalar_limits.denorm_min(), domain_end_error_reason_t::rounds_to_zero},
-    {"tie_rounding_to_zero", x_quantum / 2, domain_end_error_reason_t::rounds_to_zero},
 };
 
 struct invalid_domain_end_test_t : critical_point_sequence_test_t, WithParamInterface<invalid_domain_end_case_t>
@@ -311,52 +286,5 @@ static_assert(std::derived_from<domain_end_exception_t<scalar_t>, std::runtime_e
 
 static_assert(error_name(domain_end_error_reason_t::not_finite) == "not_finite");
 static_assert(error_name(domain_end_error_reason_t::not_positive) == "not_positive");
-static_assert(error_name(domain_end_error_reason_t::not_representable) == "not_representable");
-static_assert(error_name(domain_end_error_reason_t::rounds_to_zero) == "rounds_to_zero");
-
-struct valid_domain_end_case_t
-{
-    char const* name;
-    scalar_t domain_end;
-    std::vector<scalar_t> points;
-    std::vector<scalar_t> integration;
-    std::vector<x_t> spline;
-};
-
-// 1/8 is on the fixed grid, and scalars near it resolve 1/4 of a fixed quantum
-auto valid_domain_end_cases() -> std::vector<valid_domain_end_case_t>
-{
-    auto const on_grid = scalar_t{1} / 8;
-    auto const quarter = x_quantum / 4;
-    auto const largest = std::nextafter(x_limit, scalar_t{0});
-    auto const fixed = [](scalar_t value) { return to_fixed<x_t>(value); };
-
-    return {
-        {"one_quantum", x_quantum, {quarter, x_quantum}, {quarter}, {}},
-        {"rounds_up_to_one_quantum", 3 * quarter, {quarter}, {quarter}, {}},
-        {"largest_representable", largest, {1, largest}, {1}, {fixed(1)}},
-        {"off_grid_rounds_down", on_grid + quarter, {on_grid, on_grid + quarter}, {on_grid}, {}},
-        {"off_grid_rounds_up", on_grid + 3 * quarter, {on_grid, on_grid + quarter}, {on_grid, on_grid + quarter},
-            {fixed(on_grid)}},
-    };
-}
-
-struct valid_domain_end_test_t : critical_point_sequence_test_t, WithParamInterface<valid_domain_end_case_t>
-{};
-
-TEST_P(valid_domain_end_test_t, bounds_scalar_and_fixed_partitions_independently)
-{
-    auto const& test_case = GetParam();
-    EXPECT_CALL(mock_curve, critical_points).WillOnce(Return(test_case.points));
-
-    auto const points = sut(mock_curve, test_case.domain_end);
-
-    EXPECT_EQ(points.integration, test_case.integration);
-    EXPECT_EQ(points.spline, test_case.spline);
-}
-
-INSTANTIATE_TEST_SUITE_P(domain_ends, valid_domain_end_test_t, ValuesIn(valid_domain_end_cases()),
-    test_name_generator_t<valid_domain_end_case_t>{});
-
 } // namespace
 } // namespace crv::model::construction

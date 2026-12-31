@@ -42,7 +42,6 @@ struct onset_fade_integration_test_t : Test
 {
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
-    using x_t = spline_policy_t::x_t;
     using interpretation_t = curves::curve_interpretation_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
@@ -74,8 +73,8 @@ struct onset_fade_integration_test_t : Test
             = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
                 model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>>;
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
-            model::construction::interpreted_target_builder_t<scalar_t, x_t, curve_builder_t,
-                model::construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>,
+            model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
+                model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>,
                 spline::gain_curve_target_builder_t,
                 spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>>,
             spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>;

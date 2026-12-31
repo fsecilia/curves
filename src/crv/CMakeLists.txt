@@ -150,6 +150,7 @@ set(lib_files
     spline/construction/gain_tolerance_error.hpp
     spline/construction/residual_error.hpp
     spline/construction/segment_polynomial_error.hpp
+    spline/construction/spline_partition.hpp
     spline/construction/spline_tolerance_error.hpp
     spline/construction/segment/amr/approximant.hpp
     spline/construction/segment/amr/approximation_assessor.hpp
@@ -444,6 +445,7 @@ set(regression_test_files
     spline/construction/gain_tolerance_error_test.cpp
     spline/construction/residual_error_test.cpp
     spline/construction/segment_polynomial_error_test.cpp
+    spline/construction/spline_partition_test.cpp
     spline/construction/spline_tolerance_error_test.cpp
     spline/construction/segment/amr/approximant_test.cpp
     spline/construction/segment/amr/approximation_assessor_test.cpp

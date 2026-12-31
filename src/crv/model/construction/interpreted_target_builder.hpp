@@ -8,7 +8,6 @@
 
 #include <crv/lib.hpp>
 #include <crv/curves/curve_interpretation.hpp>
-#include <crv/math/fixed/fixed.hpp>
 #include <crv/model/config.hpp>
 #include <crv/quadrature/mean_error.hpp>
 #include <concepts>
@@ -42,19 +41,21 @@ template <std::floating_point t_scalar_t> struct integration_report_t
 /// The target gives the applied gain and the transfer, whether the author described a gain or a sensitivity. It owns
 /// everything that it evaluates, so it can outlive the config and the builder.
 ///
-/// It is valid over [0, domain_end]. A target built for a known first query also rejects positive coordinates before
-/// that, because nothing assessed its accuracy there.
-template <typename t_target_t, std::floating_point t_scalar_t, is_fixed t_x_t> struct interpreted_target_t
+/// It is valid over [0, domain_end]. A production sensitivity is integrated for queries from its first query on, and
+/// rejects positive coordinates before that, where nothing assessed its accuracy. A gain evaluates its curve directly,
+/// so it has no such limit.
+template <typename t_target_t, std::floating_point t_scalar_t> struct interpreted_target_t
 {
     using target_t = t_target_t;
     using scalar_t = t_scalar_t;
-    using x_t = t_x_t;
 
     target_t target;
     scalar_t domain_end;
 
-    /// distinct critical points strictly inside the domain, in order, where a spline should place knots
-    std::vector<x_t> spline_partition;
+    /// every distinct critical point that the curve reports strictly inside the domain, in order
+    ///
+    /// This can include points that were too close together for quadrature to use.
+    std::vector<scalar_t> critical_points;
 
     /// not present for a gain, which is not integrated
     std::optional<integration_report_t<scalar_t>> integration{};
@@ -75,12 +76,11 @@ template <typename t_target_t, std::floating_point t_scalar_t, is_fixed t_x_t> s
 /// Every later stage reports failure by throwing, as does evaluating the curve in any stage. These exceptions pass
 /// through unchanged, before either continuation runs. An exception from the consumer passes through as well, so a
 /// caller that must tell the two apart should have its consumer keep the target, and use it after this returns.
-template <std::floating_point t_scalar_t, is_fixed t_x_t, typename t_curve_builder_t,
-    typename t_critical_point_builder_t, typename t_gain_target_builder_t, typename t_sensitivity_target_builder_t>
+template <std::floating_point t_scalar_t, typename t_curve_builder_t, typename t_critical_point_builder_t,
+    typename t_gain_target_builder_t, typename t_sensitivity_target_builder_t>
 struct interpreted_target_builder_t
 {
     using scalar_t = t_scalar_t;
-    using x_t = t_x_t;
     using curve_builder_t = t_curve_builder_t;
     using critical_point_builder_t = t_critical_point_builder_t;
     using gain_target_builder_t = t_gain_target_builder_t;
@@ -131,11 +131,11 @@ private:
         {
             case curves::curve_interpretation_t::gain:
                 return consume(
-                    assemble(build_gain_target(std::move(curve)), domain_end, std::move(critical_points.spline)));
+                    assemble(build_gain_target(std::move(curve)), domain_end, std::move(critical_points.all)));
             case curves::curve_interpretation_t::sensitivity:
             {
                 auto result = build_sensitivity_target(std::move(curve), domain_end, critical_points.integration);
-                return consume(assemble(std::move(result.target), domain_end, std::move(critical_points.spline),
+                return consume(assemble(std::move(result.target), domain_end, std::move(critical_points.all),
                     integration_report_t<scalar_t>{
                         .achieved_error = result.achieved_error,
                         .max_error = result.max_error,
@@ -150,14 +150,14 @@ private:
 
     // names the product from the type of its target
     template <typename target_t>
-    static auto assemble(target_t target, scalar_t domain_end, std::vector<x_t> spline_partition,
+    static auto assemble(target_t target, scalar_t domain_end, std::vector<scalar_t> critical_points,
         std::optional<integration_report_t<scalar_t>> integration = std::nullopt)
-        -> interpreted_target_t<target_t, scalar_t, x_t>
+        -> interpreted_target_t<target_t, scalar_t>
     {
         return {
             .target = std::move(target),
             .domain_end = domain_end,
-            .spline_partition = std::move(spline_partition),
+            .critical_points = std::move(critical_points),
             .integration = integration,
         };
     }

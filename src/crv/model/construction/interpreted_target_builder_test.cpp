@@ -20,7 +20,6 @@ namespace {
 struct interpreted_target_builder_test_t : Test
 {
     using scalar_t = float_t;
-    using x_t = fixed_t<int64_t, 32>;
     using interpretation_t = curves::curve_interpretation_t;
     using integration_report_t = construction::integration_report_t<scalar_t>;
 
@@ -101,8 +100,8 @@ struct interpreted_target_builder_test_t : Test
 
     struct critical_points_t
     {
+        std::vector<scalar_t> all;
         std::vector<scalar_t> integration;
-        std::vector<x_t> spline;
     };
 
     struct mock_critical_point_builder_t
@@ -178,17 +177,17 @@ struct interpreted_target_builder_test_t : Test
         }
     };
 
-    using sut_t = interpreted_target_builder_t<scalar_t, x_t, curve_builder_t, critical_point_builder_t,
+    using sut_t = interpreted_target_builder_t<scalar_t, curve_builder_t, critical_point_builder_t,
         gain_target_builder_t, sensitivity_target_builder_t>;
     using error_t = sut_t::error_t;
-    template <typename target_t> using product_t = interpreted_target_t<target_t, scalar_t, x_t>;
+    template <typename target_t> using product_t = interpreted_target_t<target_t, scalar_t>;
 
     // names the type of target by the interpretation that it came from
     struct mock_consumer_t
     {
         virtual ~mock_consumer_t() = default;
         MOCK_METHOD(int_t, call,
-            (interpretation_t, scalar_t level, scalar_t domain_end, std::vector<x_t> const& spline_partition,
+            (interpretation_t, scalar_t level, scalar_t domain_end, std::vector<scalar_t> const& critical_points,
                 std::optional<integration_report_t> integration),
             ());
     };
@@ -207,8 +206,8 @@ struct interpreted_target_builder_test_t : Test
     private:
         auto call(interpretation_t interpretation, auto const& product) -> int_t
         {
-            return mock->call(interpretation, product.target.level, product.domain_end, product.spline_partition,
-                product.integration);
+            return mock->call(
+                interpretation, product.target.level, product.domain_end, product.critical_points, product.integration);
         }
     };
 
@@ -235,9 +234,9 @@ struct interpreted_target_builder_test_t : Test
     static constexpr auto consumed = int_t{17};
     static constexpr auto failed = int_t{19};
 
-    // the partitions differ in length and position, so neither can stand in for the other
-    std::vector<scalar_t> const integration_partition{1.25};
-    std::vector<x_t> const spline_partition{x_t{2}, x_t{3}};
+    // neither list can stand in for the other
+    std::vector<scalar_t> const all_points{1.25, 2, 3};
+    std::vector<scalar_t> const integration_partition{1.25, 3};
 
     curves_t curves;
     interpretation_t interpretation = interpretation_t::sensitivity;
@@ -260,7 +259,7 @@ struct interpreted_target_builder_test_t : Test
     auto expect_critical_points() -> void
     {
         EXPECT_CALL(mock_critical_point_builder, call)
-            .WillOnce(Return(critical_points_t{integration_partition, spline_partition}));
+            .WillOnce(Return(critical_points_t{all_points, integration_partition}));
     }
     auto expect_target() -> void
     {
@@ -286,10 +285,9 @@ TEST_F(interpreted_target_builder_test_t, passes_each_gain_product_to_the_next_s
     EXPECT_CALL(mock_curve_builder, call(Ref(curves), domain_end))
         .WillOnce(Return(built_curve_t{shaped_level, interpretation_t::gain}));
     EXPECT_CALL(mock_critical_point_builder, call(shaped_level, domain_end))
-        .WillOnce(Return(critical_points_t{integration_partition, spline_partition}));
+        .WillOnce(Return(critical_points_t{all_points, integration_partition}));
     EXPECT_CALL(mock_gain_target_builder, call(shaped_level)).WillOnce(Return(target_level));
-    EXPECT_CALL(
-        mock_consumer, call(interpretation_t::gain, target_level, domain_end, spline_partition, Eq(std::nullopt)))
+    EXPECT_CALL(mock_consumer, call(interpretation_t::gain, target_level, domain_end, all_points, Eq(std::nullopt)))
         .WillOnce(Return(consumed));
 
     EXPECT_EQ(build(), consumed);
@@ -307,11 +305,11 @@ TEST_F(interpreted_target_builder_test_t, passes_each_sensitivity_product_to_the
     EXPECT_CALL(mock_curve_builder, call(Ref(curves), domain_end))
         .WillOnce(Return(built_curve_t{shaped_level, interpretation_t::sensitivity}));
     EXPECT_CALL(mock_critical_point_builder, call(shaped_level, domain_end))
-        .WillOnce(Return(critical_points_t{integration_partition, spline_partition}));
+        .WillOnce(Return(critical_points_t{all_points, integration_partition}));
     EXPECT_CALL(mock_sensitivity_target_builder, call(shaped_level, domain_end, integration_partition))
         .WillOnce(Return(integrated_level_t{.level = target_level, .report = report}));
-    EXPECT_CALL(mock_consumer,
-        call(interpretation_t::sensitivity, target_level, domain_end, spline_partition, Optional(report)))
+    EXPECT_CALL(
+        mock_consumer, call(interpretation_t::sensitivity, target_level, domain_end, all_points, Optional(report)))
         .WillOnce(Return(consumed));
 
     EXPECT_EQ(build(), consumed);
@@ -366,7 +364,7 @@ TEST_F(interpreted_target_builder_test_t, consumer_can_keep_the_product)
 
     ASSERT_TRUE(retained);
     EXPECT_EQ(retained->target.level, target_level);
-    EXPECT_EQ(retained->spline_partition, spline_partition);
+    EXPECT_EQ(retained->critical_points, all_points);
 }
 
 //

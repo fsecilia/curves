@@ -26,7 +26,7 @@ namespace {
 
 struct gain_compiler_test_t : test::gain_compiler_fixture_t
 {
-    using interpreted_target_t = model::construction::interpreted_target_t<target_t, scalar_t, x_t>;
+    using interpreted_target_t = model::construction::interpreted_target_t<target_t, scalar_t>;
     using integration_report_t = model::construction::integration_report_t<scalar_t>;
 
     // what the target builder passes to the compiler, by whichever continuation it chooses
@@ -74,19 +74,21 @@ struct gain_compiler_test_t : test::gain_compiler_fixture_t
     {
         EXPECT_CALL(mock_target_builder, call)
             .WillOnce(Return(interpreted_target_t{
-                .target = {}, .domain_end = domain_end, .spline_partition = {}, .integration = integration}));
+                .target = {}, .domain_end = domain_end, .critical_points = {}, .integration = integration}));
     }
 };
 
-TEST_F(gain_compiler_test_t, fits_spline_to_target_at_its_partition)
+// 0.1 is not on the fixed grid, and the smallest scalar rounds onto the origin, where the spline already has a knot
+TEST_F(gain_compiler_test_t, fits_spline_to_target_at_its_rounded_critical_points)
 {
-    auto const interpreted = interpreted_target_t{
-        .target = {.level = 3}, .domain_end = domain_end, .spline_partition = {to_fixed<x_t>(1.25), x_t{2}}};
+    auto const interpreted = interpreted_target_t{.target = {.level = 3},
+        .domain_end = domain_end,
+        .critical_points = {std::numeric_limits<scalar_t>::denorm_min(), 0.1, 2}};
+    auto const knots = std::vector<x_t>{to_fixed<x_t>(0.1), x_t{2}};
     auto sequence = InSequence{};
     EXPECT_CALL(mock_target_builder, call(Ref(curves), domain_end)).WillOnce(Return(interpreted));
     EXPECT_CALL(mock_spline_factory,
-        call(Ref(gain), interpreted.target, scalar_t{spline_policy_t::spline_gain_tolerance},
-            interpreted.spline_partition))
+        call(Ref(gain), interpreted.target, scalar_t{spline_policy_t::spline_gain_tolerance}, knots))
         .WillOnce(Return(limited_report()));
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{quality_report_t{.spline = limited_report()}}));
