@@ -107,9 +107,9 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
                 auto const critical_points = critical_point_builder_t{}(*shaped, domain_end);
                 auto const build_target = sensitivity_target_builder_t{
                     .build_antiderivative = antiderivative_factory_t{},
-                    .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
-                    .first_query = spline_policy_t::sensitivity_first_query,
-                    .depth_limit = spline_policy_t::sensitivity_depth_limit,
+                    .gain_tolerance = spline_policy_t::target_policy_t::sensitivity_gain_tolerance,
+                    .first_query = spline_policy_t::target_policy_t::sensitivity_first_query,
+                    .depth_limit = spline_policy_t::target_policy_t::sensitivity_depth_limit,
                 };
                 auto built = build_target(std::move(*shaped), domain_end, critical_points.integration);
                 return [target = std::move(built.target)](scalar_t x) { return target.gain(x); };

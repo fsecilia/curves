@@ -20,8 +20,7 @@
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
 #include <crv/spline/construction/curve_target.hpp>
-#include <crv/spline/default_spline_policy.hpp>
-#include <crv/spline/pipeline_config.hpp>
+#include <crv/target/default_target_policy.hpp>
 #include <crv/test/float128/float128.hpp>
 #include <algorithm>
 #include <array>
@@ -50,7 +49,7 @@ namespace {
 
 using scalar_t = float_t;
 using wide_t = float128_t;
-using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+using policy_t = target::default_target_policy_t<scalar_t>;
 using monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
 
 constexpr auto domain_end = scalar_t{policy_t::domain_end};
@@ -111,7 +110,7 @@ auto make_profile(std::string name, config_t const& config, shaping_t const& sha
     }
 
     auto const base_curve = model::authored_curve_factory_t<scalar_t>{}(config).value();
-    auto shaped = builder_t{.negative_output_tolerance = policy_t::spline_gain_tolerance}(
+    auto shaped = builder_t{.negative_output_tolerance = policy_t::gain_tolerance}(
         shaping::curve_evaluator_t{base_curve}, common, domain_end);
     if (!shaped) throw std::runtime_error("cannot shape " + name);
     auto const curve = std::move(*shaped);

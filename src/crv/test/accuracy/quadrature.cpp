@@ -7,8 +7,7 @@
 #include <crv/math/stats.hpp>
 #include <crv/quadrature/antiderivative_factory.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
-#include <crv/spline/default_spline_policy.hpp>
-#include <crv/spline/pipeline_config.hpp>
+#include <crv/target/default_target_policy.hpp>
 #include <crv/test/float128/float128.hpp>
 #include <algorithm>
 #include <chrono>
@@ -35,7 +34,7 @@ namespace {
 
 using scalar_t = float_t;
 using wide_t = float128_t;
-using policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
+using policy_t = target::default_target_policy_t<scalar_t>;
 using production_factory_t = quadrature::antiderivative_factory_t<scalar_t>;
 using production_monotone_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
 using rule_t = production_factory_t::default_rule_t;
@@ -209,7 +208,7 @@ auto common_queries(profile_t const& profile) -> std::vector<scalar_t>
         points.push_back(domain_end * std::ldexp(static_cast<scalar_t>(rng() >> 11), -53));
     }
     for (auto i = std::numeric_limits<scalar_t>::min_exponent - std::numeric_limits<scalar_t>::digits;
-        i <= policy_t::log2_domain_end; i += 5)
+        i <= std::ilogb(domain_end); i += 5)
     {
         points.push_back(std::ldexp(scalar_t{1}, i));
     }

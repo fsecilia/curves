@@ -16,14 +16,19 @@
 #include <crv/pipeline/configuration/construction/output_transform_builder.hpp>
 #include <crv/pipeline/configuration/target_composition.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
+#include <crv/spline/default_spline_policy.hpp>
+#include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
+#include <concepts>
 #include <expected>
 
 namespace crv::pipeline::configuration {
 
 class compiler_t
 {
-    using spline_policy_t = target_composition_t::spline_policy_t;
+    using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
+    static_assert(std::same_as<spline_policy_t::target_policy_t, target_composition_t::policy_t>);
+
     using output_transform_builder_t
         = construction::output_transform_builder_t<decltype(pipeline_t::config_t{}.output_transform)>;
     using config_builder_t = construction::config_builder_t<construction::velocity_scale_builder_t,

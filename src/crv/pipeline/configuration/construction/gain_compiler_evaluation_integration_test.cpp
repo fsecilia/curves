@@ -157,9 +157,9 @@ struct gain_compiler_synthetic_curve_test_t : Test
             .build_gain_target = {},
             .build_sensitivity_target = {
                 .build_antiderivative = {},
-                .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
-                .first_query = spline_policy_t::sensitivity_first_query,
-                .depth_limit = spline_policy_t::sensitivity_depth_limit,
+                .gain_tolerance = spline_policy_t::target_policy_t::sensitivity_gain_tolerance,
+                .first_query = spline_policy_t::target_policy_t::sensitivity_first_query,
+                .depth_limit = spline_policy_t::target_policy_t::sensitivity_depth_limit,
             },
         },
         .build_spline = {.create_generator = {}},

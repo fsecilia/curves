@@ -90,9 +90,9 @@ struct critical_point_builder_integration_test_t : Test
     {
         return {
             .build_antiderivative = {},
-            .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
-            .first_query = spline_policy_t::sensitivity_first_query,
-            .depth_limit = spline_policy_t::sensitivity_depth_limit,
+            .gain_tolerance = spline_policy_t::target_policy_t::sensitivity_gain_tolerance,
+            .first_query = spline_policy_t::target_policy_t::sensitivity_first_query,
+            .depth_limit = spline_policy_t::target_policy_t::sensitivity_depth_limit,
         };
     }
 
@@ -275,7 +275,7 @@ TEST_P(critical_point_builder_omitted_step_test_t, integrates_step)
 {
     auto const result = build_target(curve, domain_end, partition);
     auto const expected = scalar_t{2} - curve.step / domain_end;
-    EXPECT_NEAR(result.target.gain(domain_end), expected, spline_policy_t::sensitivity_gain_tolerance);
+    EXPECT_NEAR(result.target.gain(domain_end), expected, spline_policy_t::target_policy_t::sensitivity_gain_tolerance);
 }
 
 TEST_P(critical_point_builder_omitted_step_test_t, reports_whether_refinement_converged)

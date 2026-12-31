@@ -28,6 +28,8 @@
 #include <crv/shaping/transforms/onset_fade.hpp>
 #include <crv/spline/construction/spline/amr/spline_generator.hpp>
 #include <crv/spline/construction/spline_partition.hpp>
+#include <crv/spline/default_spline_policy.hpp>
+#include <crv/spline/pipeline_config.hpp>
 #include <crv/spline/spline_factory.hpp>
 #include <crv/test/diagnostic_exception.hpp>
 #include <crv/test/test.hpp>
@@ -54,7 +56,8 @@ namespace {
 struct target_composition_integration_test_t : Test
 {
     using sut_t = target_composition_t;
-    using spline_policy_t = sut_t::spline_policy_t;
+    using target_policy_t = sut_t::policy_t;
+    using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = sut_t::scalar_t;
     using x_t = spline_policy_t::x_t;
     using jet_t = crv::jet_t<scalar_t>;
@@ -188,7 +191,7 @@ TEST_F(target_composition_integration_test_t, sensitivity_still_rejects_coordina
 {
     auto curves = model::curves_t{};
     std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
-    auto const coordinate = spline_policy_t::sensitivity_first_query / 2;
+    auto const coordinate = target_policy_t::sensitivity_first_query / 2;
 
     auto const retained = retain(sut_t::create_builder(), curves);
 
@@ -374,7 +377,7 @@ TEST_P(target_composition_injected_curve_test_t, retained_target_fits_same_splin
 TEST_P(target_composition_injected_curve_test_t, follows_authored_function)
 {
     static constexpr auto inputs = std::array<scalar_t, 9>{
-        spline_policy_t::sensitivity_first_query, 1e-9, 0.1, 1, 16, 17, 40, 255, sut_t::domain_end};
+        target_policy_t::sensitivity_first_query, 1e-9, 0.1, 1, 16, 17, 40, 255, sut_t::domain_end};
 
     auto expected = std::array<scalar_t, inputs.size()>{};
     auto actual = expected;
@@ -449,12 +452,12 @@ TEST_P(target_composition_fractional_origin_test_t, integrates_sensitivity_withi
     auto const built = build(power_law(power), interpretation_t::sensitivity);
 
     auto max_error = scalar_t{};
-    for (auto const x : {spline_policy_t::sensitivity_first_query, 1e-12, 1e-6, 1e-3, 1.0, 100.0, sut_t::domain_end})
+    for (auto const x : {target_policy_t::sensitivity_first_query, 1e-12, 1e-6, 1e-3, 1.0, 100.0, sut_t::domain_end})
     {
         auto const expected = std::pow(x / 10, power) / (power + 1);
         max_error = std::max(max_error, std::abs(built.retained.gain(x) - expected));
     }
-    EXPECT_LE(max_error, spline_policy_t::sensitivity_gain_tolerance);
+    EXPECT_LE(max_error, target_policy_t::sensitivity_gain_tolerance);
 }
 
 INSTANTIATE_TEST_SUITE_P(powers, target_composition_fractional_origin_test_t, Values(0.01, 0.1, 0.25, 0.5));

@@ -290,9 +290,9 @@ template <typename t_curve_factory_t> struct construction_graph_t
                 .build_sensitivity_target = {
                     .operation = {
                         .build_antiderivative = {},
-                        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-                        .first_query = policy_t::sensitivity_first_query,
-                        .depth_limit = policy_t::sensitivity_depth_limit,
+                        .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+                        .first_query = policy_t::target_policy_t::sensitivity_first_query,
+                        .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
                     },
                     .recorder = &recorder,
                 },

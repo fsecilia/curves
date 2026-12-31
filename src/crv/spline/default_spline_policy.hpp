@@ -52,6 +52,8 @@
 #include <crv/spline/segment_locator.hpp>
 #include <crv/spline/spline.hpp>
 #include <crv/spline/tangent_extension.hpp>
+#include <crv/target/default_target_policy.hpp>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <type_traits>
@@ -65,9 +67,14 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     using x_t = pipeline_config_t::x_t;
     using y_t = pipeline_config_t::y_t;
 
+    // the spline covers the domain of its target and is held to the same tolerance
+    using target_policy_t = target::default_target_policy_t<scalar_t>;
+
     // bounds and constraints
     static constexpr auto depth_max = 4;
-    static constexpr auto log2_domain_end = 8;
+    static_assert(std::has_single_bit(static_cast<uint64_t>(target_policy_t::domain_end)),
+        "segments subdivide a domain whose end is a power of 2");
+    static constexpr auto log2_domain_end = std::countr_zero(static_cast<uint64_t>(target_policy_t::domain_end));
 
     // minimum width of optional refinement: 2^-16, or 1/32 of the split below 2^-11
     static constexpr auto log2_min_width = -16;
@@ -80,24 +87,15 @@ template <std::floating_point t_scalar_t, typename t_pipeline_config_t> struct d
     static constexpr auto domain_end_fixed = x_t{1} << log2_domain_end;
     static constexpr auto y_limit_fixed = y_t{y_limit_value};
 
-    // Largest gain error to publish without a warning. Refinement stops once a segment is within it.
-    //
-    // This is a tuning parameter, and its value is provisional. It was chosen for a much earlier spline fitting a
-    // single curve, and has not been tuned since. Expect it to change. Nothing else may assume or repeat its value.
-    // Use this constant, or a multiple of it, for anything meant to follow it.
-    static constexpr auto spline_gain_tolerance = scalar_t{2e-6};
+    // Refinement stops once a segment is within this gain error.
+    static constexpr auto spline_gain_tolerance = target_policy_t::gain_tolerance;
 
-    // Gain error that quadrature refines toward, which is also provisional. It is far enough below the spline's
-    // tolerance that the spline has an accurate target to fit.
-    static constexpr auto sensitivity_gain_tolerance = scalar_t{1e-10};
-    static constexpr auto sensitivity_depth_limit = int_t{64};
-    static_assert(sensitivity_gain_tolerance < spline_gain_tolerance);
-
-    // Construction only queries curves at fixed coordinates, so the first positive query is one quantum.
+    // Construction queries a target only at fixed coordinates, so its first positive query is one quantum. The target
+    // must be usable from there on.
     //
     // This is from_fixed(x_t::literal(1)), which is not a constant expression. The storage of 1 counts the quanta in
     // it.
-    static constexpr auto sensitivity_first_query = scalar_t{1} / static_cast<scalar_t>(x_t{1}.value);
+    static_assert(target_policy_t::sensitivity_first_query <= scalar_t{1} / static_cast<scalar_t>(x_t{1}.value));
 
     // layout configuration
     static constexpr auto segment_layout = pipeline_config_t::segment_layout;

@@ -237,8 +237,8 @@ TEST(spline_factory_integration_test, sensitivity_authored_fractional_power_retu
     auto const curve = fractional_power_t{.alpha = alpha};
     auto const built_target = sensitivity_curve_target_builder_t<quadrature::antiderivative_factory_t<scalar_t>>{
         .build_antiderivative = quadrature::antiderivative_factory_t<scalar_t>{},
-        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-        .depth_limit = policy_t::sensitivity_depth_limit,
+        .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+        .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
     }(curve, scalar_t{policy_t::domain_end});
     ASSERT_FALSE(built_target.refinement_limited);
 
@@ -258,9 +258,9 @@ struct monotone_sensitivity_curve_target_integration_test_t : Test
     using factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     monotone_sensitivity_curve_target_builder_t<factory_t> const build_target{
         .build_antiderivative = factory_t{},
-        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-        .first_query = policy_t::sensitivity_first_query,
-        .depth_limit = policy_t::sensitivity_depth_limit,
+        .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+        .first_query = policy_t::target_policy_t::sensitivity_first_query,
+        .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
     };
 };
 
@@ -271,9 +271,11 @@ TEST_F(monotone_sensitivity_curve_target_integration_test_t, resolves_fractional
     auto const result = build_target(fractional_power_t{.alpha = alpha}, scalar_t{policy_t::domain_end});
 
     EXPECT_FALSE(result.refinement_limited);
-    for (auto const x : {policy_t::sensitivity_first_query, 0x1p-40, 0x1p-24, 0x1p-16, 1.0, 16.0, 256.0})
+    for (auto const x :
+        {policy_t::target_policy_t::sensitivity_first_query, 0x1p-40, 0x1p-24, 0x1p-16, 1.0, 16.0, 256.0})
     {
-        EXPECT_NEAR(result.target.gain(x), std::pow(x, alpha) / (alpha + 1.0), policy_t::sensitivity_gain_tolerance);
+        EXPECT_NEAR(result.target.gain(x), std::pow(x, alpha) / (alpha + 1.0),
+            policy_t::target_policy_t::sensitivity_gain_tolerance);
     }
 }
 
@@ -1211,8 +1213,8 @@ struct spline_generator_quadrature_exception_integration_test_t : spline_generat
     using factory_t = quadrature::antiderivative_factory_t<scalar_t>;
     sensitivity_curve_target_builder_t<factory_t> build_target{
         .build_antiderivative = factory_t{},
-        .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-        .depth_limit = policy_t::sensitivity_depth_limit,
+        .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+        .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
     };
     policy_t::spline_generator_t generator = spline_generator_factory_t<policy_t>{}(policy_t::spline_gain_tolerance);
     static constexpr auto knot = scalar_t{8};
@@ -1624,9 +1626,9 @@ struct spline_near_origin_power_integration_test_t : TestWithParam<near_origin_p
     {
         auto const built = monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>{
             .build_antiderivative = antiderivative_factory_t{},
-            .gain_tolerance = policy_t::sensitivity_gain_tolerance,
-            .first_query = policy_t::sensitivity_first_query,
-            .depth_limit = policy_t::sensitivity_depth_limit,
+            .gain_tolerance = policy_t::target_policy_t::sensitivity_gain_tolerance,
+            .first_query = policy_t::target_policy_t::sensitivity_first_query,
+            .depth_limit = policy_t::target_policy_t::sensitivity_depth_limit,
         }(fractional_power_t{.alpha = alpha}, scalar_t{policy_t::domain_end});
         EXPECT_FALSE(built.refinement_limited);
         return build(built.target);

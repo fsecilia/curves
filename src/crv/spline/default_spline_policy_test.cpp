@@ -18,6 +18,7 @@ constexpr auto final_layout = policy_t::segment_layout.final;
 
 static_assert(std::same_as<decltype(policy_t::interval_factory_t::validate_segment), policy_t::segment_validator_t>);
 
+static_assert(policy_t::domain_end == policy_t::target_policy_t::domain_end);
 static_assert(policy_t::domain_end_fixed == policy_t::x_t{policy_t::domain_end});
 
 // optional refinement stops at 2^-16, or at 1/32 of the split below 2^-11
@@ -31,9 +32,10 @@ static_assert(geometry_classifier_t{}.min_width_at(min_width_crossover >> 1) == 
 struct default_spline_policy_test_t : Test
 {};
 
-TEST_F(default_spline_policy_test_t, sensitivity_first_query_is_one_quantum)
+TEST_F(default_spline_policy_test_t, target_is_usable_from_exactly_one_quantum)
 {
-    EXPECT_EQ(policy_t::sensitivity_first_query, from_fixed<policy_t::scalar_t>(policy_t::x_t::literal(1)));
+    EXPECT_EQ(
+        policy_t::target_policy_t::sensitivity_first_query, from_fixed<policy_t::scalar_t>(policy_t::x_t::literal(1)));
 }
 
 struct segment_storage_layout_test_t : Test

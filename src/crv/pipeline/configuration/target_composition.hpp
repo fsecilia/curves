@@ -15,8 +15,7 @@
 #include <crv/model/construction/interpreted_target_builder.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/spline/construction/curve_target.hpp>
-#include <crv/spline/default_spline_policy.hpp>
-#include <crv/spline/pipeline_config.hpp>
+#include <crv/target/default_target_policy.hpp>
 
 namespace crv::pipeline::configuration {
 
@@ -27,8 +26,8 @@ namespace crv::pipeline::configuration {
 class target_composition_t
 {
 public:
-    using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
-    using scalar_t = spline_policy_t::scalar_t;
+    using policy_t = target::default_target_policy_t<float_t>;
+    using scalar_t = policy_t::scalar_t;
 
 private:
     using curve_admitter_t = model::construction::curve_admitter_t;
@@ -45,18 +44,18 @@ private:
     // These limits are fixed here and proven valid, so a target cannot fail with spline::gain_tolerance_error_t or
     // quadrature::adaptive_argument_error_t.
     static_assert(spline::gain_tolerance_to_integral_tolerance(
-                      scalar_t{spline_policy_t::domain_end}, spline_policy_t::sensitivity_gain_tolerance)
+                      scalar_t{policy_t::domain_end}, policy_t::sensitivity_gain_tolerance)
         > scalar_t{0});
-    static_assert(spline_policy_t::sensitivity_depth_limit >= int_t{0});
-    static_assert(scalar_t{0} < spline_policy_t::sensitivity_first_query
-        && spline_policy_t::sensitivity_first_query < spline_policy_t::domain_end);
+    static_assert(policy_t::sensitivity_depth_limit >= int_t{0});
+    static_assert(
+        scalar_t{0} < policy_t::sensitivity_first_query && policy_t::sensitivity_first_query < policy_t::domain_end);
 
 public:
     using builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
         critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t>;
 
-    /// domain that the runtime spline covers, which production targets are built over
-    static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
+    /// production targets are built over [0, domain_end]
+    static constexpr auto domain_end = scalar_t{policy_t::domain_end};
 
     static auto create_builder() -> builder_t
     {
@@ -64,18 +63,18 @@ public:
             .build_curve = curve_builder_t{
                 .admit_curves = curve_admitter_t{},
                 .create_curve = curve_factory_t{},
-                // the fitted spline may stray from the curve by this much anyway, even below zero
+                // a published gain may stray from the curve by this much anyway, even below zero
                 .shape_curve = common_output_builder_t{
-                    .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+                    .negative_output_tolerance = policy_t::gain_tolerance,
                 },
             },
             .build_critical_points = critical_point_builder_t{.rule = quadrature_rule_t{}},
             .build_gain_target = gain_target_builder_t{},
             .build_sensitivity_target = sensitivity_target_builder_t{
                 .build_antiderivative = antiderivative_factory_t{},
-                .gain_tolerance = spline_policy_t::sensitivity_gain_tolerance,
-                .first_query = spline_policy_t::sensitivity_first_query,
-                .depth_limit = spline_policy_t::sensitivity_depth_limit,
+                .gain_tolerance = policy_t::sensitivity_gain_tolerance,
+                .first_query = policy_t::sensitivity_first_query,
+                .depth_limit = policy_t::sensitivity_depth_limit,
             },
         };
     }

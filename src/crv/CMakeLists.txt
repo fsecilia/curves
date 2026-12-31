@@ -185,6 +185,7 @@ set(lib_files
     spline/construction/weight_functions/uniform.hpp
     spline/default_spline_policy.hpp
     spline/spline_factory.hpp
+    target/default_target_policy.hpp
     transitions/concepts.hpp
     transitions/continuity.hpp
     transitions/factory.hpp
@@ -497,6 +498,7 @@ set(regression_test_files
     spline/spline_test.cpp
     spline/tangent_extension_test.cpp
     spline/validator_test.cpp
+    target/default_target_policy_test.cpp
     test/accuracy/curve_accuracy_boundary_integration_test.cpp
     test/accuracy/curve_accuracy_boundary_test.cpp
     test/performance/latency_summary_test.cpp
