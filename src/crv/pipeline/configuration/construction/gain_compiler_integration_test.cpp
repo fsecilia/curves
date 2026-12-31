@@ -40,7 +40,7 @@ admission_case_t const admission_cases[] = {
         shaping::critical_point_error_reason_t::negative_infinity},
 };
 
-// connects mocked curve stages to the real gain compiler, configuration compiler, and session
+// connects a mocked curve builder and mocked targets to the real gain compiler, configuration compiler, and session
 struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
 {
     using gain_compiler_t = compiler_t<points_builder_t>;
@@ -118,11 +118,10 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
     model::profile_t profile;
     static constexpr auto attachment = attachment_id_t{17};
 
-    auto configure(curves::curve_interpretation_t interpretation) -> void
+    auto configure(interpretation_t interpretation) -> void
     {
         device.dpi.value(1000);
-        std::get<0>(curves.configs).interpretation.value(interpretation);
-        profile.curves = curves;
+        this->interpretation = interpretation;
     }
 
     auto select_attachment() -> void
@@ -141,8 +140,8 @@ struct gain_compiler_integration_test_t : gain_compiler_integration_fixture_t, W
     auto expect_invalid_points() -> void
     {
         auto const points = std::vector<scalar_t>{7, -1, GetParam().invalid_point, 3};
-        EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-            .WillOnce(Return(shaped_curve_t{points}));
+        EXPECT_CALL(mock_curve_builder, call(_, scalar_t{spline_policy_t::domain_end}))
+            .WillOnce(Return(built_curve(points)));
     }
 
     auto expected_error() const -> gain_error_t
@@ -217,7 +216,7 @@ struct gain_compiler_evaluation_integration_test_t : gain_compiler_integration_f
 
     auto expect_target() -> void
     {
-        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
         if (GetParam() == curves::curve_interpretation_t::gain)
         {
             EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
@@ -307,7 +306,7 @@ struct gain_compiler_partition_integration_test_t : gain_compiler_integration_fi
 
     auto expect_partition_failure() -> void
     {
-        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
         EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
     }
 };
@@ -328,7 +327,7 @@ TEST_F(gain_compiler_partition_integration_test_t, later_apply_succeeds_after_fa
     ASSERT_NO_FATAL_FAILURE(select_attachment());
     auto sequence = InSequence{};
     expect_partition_failure();
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(spline_result_t{}));
     EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
@@ -351,7 +350,7 @@ struct gain_compiler_rule_integration_test_t : gain_compiler_integration_fixture
 
     auto expect_rule_failure() -> void
     {
-        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
         EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
     }
 };
@@ -372,7 +371,7 @@ TEST_F(gain_compiler_rule_integration_test_t, later_apply_succeeds_after_failure
     ASSERT_NO_FATAL_FAILURE(select_attachment());
     auto sequence = InSequence{};
     expect_rule_failure();
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(spline_result_t{}));
     EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));
@@ -394,7 +393,7 @@ struct gain_compiler_adaptive_integration_test_t : gain_compiler_integration_fix
 
     auto expect_adaptive_failure() -> void
     {
-        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
         EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
     }
 };
@@ -415,7 +414,7 @@ TEST_F(gain_compiler_adaptive_integration_test_t, later_apply_succeeds_after_fai
     ASSERT_NO_FATAL_FAILURE(select_attachment());
     auto sequence = InSequence{};
     expect_adaptive_failure();
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(spline_result_t{}));
     EXPECT_CALL(mock_runtime_validator, call).WillOnce(Return(pipeline_t::validation_result_t{}));

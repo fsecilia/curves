@@ -6,9 +6,11 @@
 #pragma once
 
 #include <crv/lib.hpp>
-#include <crv/curves/domain.hpp>
+#include <crv/curves/curve_interpretation.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
+#include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/rules.hpp>
 #include <crv/spline/default_spline_policy.hpp>
@@ -16,7 +18,9 @@
 #include <crv/test/test.hpp>
 #include <expected>
 #include <gmock/gmock.h>
+#include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace crv::pipeline::configuration::construction::test {
@@ -32,49 +36,51 @@ struct gain_compiler_fixture_t : Test
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
     using spline_result_t = std::expected<spline_report_t, spline::spline_construction_error_t<x_t>>;
+    using interpretation_t = curves::curve_interpretation_t;
+
+    using admission_error_t = model::construction::curve_admission_error_t;
+    using curve_error_t = model::authored_curve_error_t;
     using shaping_error_t = model::construction::common_output_error_t;
 
-    // reports the level that it was created with, which identifies it to later stages
     struct curve_t
-    {
-        using scalar_t = gain_compiler_fixture_t::scalar_t;
-
-        scalar_t level{};
-
-        auto operator()(scalar_t) const noexcept -> scalar_t { return level; }
-        auto input_domain() const noexcept -> curves::input_domain_t<scalar_t>
-        {
-            return curves::input_domain_t<scalar_t>::full();
-        }
-    };
-    using curve_error_t = model::authored_curve_error_t;
-    using curve_result_t = std::expected<curve_t, curve_error_t>;
-
-    struct mock_curve_factory_t
-    {
-        virtual ~mock_curve_factory_t() = default;
-        MOCK_METHOD(curve_result_t, call, (void const* config), (const));
-    };
-    StrictMock<mock_curve_factory_t> mock_curve_factory;
-
-    // erases the type of the config, so one expectation can name any curve's config by its address
-    struct curve_factory_t
-    {
-        using error_t = curve_error_t;
-        mock_curve_factory_t* mock;
-
-        template <typename config_t> auto operator()(config_t const& config) const -> curve_result_t
-        {
-            return mock->call(&config);
-        }
-    };
-
-    struct shaped_curve_t
     {
         std::vector<scalar_t> points;
         auto critical_points() const -> std::vector<scalar_t> { return points; }
     };
-    using shaping_result_t = std::expected<shaped_curve_t, shaping_error_t>;
+
+    // what the curve builder passes to the compiler, by whichever continuation it chooses
+    struct built_curve_t
+    {
+        curve_t curve;
+        interpretation_t interpretation;
+    };
+    using curve_builder_result_t = std::variant<built_curve_t, admission_error_t, curve_error_t, shaping_error_t>;
+
+    struct mock_curve_builder_t
+    {
+        virtual ~mock_curve_builder_t() = default;
+        MOCK_METHOD(curve_builder_result_t, call, (model::curves_t const&, scalar_t domain_end), (const));
+    };
+    StrictMock<mock_curve_builder_t> mock_curve_builder;
+
+    // passes the mock's result to the continuation for its type
+    struct curve_builder_t
+    {
+        using admission_error_t = gain_compiler_fixture_t::admission_error_t;
+        using curve_error_t = gain_compiler_fixture_t::curve_error_t;
+        using shaping_error_t = gain_compiler_fixture_t::shaping_error_t;
+        mock_curve_builder_t* mock;
+
+        auto operator()(model::curves_t const& curves, scalar_t domain_end, auto&& consume, auto&& fail) const
+        {
+            return std::visit(
+                overloaded_t{
+                    [&](built_curve_t built) { return consume(std::move(built.curve), built.interpretation); },
+                    [&](auto error) { return fail(std::move(error)); },
+                },
+                mock->call(curves, domain_end));
+        }
+    };
 
     struct target_t
     {};
@@ -85,49 +91,30 @@ struct gain_compiler_fixture_t : Test
         std::optional<quadrature::mean_error_t<scalar_t>> limited_gain_error{};
     };
 
-    struct mock_shaped_curve_builder_t
-    {
-        virtual ~mock_shaped_curve_builder_t() = default;
-        MOCK_METHOD(shaping_result_t, call, (scalar_t level, model::common_curve_config_t const&, scalar_t), (const));
-    };
-    StrictMock<mock_shaped_curve_builder_t> mock_shaped_curve_builder;
-
-    struct shaped_curve_builder_t
-    {
-        using error_t = shaping_error_t;
-        mock_shaped_curve_builder_t* mock;
-
-        auto operator()(shaping::curve_evaluator_t<curve_t> const& curve, model::common_curve_config_t const& common,
-            scalar_t domain_end) const -> shaping_result_t
-        {
-            return mock->call(curve(scalar_t{0}), common, domain_end);
-        }
-    };
-
     struct mock_gain_target_builder_t
     {
         virtual ~mock_gain_target_builder_t() = default;
-        MOCK_METHOD(target_t, call, (shaped_curve_t), (const));
+        MOCK_METHOD(target_t, call, (curve_t), (const));
     };
     StrictMock<mock_gain_target_builder_t> mock_gain_target_builder;
 
     struct gain_target_builder_t
     {
         mock_gain_target_builder_t* mock;
-        auto operator()(shaped_curve_t curve) const -> target_t { return mock->call(std::move(curve)); }
+        auto operator()(curve_t curve) const -> target_t { return mock->call(std::move(curve)); }
     };
 
     struct mock_sensitivity_target_builder_t
     {
         virtual ~mock_sensitivity_target_builder_t() = default;
-        MOCK_METHOD(target_result_t, call, (shaped_curve_t, scalar_t, std::vector<scalar_t> const&), (const));
+        MOCK_METHOD(target_result_t, call, (curve_t, scalar_t, std::vector<scalar_t> const&), (const));
     };
     StrictMock<mock_sensitivity_target_builder_t> mock_sensitivity_target_builder;
 
     struct sensitivity_target_builder_t
     {
         mock_sensitivity_target_builder_t* mock;
-        auto operator()(shaped_curve_t curve, scalar_t domain_end, std::vector<scalar_t> const& points) const
+        auto operator()(curve_t curve, scalar_t domain_end, std::vector<scalar_t> const& points) const
             -> target_result_t
         {
             return mock->call(std::move(curve), domain_end, points);
@@ -152,21 +139,19 @@ struct gain_compiler_fixture_t : Test
     };
 
     template <typename builder_t>
-    using compiler_t = gain_compiler_t<spline_policy_t, curve_factory_t, shaped_curve_builder_t, builder_t,
-        gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using compiler_t = gain_compiler_t<spline_policy_t, curve_builder_t, builder_t, gain_target_builder_t,
+        sensitivity_target_builder_t, spline_factory_t>;
 
     template <typename builder_t> auto make_compiler(builder_t builder) -> compiler_t<builder_t>
     {
-        return {{&mock_curve_factory}, {&mock_shaped_curve_builder}, std::move(builder), {&mock_gain_target_builder},
+        return {{&mock_curve_builder}, std::move(builder), {&mock_gain_target_builder},
             {&mock_sensitivity_target_builder}, {&mock_spline_factory}};
     }
 
-    static constexpr auto created_level = scalar_t{3};
-
-    // creates a curve for any config, so that only tests of this stage have to mention it
-    gain_compiler_fixture_t()
+    // describes a successfully built curve with the interpretation under test
+    auto built_curve(std::vector<scalar_t> points = {}) const -> curve_builder_result_t
     {
-        EXPECT_CALL(mock_curve_factory, call).WillRepeatedly(Return(curve_t{.level = created_level}));
+        return built_curve_t{.curve = {.points = std::move(points)}, .interpretation = interpretation};
     }
 
     // describes one segment that the budget left above its tolerance
@@ -178,6 +163,7 @@ struct gain_compiler_fixture_t : Test
         return result;
     }
 
+    interpretation_t interpretation = interpretation_t::sensitivity;
     model::curves_t curves;
     pipeline_t::gain_t gain{};
 };

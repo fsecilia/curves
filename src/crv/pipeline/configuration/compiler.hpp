@@ -9,7 +9,9 @@
 #include <crv/lib.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
@@ -43,8 +45,10 @@ class compiler_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
     using curve_factory_t = model::authored_curve_factory_t<spline_policy_t::scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<spline_policy_t::scalar_t>;
-    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_factory_t, common_output_builder_t,
-        critical_point_builder_t, gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
+    using curve_builder_t = model::construction::authored_curve_builder_t<spline_policy_t::scalar_t,
+        model::construction::curve_admitter_t, curve_factory_t, common_output_builder_t>;
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_builder_t, critical_point_builder_t,
+        gain_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
     using construction_compiler_t
         = construction::compiler_t<authored_validator_t, config_builder_t, gain_compiler_t, pipeline_t::validator_t>;
 
@@ -84,10 +88,13 @@ private:
             .build_output_transform = output_transform_builder_t{},
         },
         .compile_gain = gain_compiler_t{
-            .create_curve = curve_factory_t{},
-            // the fitted spline may stray from the curve by this much anyway, even below zero
-            .shape_curve = common_output_builder_t{
-                .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+            .build_curve = curve_builder_t{
+                .admit_curves = model::construction::curve_admitter_t{},
+                .create_curve = curve_factory_t{},
+                // the fitted spline may stray from the curve by this much anyway, even below zero
+                .shape_curve = common_output_builder_t{
+                    .negative_output_tolerance = spline_policy_t::spline_gain_tolerance,
+                },
             },
             .build_critical_points = critical_point_builder_t{.rule = quadrature_rule_t{}},
             .build_gain_target = gain_target_builder_t{},

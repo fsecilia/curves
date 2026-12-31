@@ -6,6 +6,7 @@
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
 #include <crv/math/fixed/float_conversions.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -49,6 +50,7 @@ using target_error_t = std::variant_alternative_t<9, gain_error_t::detail_t>;
 using polynomial_error_t = std::variant_alternative_t<10, gain_error_t::detail_t>;
 using residual_error_t = std::variant_alternative_t<11, gain_error_t::detail_t>;
 using curve_error_t = std::variant_alternative_t<12, gain_error_t::detail_t>;
+using admission_error_t = std::variant_alternative_t<13, gain_error_t::detail_t>;
 
 static auto authored_error_message(authored_error_t const& result) -> QString
 {
@@ -74,6 +76,23 @@ static auto authored_error_message(authored_error_t const& result) -> QString
 
     assert(false && "unexpected successful authored validation result in compiler error");
     return QString::fromStdString(CRV_TR("Authored configuration validation failed."));
+}
+
+static auto admission_error_message(admission_error_t error) -> QString
+{
+    using enum admission_error_t;
+    switch (error)
+    {
+        case curve_id: return QString::fromStdString(CRV_TR("The selected curve is invalid."));
+        case curve_interpretation:
+            return QString::fromStdString(CRV_TR("The selected curve interpretation is invalid."));
+        case unsupported_shaping:
+            return QString::fromStdString(CRV_TR("The selected shaping configuration is not supported."));
+        case positioning_mode:
+            return QString::fromStdString(CRV_TR("The selected output positioning mode is invalid."));
+        case fixed_anchor_negative: return QString::fromStdString(CRV_TR("A fixed output anchor cannot be negative."));
+    }
+    std::unreachable();
 }
 
 static auto evaluation_error_message(evaluation_error_t const& error) -> QString
@@ -478,6 +497,7 @@ static auto gain_error_message(gain_error_t const& error) -> QString
                 return QString::fromStdString(CRV_TR("Could not apply common output shaping."));
             },
             [](curve_error_t const& detail) { return QString::fromStdString(authored_curve_error_message(detail)); },
+            [](admission_error_t detail) { return admission_error_message(detail); },
             [](critical_point_error_t const& detail) { return critical_point_error_message(detail); },
             [](evaluation_error_t const& detail) { return evaluation_error_message(detail); },
             [](partition_error_t const& detail) { return partition_error_message(detail); },

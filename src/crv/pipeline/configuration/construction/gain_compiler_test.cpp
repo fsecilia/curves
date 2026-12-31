@@ -367,14 +367,14 @@ struct gain_compiler_test_t : test::gain_compiler_fixture_t
     struct mock_critical_point_builder_t
     {
         virtual ~mock_critical_point_builder_t() = default;
-        MOCK_METHOD(critical_points_t, call, (shaped_curve_t const&, scalar_t), (const));
+        MOCK_METHOD(critical_points_t, call, (curve_t const&, scalar_t), (const));
     };
     StrictMock<mock_critical_point_builder_t> mock_critical_point_builder;
 
     struct critical_point_builder_t
     {
         mock_critical_point_builder_t* mock;
-        auto operator()(shaped_curve_t const& curve, scalar_t domain_end) const -> critical_points_t
+        auto operator()(curve_t const& curve, scalar_t domain_end) const -> critical_points_t
         {
             return mock->call(curve, domain_end);
         }
@@ -389,8 +389,8 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_sensitivity_construction)
     auto const integration_points = std::vector<scalar_t>{1.25};
     auto const spline_points = std::vector<x_t>{to_fixed<x_t>(1.25)};
     auto sequence = InSequence{};
-    EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-        .WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call(Ref(curves), scalar_t{spline_policy_t::domain_end}))
+        .WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call(_, scalar_t{spline_policy_t::domain_end}))
         .WillOnce(Return(critical_points_t{integration_points, spline_points}));
     EXPECT_CALL(mock_sensitivity_target_builder, call(_, scalar_t{spline_policy_t::domain_end}, integration_points))
@@ -404,11 +404,10 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_sensitivity_construction)
 
 TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
 {
-    auto& synchronous = std::get<0>(curves.configs);
-    synchronous.interpretation.value(curves::curve_interpretation_t::gain);
+    interpretation = interpretation_t::gain;
     auto const spline_points = std::vector<x_t>{to_fixed<x_t>(1.25)};
-    EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-        .WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call(Ref(curves), scalar_t{spline_policy_t::domain_end}))
+        .WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call(_, scalar_t{spline_policy_t::domain_end}))
         .WillOnce(Return(critical_points_t{{}, spline_points}));
     EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
@@ -419,27 +418,17 @@ TEST_F(gain_compiler_test_t, forwards_curve_through_gain_construction)
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{quality_report_t{.spline = limited_report()}}));
 }
 
-TEST_F(gain_compiler_test_t, creates_curve_from_active_config_and_shapes_it_with_the_same_common_config)
+// the config says otherwise, but the curve builder is what read it
+TEST_F(gain_compiler_test_t, interprets_curve_as_its_builder_says)
 {
-    curves.active.value(model::curve_id_t::saturating_ramp);
-    auto const& config = std::get<3>(curves.configs);
-    auto sequence = InSequence{};
-    EXPECT_CALL(mock_curve_factory, call(&config.specific)).WillOnce(Return(curve_t{.level = 7}));
-    EXPECT_CALL(mock_shaped_curve_builder, call(7, Ref(config.common), _))
-        .WillOnce(Return(std::unexpected{shaping_error_t::output_scale_not_finite}));
+    std::get<0>(curves.configs).interpretation.value(interpretation_t::sensitivity);
+    interpretation = interpretation_t::gain;
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
+    EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
+    EXPECT_CALL(mock_gain_target_builder, call).WillOnce(Return(target_t{}));
+    EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
 
-    static_cast<void>(sut(gain, curves));
-}
-
-TEST_F(gain_compiler_test_t, shaping_failure_is_preserved)
-{
-    auto const failure = shaping_error_t::output_scale_not_finite;
-    EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-        .WillOnce(Return(std::unexpected{failure}));
-
-    auto const result = sut(gain, curves);
-
-    EXPECT_EQ(std::get<shaping_error_t>(result.error().detail), failure);
+    EXPECT_TRUE(sut(gain, curves));
 }
 
 // Compilation is best effort, so the spline is still fitted. The compiler reports the error without judging it.
@@ -447,8 +436,7 @@ TEST_F(gain_compiler_test_t, limited_integration_is_published_with_its_error)
 {
     auto const integration_error = quality_report_t::integration_error_t{.error = 3, .coordinate = 2};
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
-    EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-        .WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_sensitivity_target_builder, call)
         .WillOnce(Return(target_result_t{.target = {}, .limited_gain_error = integration_error}));
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(limited_report()));
@@ -465,8 +453,7 @@ TEST_F(gain_compiler_test_t, spline_failure_is_preserved)
         .right = x_t{2},
     };
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
-    EXPECT_CALL(mock_shaped_curve_builder, call(_, _, scalar_t{spline_policy_t::domain_end}))
-        .WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(Return(target_result_t{}));
     EXPECT_CALL(mock_spline_factory, call).WillOnce(Return(std::unexpected{failure}));
 
@@ -480,7 +467,7 @@ TEST_F(gain_compiler_test_t, quadrature_partition_failure_is_preserved)
 {
     auto const failure = quadrature::partition_error_t<scalar_t>{
         .reason = quadrature::partition_error_reason_t::critical_points_not_increasing, .index = 4, .coordinate = 2.5};
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce(throw_diagnostic_t{failure});
 
@@ -490,7 +477,7 @@ TEST_F(gain_compiler_test_t, quadrature_partition_failure_is_preserved)
 // a wrapped failure belongs to whoever wrapped it
 TEST_F(gain_compiler_test_t, adaptive_failure_nested_in_unrelated_exception_propagates)
 {
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
     EXPECT_CALL(mock_sensitivity_target_builder, call).WillOnce([](auto const&...) -> target_result_t {
         try
@@ -510,38 +497,59 @@ TEST_F(gain_compiler_test_t, adaptive_failure_nested_in_unrelated_exception_prop
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
 }
 
-struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
-{};
+// every way that the curve builder reports a failure
+struct curve_failure_case_t
+{
+    char const* name;
+    test::gain_compiler_fixture_t::curve_builder_result_t result;
+    test::gain_compiler_fixture_t::compiler_t<test::gain_compiler_fixture_t::points_builder_t>::error_t::detail_t
+        detail;
+};
+
+struct gain_compiler_curve_failure_test_t : gain_compiler_test_t, WithParamInterface<curve_failure_case_t>
+{
+    gain_compiler_curve_failure_test_t() { EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(GetParam().result)); }
+};
 
 // the strict mocks also prove that no later stage runs
-TEST_P(gain_compiler_admission_test_t, curve_construction_failure_is_preserved)
+TEST_P(gain_compiler_curve_failure_test_t, failure_is_preserved)
 {
-    std::get<0>(curves.configs).interpretation.value(GetParam());
-    auto const failure = curve_error_t{curves::synchronous_error_t::derived_parameter_not_finite};
-    EXPECT_CALL(mock_curve_factory, call).WillOnce(Return(std::unexpected{failure}));
-
-    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = failure}}}));
+    EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = GetParam().detail}}}));
 }
 
-TEST_P(gain_compiler_admission_test_t, curve_construction_failure_leaves_destination_unchanged)
+TEST_P(gain_compiler_curve_failure_test_t, failure_leaves_destination_unchanged)
 {
-    std::get<0>(curves.configs).interpretation.value(GetParam());
     gain.extend_final_tangent.y0 = pipeline_t::gain_t::y_t{1};
     auto const before = gain;
-    EXPECT_CALL(mock_curve_factory, call)
-        .WillOnce(Return(std::unexpected{curve_error_t{curves::authored_parameter_error_t{"gamma"}}}));
 
     ASSERT_FALSE(sut(gain, curves));
     EXPECT_EQ(gain, before);
 }
 
+template <typename error_t> auto curve_failure(char const* name, error_t const& error) -> curve_failure_case_t
+{
+    return {.name = name, .result = error, .detail = error};
+}
+
+curve_failure_case_t const curve_failure_cases[] = {
+    curve_failure("admission", model::construction::curve_admission_error_t::unsupported_shaping),
+    curve_failure("curve", model::authored_curve_error_t{curves::synchronous_error_t::derived_parameter_not_finite}),
+    curve_failure("authored_parameter", model::authored_curve_error_t{curves::authored_parameter_error_t{"gamma"}}),
+    curve_failure("shaping", model::construction::common_output_error_t::output_scale_not_finite),
+};
+INSTANTIATE_TEST_SUITE_P(errors, gain_compiler_curve_failure_test_t, ValuesIn(curve_failure_cases),
+    test_name_generator_t<curve_failure_case_t>{});
+
+struct gain_compiler_admission_test_t : gain_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
+{};
+
 TEST_P(gain_compiler_admission_test_t, translates_only_the_critical_point_error)
 {
-    std::get<0>(curves.configs).interpretation.value(GetParam());
+    interpretation = GetParam();
     auto const error = shaping::critical_point_error_t{
         shaping::critical_point_error_reason_t::negative_infinity, shaping::critical_point_origin_t::nested, 3};
     auto sequence = InSequence{};
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_EQ(sut(gain, curves), (sut_t::result_t{std::unexpected{sut_t::error_t{.detail = error}}}));
@@ -549,8 +557,8 @@ TEST_P(gain_compiler_admission_test_t, translates_only_the_critical_point_error)
 
 TEST_P(gain_compiler_admission_test_t, unrelated_exception_propagates)
 {
-    std::get<0>(curves.configs).interpretation.value(GetParam());
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    interpretation = GetParam();
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
 
     try
@@ -567,10 +575,10 @@ TEST_P(gain_compiler_admission_test_t, unrelated_exception_propagates)
 // the production policy proves its domain end valid, so this failure has no compilation error
 TEST_P(gain_compiler_admission_test_t, domain_end_error_propagates)
 {
-    std::get<0>(curves.configs).interpretation.value(GetParam());
+    interpretation = GetParam();
     auto const error
         = domain_end_error_t<scalar_t>{.reason = domain_end_error_reason_t::not_positive, .domain_end = -3.5};
-    EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+    EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
     EXPECT_CALL(mock_critical_point_builder, call).WillOnce(throw_diagnostic_t{error});
 
     EXPECT_THAT([&] { static_cast<void>(sut(gain, curves)); }, throws_diagnostic<domain_end_error_t<scalar_t>>(error));
@@ -582,7 +590,7 @@ INSTANTIATE_TEST_SUITE_P(interpretations, gain_compiler_admission_test_t, Values
 
 enum class compilation_stage_t : uint8_t
 {
-    shaping,
+    curve,
     target,
     spline,
 };
@@ -594,10 +602,10 @@ struct compilation_failure_case_t
 };
 
 compilation_failure_case_t const compilation_failure_cases[] = {
-    {curves::curve_interpretation_t::gain, compilation_stage_t::shaping},
+    {curves::curve_interpretation_t::gain, compilation_stage_t::curve},
     {curves::curve_interpretation_t::gain, compilation_stage_t::target},
     {curves::curve_interpretation_t::gain, compilation_stage_t::spline},
-    {curves::curve_interpretation_t::sensitivity, compilation_stage_t::shaping},
+    {curves::curve_interpretation_t::sensitivity, compilation_stage_t::curve},
     {curves::curve_interpretation_t::sensitivity, compilation_stage_t::target},
     {curves::curve_interpretation_t::sensitivity, compilation_stage_t::spline},
 };
@@ -606,19 +614,19 @@ struct gain_compiler_exception_test_t : gain_compiler_test_t, WithParamInterface
 {
     using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
 
-    auto SetUp() -> void override { std::get<0>(curves.configs).interpretation.value(GetParam().interpretation); }
+    auto SetUp() -> void override { interpretation = GetParam().interpretation; }
 
     // succeeds through every stage before the failing one, which throws
     template <typename action_t> auto expect_failure(action_t const& action) -> void
     {
-        auto const [interpretation, stage] = GetParam();
+        auto const stage = GetParam().stage;
         auto sequence = InSequence{};
-        if (stage == compilation_stage_t::shaping)
+        if (stage == compilation_stage_t::curve)
         {
-            EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(action);
+            EXPECT_CALL(mock_curve_builder, call).WillOnce(action);
             return;
         }
-        EXPECT_CALL(mock_shaped_curve_builder, call).WillOnce(Return(shaping_result_t{}));
+        EXPECT_CALL(mock_curve_builder, call).WillOnce(Return(built_curve()));
         EXPECT_CALL(mock_critical_point_builder, call).WillOnce(Return(critical_points_t{}));
 
         auto const is_gain = interpretation == curves::curve_interpretation_t::gain;

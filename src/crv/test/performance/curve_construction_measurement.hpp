@@ -18,7 +18,9 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
@@ -137,6 +139,11 @@ inline auto describe(curves::authored_parameter_error_t const& error) -> std::st
     return std::format("authored parameter {} cannot be used", error.parameter);
 }
 
+inline auto describe(model::construction::curve_admission_error_t error) -> std::string
+{
+    return std::format("curve_admission_error_t {}", static_cast<int_t>(error));
+}
+
 inline auto describe(model::construction::common_output_error_t error) -> std::string
 {
     return std::format("common_output_error_t {}", static_cast<int_t>(error));
@@ -244,6 +251,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
     using policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = policy_t::scalar_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    using curve_admitter_t = model::construction::curve_admitter_t;
     using output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using critical_point_builder_t = pipeline::configuration::construction::critical_point_builder_t<scalar_t,
         policy_t::x_t, antiderivative_factory_t::default_rule_t>;
@@ -253,10 +261,11 @@ template <typename t_curve_factory_t> struct construction_graph_t
 
     using recorder_t = stage_recorder_t<steady_clock_t>;
     using stage_t = construction_stage_t;
-    template <typename final_stage_t>
-    using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t,
+    using curve_builder_t = model::construction::authored_curve_builder_t<scalar_t, curve_admitter_t,
         timed_fallible_operation_t<curve_factory_t, recorder_t, stage_t::curve>,
-        timed_fallible_operation_t<output_builder_t, recorder_t, stage_t::curve>,
+        timed_fallible_operation_t<output_builder_t, recorder_t, stage_t::curve>>;
+    template <typename final_stage_t>
+    using compiler_t = pipeline::configuration::construction::gain_compiler_t<policy_t, curve_builder_t,
         timed_operation_t<critical_point_builder_t, recorder_t, stage_t::critical_points>,
         timed_operation_t<gain_target_builder_t, recorder_t, stage_t::target>,
         timed_operation_t<sensitivity_target_builder_t, recorder_t, stage_t::target>,
@@ -270,9 +279,14 @@ template <typename t_curve_factory_t> struct construction_graph_t
         -> compiler_t<final_stage_t>
     {
         return {
-            .create_curve = {{.operation = std::move(create_curve), .recorder = &recorder}},
-            .shape_curve
-            = {{.operation = {.negative_output_tolerance = policy_t::spline_gain_tolerance}, .recorder = &recorder}},
+            .build_curve = {
+                .admit_curves = {},
+                .create_curve = {{.operation = std::move(create_curve), .recorder = &recorder}},
+                .shape_curve = {{
+                    .operation = {.negative_output_tolerance = policy_t::spline_gain_tolerance},
+                    .recorder = &recorder,
+                }},
+            },
             .build_critical_points = {.operation = {.rule = {}}, .recorder = &recorder},
             .build_gain_target = {.operation = {}, .recorder = &recorder},
             .build_sensitivity_target = {
@@ -341,8 +355,8 @@ inline auto summarize_constructions(std::vector<construction_times_t> const& con
 
 /// repeatedly compiles the active curve, creating the curve and every later stage anew each time
 ///
-/// The total covers the whole gain compiler call. That includes destroying the curve and the target, and copying the
-/// quality report.
+/// The total covers the whole gain compiler call. That includes admitting the config, which belongs to no stage,
+/// destroying the curve and the target, and copying the quality report.
 ///
 /// \throws std::runtime_error if repeated constructions disagree, since their latencies are then not comparable
 template <typename curve_factory_t>

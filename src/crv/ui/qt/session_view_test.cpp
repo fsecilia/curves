@@ -5,6 +5,7 @@
 
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/test/test.hpp>
 #include <cerrno>
@@ -50,6 +51,39 @@ TEST_P(session_view_bypass_message_test_t, reports_specific_failure_and_native_e
 }
 
 INSTANTIATE_TEST_SUITE_P(errors, session_view_bypass_message_test_t, ValuesIn(bypass_message_cases));
+
+struct admission_message_case_t
+{
+    model::construction::curve_admission_error_t error;
+    char const* message;
+};
+
+using admission_error_t = model::construction::curve_admission_error_t;
+admission_message_case_t const admission_message_cases[] = {
+    {admission_error_t::curve_id, "The selected curve is invalid."},
+    {admission_error_t::curve_interpretation, "The selected curve interpretation is invalid."},
+    {admission_error_t::unsupported_shaping, "The selected shaping configuration is not supported."},
+    {admission_error_t::positioning_mode, "The selected output positioning mode is invalid."},
+    {admission_error_t::fixed_anchor_negative, "A fixed output anchor cannot be negative."},
+};
+
+struct session_view_admission_message_test_t : TestWithParam<admission_message_case_t>
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_P(session_view_admission_message_test_t, reports_reason)
+{
+    auto const error = compiler_error_t{gain_error_t{.detail = GetParam().error}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8(GetParam().message));
+}
+
+INSTANTIATE_TEST_SUITE_P(errors, session_view_admission_message_test_t, ValuesIn(admission_message_cases));
 
 struct critical_point_message_case_t
 {

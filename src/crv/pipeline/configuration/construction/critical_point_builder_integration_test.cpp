@@ -12,7 +12,9 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
 #include <crv/shaping/domain_warp_curve.hpp>
@@ -71,9 +73,13 @@ struct critical_point_builder_integration_test_t : Test
     };
 
     template <typename curve_t>
-    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, model::authored_curve_factory_t<scalar_t>,
-        injected_curve_builder_t<curve_t>, sut_t, spline::gain_curve_target_builder_t, sensitivity_target_builder_t,
-        spline_factory_t>;
+    using curve_builder_t
+        = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
+            model::authored_curve_factory_t<scalar_t>, injected_curve_builder_t<curve_t>>;
+
+    template <typename curve_t>
+    using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_builder_t<curve_t>, sut_t,
+        spline::gain_curve_target_builder_t, sensitivity_target_builder_t, spline_factory_t>;
 
     static auto make_sensitivity_target_builder() -> sensitivity_target_builder_t
     {
@@ -90,8 +96,7 @@ struct critical_point_builder_integration_test_t : Test
     auto compile(curve_t curve, curves::curve_interpretation_t interpretation) -> gain_compiler_t<curve_t>::result_t
     {
         auto const compile_gain = gain_compiler_t<curve_t>{
-            .create_curve = {},
-            .shape_curve = {.curve = std::move(curve)},
+            .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.curve = std::move(curve)}},
             .build_critical_points = {},
             .build_gain_target = {},
             .build_sensitivity_target = make_sensitivity_target_builder(),

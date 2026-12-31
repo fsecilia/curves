@@ -13,7 +13,9 @@
 #include <crv/curves/synchronous/synchronous.hpp>
 #include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/curve_admitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
 #include <crv/shaping/domain_warp_curve.hpp>
@@ -66,16 +68,17 @@ struct onset_fade_integration_test_t : Test
     // compiles the curve and reports whether both the integration and every spline interval met the gain tolerance
     template <typename curve_t> static auto fits(curve_t curve, interpretation_t interpretation) -> bool
     {
-        using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
-            model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>,
+        using curve_builder_t
+            = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
+                model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>>;
+        using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_builder_t,
             critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>,
             spline::gain_curve_target_builder_t,
             spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>,
             spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>;
 
         auto const compile = gain_compiler_t{
-            .create_curve = {},
-            .shape_curve = {std::move(curve)},
+            .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {std::move(curve)}},
             .build_critical_points = {},
             .build_gain_target = {},
             .build_sensitivity_target = {
