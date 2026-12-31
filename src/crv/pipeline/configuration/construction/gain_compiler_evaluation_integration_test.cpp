@@ -15,6 +15,7 @@
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
 #include <crv/pipeline/configuration/construction/compiler.hpp>
@@ -89,7 +90,8 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
-    using point_builder_t = critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
+    using point_builder_t
+        = model::construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>;
     using generator_factory_t = spline::spline_generator_factory_t<spline_policy_t>;
     using spline_factory_t = spline::spline_factory_t<spline_policy_t, generator_factory_t>;
 

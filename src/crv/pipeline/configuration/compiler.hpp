@@ -11,6 +11,7 @@
 #include <crv/model/config.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline.hpp>
 #include <crv/pipeline/configuration/construction/authored_validator.hpp>
@@ -38,8 +39,8 @@ class compiler_t
     using authored_validator_t = construction::authored_validator_t<construction::half_life_builder_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<spline_policy_t::scalar_t>;
     using quadrature_rule_t = antiderivative_factory_t::default_rule_t;
-    using critical_point_builder_t
-        = construction::critical_point_builder_t<spline_policy_t::scalar_t, spline_policy_t::x_t, quadrature_rule_t>;
+    using critical_point_builder_t = model::construction::critical_point_builder_t<spline_policy_t::scalar_t,
+        spline_policy_t::x_t, quadrature_rule_t>;
     using gain_target_builder_t = spline::gain_curve_target_builder_t;
     using sensitivity_target_builder_t = spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t

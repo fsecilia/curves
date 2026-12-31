@@ -15,6 +15,7 @@
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/quadrature/monotone_antiderivative_factory.hpp>
 #include <crv/shaping/curve_evaluator.hpp>
@@ -72,7 +73,7 @@ struct onset_fade_integration_test_t : Test
             = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
                 model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>>;
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, curve_builder_t,
-            critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>,
+            model::construction::critical_point_builder_t<scalar_t, x_t, antiderivative_factory_t::default_rule_t>,
             spline::gain_curve_target_builder_t,
             spline::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>,
             spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>>;

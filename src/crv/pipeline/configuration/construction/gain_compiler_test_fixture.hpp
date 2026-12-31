@@ -9,6 +9,7 @@
 #include <crv/curves/curve_interpretation.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
+#include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/overloaded.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -31,7 +32,8 @@ struct gain_compiler_fixture_t : Test
     using spline_policy_t = spline::default_spline_policy_t<float_t, spline::prod_pipeline_config_t>;
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
-    using points_builder_t = critical_point_builder_t<scalar_t, x_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
+    using points_builder_t
+        = model::construction::critical_point_builder_t<scalar_t, x_t, quadrature::rules::gauss_kronrod_t<scalar_t>>;
     using critical_points_t = points_builder_t::result_t;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
