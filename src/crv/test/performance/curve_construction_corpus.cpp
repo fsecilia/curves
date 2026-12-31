@@ -40,7 +40,7 @@ constexpr auto domain_end
     = scalar_t{construction_graph_t<model::authored_curve_factory_t<scalar_t>>::policy_t::domain_end};
 
 // ====================================================================================================================
-// Registered curves
+// registered curves
 // ====================================================================================================================
 
 /// output shaping that production already composes
@@ -178,7 +178,7 @@ auto append_saturating_ramps(std::vector<construction_case_t>& cases, char const
 }
 
 // ====================================================================================================================
-// Injected curves
+// injected curves
 // ====================================================================================================================
 
 /// reports a component's error under its name
@@ -338,7 +338,7 @@ auto synchronous_offset(char const* label, curves::synchronous_params_t<scalar_t
 }
 
 // ====================================================================================================================
-// Corpus
+// corpus
 // ====================================================================================================================
 
 auto append(std::vector<construction_case_t>& cases, std::vector<construction_case_t> added) -> void
