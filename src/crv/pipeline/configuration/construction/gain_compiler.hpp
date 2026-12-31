@@ -11,6 +11,7 @@
 #include <crv/math/fixed/fixed.hpp>
 #include <crv/model/config.hpp>
 #include <crv/pipeline.hpp>
+#include <crv/pipeline/configuration/construction/gain_fitting.hpp>
 #include <crv/pipeline/configuration/construction/gain_quality_report.hpp>
 #include <crv/quadrature/adaptive_error.hpp>
 #include <crv/quadrature/antiderivative_cache_error.hpp>
@@ -22,12 +23,9 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
-#include <crv/spline/construction/spline_partition.hpp>
-#include <crv/spline/construction/spline_tolerance_error.hpp>
 #include <crv/target/curve_target_error.hpp>
 #include <concepts>
 #include <expected>
-#include <limits>
 #include <utility>
 #include <variant>
 
@@ -52,9 +50,8 @@ struct gain_compilation_error_t
 
 // compiles the target that an injected builder passes to it
 //
-// The target builder owns everything up to the finished mathematical target. The compiler rounds its critical points to
-// knots and fits a spline to it. It continues with the concrete type of the target, so evaluation during fitting is
-// never indirect.
+// The target builder owns everything up to the finished mathematical target. The compiler fits a spline to it with
+// fit_gain(). It continues with the concrete type of the target, so evaluation during fitting is never indirect.
 template <typename t_spline_policy_t, typename t_target_builder_t, typename t_spline_factory_t> struct gain_compiler_t
 {
     using spline_policy_t = t_spline_policy_t;
@@ -71,14 +68,9 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
 
     static_assert(std::same_as<typename spline_policy_t::spline_t, pipeline_t::gain_t>);
 
-    // This domain end can bound a partition and has an exact fixed value. Neither the target builder nor the spline
-    // partition can reject it, so their domain end errors are not compilation errors.
-    static_assert(0 < spline_policy_t::domain_end
-        && spline_policy_t::domain_end <= (std::numeric_limits<typename x_t::value_t>::max() >> x_t::frac_bits));
-
-    // The spline tolerance is a policy constant, so spline_tolerance_error_t is not a compilation error. Admission
-    // throws for an invalid constant, which fails constant evaluation here.
-    static_assert(spline::admit_spline_tolerance(scalar_t{spline_policy_t::spline_gain_tolerance}) >= scalar_t{0});
+    // This domain end can bound a partition. The target builder cannot reject it, so domain_end_error_t is not a
+    // compilation error.
+    static_assert(0 < spline_policy_t::domain_end);
 
     [[no_unique_address]] target_builder_t build_target;
     [[no_unique_address]] spline_factory_t build_spline;
@@ -101,7 +93,8 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_sp
             spline::segment_polynomial_error_t<scalar_t, x_t>, spline::residual_error_t<scalar_t, x_t>>(
             [&] {
                 return build_target(
-                    curves, domain_end, [&](auto target) { return compile_target(gain, std::move(target)); }, fail);
+                    curves, domain_end, [&](auto const& interpreted) { return compile_target(gain, interpreted); },
+                    fail);
             },
             fail);
     }
@@ -111,17 +104,11 @@ private:
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
 
     template <typename interpreted_target_t>
-    auto compile_target(pipeline_t::gain_t& gain, interpreted_target_t interpreted) const -> result_t
+    auto compile_target(pipeline_t::gain_t& gain, interpreted_target_t const& interpreted) const -> result_t
     {
-        auto spline_result = build_spline(gain, std::move(interpreted.target), spline_policy_t::spline_gain_tolerance,
-            spline::create_spline_partition<x_t>(interpreted.critical_points, domain_end));
-        if (!spline_result) return std::unexpected{error_t{.detail = spline_result.error()}};
-
-        return quality_report_t{
-            .spline = *std::move(spline_result),
-            .integration_error
-            = interpreted.integration.and_then([](auto const& report) { return report.limited_gain_error; }),
-        };
+        auto result = fit_gain<spline_policy_t>(build_spline, gain, interpreted);
+        if (!result) return std::unexpected{error_t{.detail = result.error()}};
+        return *std::move(result);
     }
 };
 
