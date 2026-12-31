@@ -195,6 +195,7 @@ if (BUILD_TESTING)
         curve_preview_construction_integration_test.cpp
         curve_preview_integration_test.cpp
         curve_preview_model_test.cpp
+        curve_preview_test.cpp
         graph_sample_message_test.cpp
         i18n_test.cpp
         packed_curve_test.cpp

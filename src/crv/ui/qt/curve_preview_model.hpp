@@ -16,7 +16,7 @@ namespace crv::qt {
 
 /// publishes the current curve preview to qml
 ///
-/// The curve and its diagnostic share one property and one signal, so qml never observes one without the other.
+/// The target and its diagnostic share one property and one signal, so qml never observes one without the other.
 class qt_ui_api curve_preview_model_t : public QObject
 {
     Q_OBJECT
@@ -27,7 +27,7 @@ public:
 
     auto preview() const -> QVariant { return pack_curve_preview(preview_); }
 
-    /// replaces the whole preview, discarding the previous curve or diagnostic
+    /// replaces the whole preview, discarding the previous target or diagnostic
     auto publish(curve_preview_t preview) -> void;
 
 signals:

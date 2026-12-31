@@ -5,24 +5,38 @@
 
 #include "graph.hpp"
 #include <crv/i18n.hpp>
-#include <crv/model/curves.hpp>
+#include <crv/model/config.hpp>
+#include <crv/pipeline/configuration/retained_target_composition.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
 #include <crv/test/test.hpp>
+#include <crv/tuple.hpp>
+#include <crv/ui/qt/curve_preview_construction.hpp>
 #include <crv/ui/qt/test_app.hpp>
 #include <QPaintDevice>
 #include <QPaintEngine>
 #include <QQuickWindow>
 #include <QtTest/QSignalSpy>
 #include <cmath>
+#include <cstddef>
 #include <gmock/gmock.h>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace crv {
 namespace {
 
 struct graph_test_t : Test
 {
-    using composed_curve_t = qt::composed_curve_t;
-    using scalar_t = float_t;
+    using retained_target_t = qt::retained_target_t;
+    using previewed_target_t = qt::previewed_target_t;
+    using scalar_t = retained_target_t::scalar_t;
     using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
     using plot_t = sampler_t::plot_t;
 
@@ -96,8 +110,45 @@ struct graph_test_t : Test
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
 
-    composed_curve_t const curve = create_curve(1.5);
-    composed_curve_t const other_curve = create_curve(3.0);
+    // samples lines through the origin, so that both traces of every target can be told apart
+    struct stub_target_t : retained_target_t
+    {
+        scalar_t slope = 1;
+        std::optional<integration_report_t> report;
+        std::vector<scalar_t> points;
+
+        auto sample_traces(std::span<scalar_t const> coordinates) const -> sampling_result_t override
+        {
+            auto result = std::vector<sample_t>{};
+            for (auto const x : coordinates)
+            {
+                result.push_back({.gain = slope * x,
+                    .differential_sensitivity = 2 * slope * x,
+                    .transfer_elasticity = std::nullopt});
+            }
+            return result;
+        }
+
+        auto compile_gain(gain_t&) const -> gain_result_t override
+        {
+            throw std::runtime_error{"a preview must not compile a gain"};
+        }
+
+        auto domain_end() const noexcept -> scalar_t override { return 256; }
+        auto first_query() const noexcept -> scalar_t override { return 0; }
+        auto critical_points() const noexcept -> std::vector<scalar_t> const& override { return points; }
+        auto integration() const noexcept -> std::optional<integration_report_t> const& override { return report; }
+    };
+
+    static auto create_target(scalar_t slope) -> previewed_target_t
+    {
+        auto result = std::make_shared<stub_target_t>();
+        result->slope = slope;
+        return previewed_target_t{std::move(result)};
+    }
+
+    previewed_target_t const target = create_target(1);
+    previewed_target_t const other_target = create_target(3);
     qt::curve_preview_failure_t const failure{"failure"};
     qt::curve_preview_failure_t const other_failure{"other failure"};
 
@@ -111,19 +162,15 @@ struct graph_test_t : Test
         graph.setDpi(dpi);
     }
 
-    static auto create_curve(scalar_t motivity) -> composed_curve_t
-    {
-        auto config = curves::synchronous_config_t{};
-        config.motivity.value(motivity);
-        return model::create_composed_curve<scalar_t>(config).value();
-    }
-
     auto attach() -> void { graph.setParentItem(window.contentItem()); }
     auto detach() -> void { graph.setParentItem(nullptr); }
     auto publish(qt::curve_preview_t const& next) -> void { graph.setPreview(qt::pack_curve_preview(next)); }
 
-    // moves the domain where consecutive samples cannot be indexed, which fails sampling for any curve
-    auto make_domain_unrepresentable() -> void { graph.setDomain({1e300, 0.0, 15.0, 15.0}); }
+    // gives the domain a width that no samples can span, which fails sampling for any target
+    auto make_domain_unrepresentable() -> void
+    {
+        graph.setDomain({0.0, 0.0, std::numeric_limits<scalar_t>::infinity(), 15.0});
+    }
 
     auto paint() -> void
     {
@@ -131,32 +178,48 @@ struct graph_test_t : Test
         graph.paint(&painter);
     }
 
-    // the grid labels its ticks but draws no polylines, so the strict mock rejects any curve
-    auto expect_empty_grid() -> void { EXPECT_CALL(mock_canvas, text(_)).Times(AtLeast(1)); }
+    auto expect_grid() -> void { EXPECT_CALL(mock_canvas, text(_)).Times(AtLeast(1)); }
 
-    // the strict mock rejects the grid labels and curves that must not accompany a message
+    // the strict mock rejects any trace, and there is nothing for a legend to name
+    auto expect_empty_grid() -> void
+    {
+        expect_grid();
+        EXPECT_CALL(mock_canvas, text("Applied gain")).Times(0);
+        EXPECT_CALL(mock_canvas, text("Differential sensitivity")).Times(0);
+    }
+
+    auto expect_legend() -> void
+    {
+        EXPECT_CALL(mock_canvas, text("Applied gain"));
+        EXPECT_CALL(mock_canvas, text("Differential sensitivity"));
+    }
+
+    // the strict mock rejects the grid labels and traces that must not accompany a message
     auto expect_message(std::string const& message) -> void { EXPECT_CALL(mock_canvas, text(message)); }
 
     auto expect_failure(std::string const& detail) -> void { expect_message("Curve preview unavailable: " + detail); }
 
-    auto expect_curve(composed_curve_t const& expected) -> void
+    auto expect_target(previewed_target_t const& expected) -> void
     {
         auto sampler = sampler_t{};
         auto const domain = graph.domain();
         auto const sample_count = std::round(graph.width() * window.effectiveDevicePixelRatio());
-        sampler.update(expected, domain.left(), domain.width(), static_cast<int_t>(sample_count));
+        sampler.update(*expected,
+            {.left = domain.left(), .width = domain.width(), .sample_count = static_cast<int_t>(sample_count)});
         ASSERT_TRUE(sampler.result() && *sampler.result());
         auto const& plot = **sampler.result().value();
+        ASSERT_FALSE(plot.gain_points.empty());
 
-        expect_empty_grid();
+        expect_grid();
+        expect_legend();
         InSequence sequence;
-        EXPECT_CALL(mock_canvas, polyline(plot.derivative_points));
-        EXPECT_CALL(mock_canvas, polyline(plot.function_points));
+        EXPECT_CALL(mock_canvas, polyline(plot.differential_sensitivity_points));
+        EXPECT_CALL(mock_canvas, polyline(plot.gain_points));
     }
 };
 
 //
-// curve
+// target
 //
 
 TEST_F(graph_test_t, initially_paints_empty_grid)
@@ -165,57 +228,57 @@ TEST_F(graph_test_t, initially_paints_empty_grid)
     paint();
 }
 
-TEST_F(graph_test_t, paints_published_curve)
+TEST_F(graph_test_t, paints_traces_of_published_target)
 {
-    publish({curve});
+    publish({target});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
-TEST_F(graph_test_t, paints_replacement_curve)
+TEST_F(graph_test_t, paints_traces_of_replacement_target)
 {
-    publish({curve});
-    publish({other_curve});
+    publish({target});
+    publish({other_target});
 
-    expect_curve(other_curve);
+    expect_target(other_target);
     paint();
 }
 
-TEST_F(graph_test_t, resamples_curve_when_resized)
+TEST_F(graph_test_t, resamples_target_when_resized)
 {
-    publish({curve});
+    publish({target});
     graph.setSize({graph_width / 2.0, graph_height});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
-TEST_F(graph_test_t, resamples_curve_when_panned)
+TEST_F(graph_test_t, resamples_target_when_panned)
 {
-    publish({curve});
+    publish({target});
     graph.pan({-graph_width / 4.0, 0.0});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
 TEST_F(graph_test_t, discards_samples_when_detached)
 {
-    publish({curve});
+    publish({target});
     detach();
 
     expect_empty_grid();
     paint();
 }
 
-TEST_F(graph_test_t, resamples_curve_when_reattached)
+TEST_F(graph_test_t, resamples_target_when_reattached)
 {
-    publish({curve});
+    publish({target});
     detach();
     attach();
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
@@ -223,22 +286,22 @@ TEST_F(graph_test_t, resamples_curve_when_reattached)
 // missing dpi
 //
 
-TEST_F(graph_test_t, requests_missing_dpi_instead_of_painting_curve)
+TEST_F(graph_test_t, requests_missing_dpi_instead_of_painting_traces)
 {
-    publish({curve});
+    publish({target});
     graph.setDpi(0);
 
     expect_message("Enter mouse DPI to continue.");
     paint();
 }
 
-TEST_F(graph_test_t, paints_curve_once_dpi_is_entered)
+TEST_F(graph_test_t, paints_traces_once_dpi_is_entered)
 {
     graph.setDpi(0);
-    publish({curve});
+    publish({target});
     graph.setDpi(dpi);
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
@@ -246,9 +309,9 @@ TEST_F(graph_test_t, paints_curve_once_dpi_is_entered)
 // sampling failure
 //
 
-TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_curve)
+TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_traces)
 {
-    publish({curve});
+    publish({target});
     make_domain_unrepresentable();
 
     expect_message("Graph sampling range is not representable.");
@@ -258,11 +321,11 @@ TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_curve)
 TEST_F(graph_test_t, recovers_from_sampling_failure)
 {
     auto const domain = graph.domain();
-    publish({curve});
+    publish({target});
     make_domain_unrepresentable();
     graph.setDomain(domain);
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
@@ -272,7 +335,7 @@ TEST_F(graph_test_t, recovers_from_sampling_failure)
 
 TEST_F(graph_test_t, absent_preview_discards_painted_samples)
 {
-    publish({curve});
+    publish({target});
     publish({});
 
     expect_empty_grid();
@@ -281,14 +344,14 @@ TEST_F(graph_test_t, absent_preview_discards_painted_samples)
 
 TEST_F(graph_test_t, empty_variant_discards_painted_samples)
 {
-    publish({curve});
+    publish({target});
     graph.setPreview({});
 
     expect_empty_grid();
     paint();
 }
 
-// Without a curve, no sampling failure keeps the grid from being painted here.
+// Without a target, no sampling failure keeps the grid from being painted here.
 TEST_F(graph_test_t, absent_preview_paints_grid_in_unrepresentable_domain)
 {
     make_domain_unrepresentable();
@@ -297,12 +360,12 @@ TEST_F(graph_test_t, absent_preview_paints_grid_in_unrepresentable_domain)
     paint();
 }
 
-TEST_F(graph_test_t, paints_curve_after_absent_preview)
+TEST_F(graph_test_t, paints_traces_after_absent_preview)
 {
     publish({});
-    publish({curve});
+    publish({target});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
@@ -310,9 +373,9 @@ TEST_F(graph_test_t, paints_curve_after_absent_preview)
 // construction failure
 //
 
-TEST_F(graph_test_t, construction_failure_replaces_curve)
+TEST_F(graph_test_t, construction_failure_replaces_target)
 {
-    publish({curve});
+    publish({target});
     publish({failure});
 
     expect_failure("failure");
@@ -328,12 +391,12 @@ TEST_F(graph_test_t, construction_failure_replaces_earlier_failure)
     paint();
 }
 
-TEST_F(graph_test_t, curve_replaces_construction_failure)
+TEST_F(graph_test_t, target_replaces_construction_failure)
 {
     publish({failure});
-    publish({curve});
+    publish({target});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
 }
 
@@ -348,7 +411,7 @@ TEST_F(graph_test_t, absent_preview_replaces_construction_failure)
 
 TEST_F(graph_test_t, construction_failure_replaces_sampling_failure)
 {
-    publish({curve});
+    publish({target});
     make_domain_unrepresentable();
     publish({failure});
 
@@ -360,7 +423,7 @@ TEST_F(graph_test_t, sampling_failure_is_reported_after_construction_recovers)
 {
     publish({failure});
     make_domain_unrepresentable();
-    publish({curve});
+    publish({target});
 
     expect_message("Graph sampling range is not representable.");
     paint();
@@ -375,9 +438,9 @@ TEST_F(graph_test_t, requests_missing_dpi_before_reporting_construction_failure)
     paint();
 }
 
-TEST_F(graph_test_t, unexpected_variant_replaces_curve_with_failure)
+TEST_F(graph_test_t, unexpected_variant_replaces_target_with_failure)
 {
-    publish({curve});
+    publish({target});
     graph.setPreview(17);
 
     expect_failure("The preview received a value of unexpected type int.");
@@ -393,7 +456,308 @@ TEST_F(graph_test_t, publication_notifies_once)
 }
 
 //
-// updates while no curve is available
+// viewports and the assessed domain
+//
+
+struct graph_viewport_case_t
+{
+    char const* name;
+    QRectF domain;
+};
+
+struct graph_visible_domain_test_t : graph_test_t, WithParamInterface<graph_viewport_case_t>
+{};
+
+TEST_P(graph_visible_domain_test_t, paints_assessed_part_of_target)
+{
+    publish({target});
+    graph.setDomain(GetParam().domain);
+
+    expect_target(target);
+    paint();
+}
+
+graph_viewport_case_t const visible_domain_cases[] = {
+    {"across_origin", {-5.0, 0.0, 15.0, 15.0}},
+    {"across_domain_end", {250.0, 0.0, 15.0, 15.0}},
+    {"across_both", {-100.0, 0.0, 1000.0, 15.0}},
+    {"far_across_both", {-1e300, 0.0, 2e300, 15.0}},
+};
+INSTANTIATE_TEST_SUITE_P(viewports, graph_visible_domain_test_t, ValuesIn(visible_domain_cases),
+    test_name_generator_t<graph_viewport_case_t>{});
+
+struct graph_invisible_domain_test_t : graph_test_t, WithParamInterface<graph_viewport_case_t>
+{};
+
+// the strict mock rejects traces, and the legend shows that this is not an absent preview
+TEST_P(graph_invisible_domain_test_t, paints_labeled_grid_without_traces)
+{
+    publish({target});
+    graph.setDomain(GetParam().domain);
+
+    expect_grid();
+    expect_legend();
+    paint();
+}
+
+TEST_P(graph_invisible_domain_test_t, traces_return_with_the_domain)
+{
+    auto const domain = graph.domain();
+    publish({target});
+    graph.setDomain(GetParam().domain);
+    graph.setDomain(domain);
+
+    expect_target(target);
+    paint();
+}
+
+graph_viewport_case_t const invisible_domain_cases[] = {
+    {"before_origin", {-50.0, 0.0, 15.0, 15.0}},
+    {"after_domain_end", {300.0, 0.0, 15.0, 15.0}},
+    {"far_before_origin", {-1e300, 0.0, 15.0, 15.0}},
+    {"far_after_domain_end", {1e300, 0.0, 15.0, 15.0}},
+};
+INSTANTIATE_TEST_SUITE_P(viewports, graph_invisible_domain_test_t, ValuesIn(invisible_domain_cases),
+    test_name_generator_t<graph_viewport_case_t>{});
+
+//
+// production targets
+//
+
+struct graph_production_target_test_t : graph_test_t
+{
+    model::curves_t curves;
+
+    // sampling a sensitivity is slow in debug builds, and a narrow graph needs few samples
+    graph_production_target_test_t() { graph.setSize({64, graph_height}); }
+
+    auto author(model::curve_id_t id, curves::curve_interpretation_t interpretation) -> void
+    {
+        curves.active.value(id);
+        edit([&](auto& config) { config.interpretation.value(interpretation); });
+    }
+
+    auto edit(auto const& visitor) -> void
+    {
+        tuple::visit_at(curves.configs, static_cast<std::size_t>(curves.active.value()), visitor);
+    }
+
+    // builds a target apart from any preview
+    auto build() const -> previewed_target_t
+    {
+        return previewed_target_t{
+            pipeline::configuration::retained_target_composition_t::create_builder()(curves).value()};
+    }
+};
+
+struct graph_registered_curve_test_t : graph_production_target_test_t,
+                                       WithParamInterface<std::tuple<model::curve_id_t, curves::curve_interpretation_t>>
+{
+    graph_registered_curve_test_t() { author(std::get<0>(GetParam()), std::get<1>(GetParam())); }
+};
+
+TEST_P(graph_registered_curve_test_t, paints_traces_of_authored_config)
+{
+    publish(qt::create_curve_preview(curves));
+
+    expect_target(build());
+    paint();
+}
+
+TEST_P(graph_registered_curve_test_t, paints_traces_of_edited_shaping)
+{
+    publish(qt::create_curve_preview(curves));
+    edit([](auto& config) { config.common.scale.output.value(3.0); });
+    publish(qt::create_curve_preview(curves));
+
+    expect_target(build());
+    paint();
+}
+
+TEST_P(graph_registered_curve_test_t, paints_traces_of_changed_interpretation)
+{
+    using enum curves::curve_interpretation_t;
+    publish(qt::create_curve_preview(curves));
+    edit([](auto& config) { config.interpretation.value(config.interpretation.value() == gain ? sensitivity : gain); });
+    publish(qt::create_curve_preview(curves));
+
+    expect_target(build());
+    paint();
+}
+
+INSTANTIATE_TEST_SUITE_P(curves, graph_registered_curve_test_t,
+    Combine(Values(model::curve_id_t::synchronous, model::curve_id_t::log_normal, model::curve_id_t::smooth_gain,
+                model::curve_id_t::saturating_ramp),
+        Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
+static_assert(model::curves_count == 4, "update graph_registered_curve_test_t");
+
+// The gain of this curve is too large for the runtime format, so no spline fits it.
+TEST_F(graph_production_target_test_t, paints_target_that_cannot_be_compiled)
+{
+    curves.active.value(model::curve_id_t::log_normal);
+    auto& config = std::get<1>(curves.configs);
+    config.common.scale.output.value(2.0);
+    config.specific.baseline.value(0.0);
+    config.specific.limit.value(1000.0);
+    config.specific.max_accel.value(1000.0);
+    auto gain = retained_target_t::gain_t{};
+    ASSERT_FALSE(build()->compile_gain(gain));
+    publish(qt::create_curve_preview(curves));
+
+    expect_target(build());
+    paint();
+}
+
+// Both traces reach the painter in graph coordinates, so nothing between them and the target has cut off the overshoot.
+TEST_F(graph_production_target_test_t, paints_differential_sensitivity_above_limit_of_gain)
+{
+    author(model::curve_id_t::smooth_gain, curves::curve_interpretation_t::gain);
+    auto const limit = std::get<2>(curves.configs).specific.g_f.value();
+    publish(qt::create_curve_preview(curves));
+
+    auto const find_max = [](QPolygonF const& trace) { return trace.boundingRect().bottom(); };
+    expect_grid();
+    expect_legend();
+    InSequence sequence;
+    EXPECT_CALL(mock_canvas, polyline(ResultOf(find_max, Gt(limit))));
+    EXPECT_CALL(mock_canvas, polyline(ResultOf(find_max, Lt(limit))));
+    paint();
+}
+
+//
+// injected targets
+//
+
+struct graph_injected_target_test_t : graph_test_t
+{
+    using sampling_error_t = retained_target_t::sampling_error_t;
+    using evaluation_error_t = retained_target_t::evaluation_error_t;
+    using sampling_result_t = retained_target_t::sampling_result_t;
+    using integration_report_t = retained_target_t::integration_report_t;
+    using integration_error_t = retained_target_t::integration_error_t;
+
+    struct mock_target_t : stub_target_t
+    {
+        MOCK_METHOD(sampling_result_t, sample_traces, (std::span<scalar_t const>), (const, override));
+
+        // samples as the stub does
+        auto sample()
+        {
+            return [this](std::span<scalar_t const> coordinates) { return stub_target_t::sample_traces(coordinates); };
+        }
+    };
+    std::shared_ptr<StrictMock<mock_target_t>> const mock_target = std::make_shared<StrictMock<mock_target_t>>();
+
+    static auto curve_failure() -> sampling_result_t
+    {
+        return std::unexpected{sampling_error_t{
+            .detail = evaluation_error_t{.detail
+                = shaping::curve_evaluation_diagnostic_t<scalar_t>{.reason = shaping::curve_evaluation_error_t::nan,
+                    .operation = shaping::curve_evaluation_operation_t::evaluation,
+                    .coordinate = 2.5}}}};
+    }
+
+    auto publish_mock() -> void { publish({previewed_target_t{mock_target}}); }
+
+    auto expect_traces() -> void
+    {
+        expect_grid();
+        expect_legend();
+        EXPECT_CALL(mock_canvas, polyline(_)).WillRepeatedly(Return());
+    }
+};
+
+// the stub throws if a spline is compiled
+TEST_F(graph_injected_target_test_t, publication_samples_one_batch)
+{
+    EXPECT_CALL(*mock_target, sample_traces(SizeIs(graph_width + 1))).WillOnce(mock_target->sample());
+    publish_mock();
+}
+
+TEST_F(graph_injected_target_test_t, repainting_does_not_sample)
+{
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+
+    expect_traces();
+    paint();
+    expect_traces();
+    paint();
+}
+
+TEST_F(graph_injected_target_test_t, viewport_outside_domain_does_not_sample)
+{
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+    graph.setDomain({300.0, 0.0, 15.0, 15.0});
+}
+
+TEST_F(graph_injected_target_test_t, evaluation_failure_replaces_traces)
+{
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample()).WillOnce(Return(curve_failure()));
+    publish_mock();
+    graph.pan({-50.0, 0.0});
+
+    expect_message("The curve could not be sampled.");
+    expect_message("Curve evaluation failed at input 2.5: Not a number.");
+    paint();
+}
+
+TEST_F(graph_injected_target_test_t, evaluation_failure_of_integrated_curve_does_not_claim_its_input_was_sampled)
+{
+    mock_target->report = integration_report_t{};
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(Return(curve_failure()));
+    publish_mock();
+
+    expect_message("The curve could not be sampled.");
+    expect_message("Curve evaluation failed at input 2.5: Not a number.");
+    expect_message("This input may come from integrating the curve, not from the graph.");
+    paint();
+}
+
+TEST_F(graph_injected_target_test_t, same_target_recovers_from_evaluation_failure)
+{
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(Return(curve_failure())).WillOnce(mock_target->sample());
+    publish_mock();
+    graph.pan({-50.0, 0.0});
+
+    expect_traces();
+    paint();
+}
+
+TEST_F(graph_injected_target_test_t, warns_of_integration_excess_and_still_paints_traces)
+{
+    mock_target->report = integration_report_t{.achieved_error = 1,
+        .max_error = 1,
+        .refinement_limited = true,
+        .limited_gain_error = integration_error_t{.error = 0.5, .coordinate = 3}};
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+
+    expect_grid();
+    expect_legend();
+    EXPECT_CALL(mock_canvas, polyline(_)).Times(2);
+    expect_message("Warning: the sensitivity curve could not be integrated accurately enough.");
+    expect_message("Largest estimated gain error: 0.5, near velocity 3 (tolerance 2e-06).");
+    paint();
+}
+
+TEST_F(graph_injected_target_test_t, does_not_warn_of_integration_limited_within_tolerance)
+{
+    mock_target->report = integration_report_t{.achieved_error = 1,
+        .max_error = 1,
+        .refinement_limited = true,
+        .limited_gain_error = integration_error_t{.error = retained_target_t::gain_tolerance, .coordinate = 3}};
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+
+    expect_traces();
+    EXPECT_CALL(mock_canvas, text(HasSubstr("integrat"))).Times(0);
+    paint();
+}
+
+//
+// updates while no target is available
 //
 
 struct graph_update_case_t
@@ -409,7 +773,7 @@ struct graph_update_test_t : graph_test_t, WithParamInterface<graph_update_case_
 
 TEST_P(graph_update_test_t, absent_preview_keeps_empty_grid)
 {
-    publish({curve});
+    publish({target});
     publish({});
     update();
 
@@ -419,7 +783,7 @@ TEST_P(graph_update_test_t, absent_preview_keeps_empty_grid)
 
 TEST_P(graph_update_test_t, construction_failure_keeps_diagnostic)
 {
-    publish({curve});
+    publish({target});
     publish({failure});
     update();
 
@@ -427,14 +791,22 @@ TEST_P(graph_update_test_t, construction_failure_keeps_diagnostic)
     paint();
 }
 
-TEST_P(graph_update_test_t, recovered_curve_is_sampled_for_updated_graph)
+TEST_P(graph_update_test_t, recovered_target_is_sampled_for_updated_graph)
 {
     publish({failure});
     update();
-    publish({curve});
+    publish({target});
 
-    expect_curve(curve);
+    expect_target(target);
     paint();
+}
+
+TEST_P(graph_update_test_t, target_is_shared_rather_than_rebuilt)
+{
+    publish({target});
+    update();
+
+    EXPECT_EQ(qt::unpack_curve_preview(graph.preview()).target(), &*target);
 }
 
 graph_update_case_t const graph_update_cases[] = {

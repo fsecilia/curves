@@ -5,7 +5,8 @@
 
 #include "packed_curve.hpp"
 #include <crv/i18n.hpp>
-#include <crv/model/curves.hpp>
+#include <crv/model/config.hpp>
+#include <crv/pipeline/configuration/retained_target_composition.hpp>
 #include <crv/test/test.hpp>
 
 namespace crv::qt {
@@ -13,18 +14,19 @@ namespace {
 
 struct packed_curve_test_t : Test
 {
-    using scalar_t = float_t;
+    using retained_target_composition_t = pipeline::configuration::retained_target_composition_t;
 
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
 
-    composed_curve_t const curve = model::create_composed_curve<scalar_t>(curves::synchronous_config_t{}).value();
+    previewed_target_t::handle_t const handle
+        = retained_target_composition_t::create_builder()(model::curves_t{}).value();
     curve_preview_failure_t const failure{"failure"};
 };
 
-TEST_F(packed_curve_test_t, empty_variant_unpacks_without_curve)
+TEST_F(packed_curve_test_t, empty_variant_unpacks_without_target)
 {
-    EXPECT_EQ(unpack_curve_preview({}).curve(), nullptr);
+    EXPECT_EQ(unpack_curve_preview({}).target(), nullptr);
 }
 
 TEST_F(packed_curve_test_t, empty_variant_is_not_a_failure)
@@ -39,12 +41,11 @@ TEST_F(packed_curve_test_t, round_trips_absent_preview)
     EXPECT_TRUE(std::holds_alternative<std::monostate>(preview.state));
 }
 
-TEST_F(packed_curve_test_t, round_trips_curve)
+TEST_F(packed_curve_test_t, round_trip_shares_target)
 {
-    auto const preview = unpack_curve_preview(pack_curve_preview({curve}));
+    auto const preview = unpack_curve_preview(pack_curve_preview({previewed_target_t{handle}}));
 
-    ASSERT_NE(preview.curve(), nullptr);
-    EXPECT_EQ((*preview.curve())(scalar_t{7}), curve(scalar_t{7}));
+    EXPECT_EQ(preview.target(), handle.get());
 }
 
 TEST_F(packed_curve_test_t, round_trips_failure)
@@ -55,10 +56,10 @@ TEST_F(packed_curve_test_t, round_trips_failure)
     EXPECT_EQ(*preview.failure(), failure);
 }
 
-// A bare curve is the previous payload, so it is the likeliest to be sent by mistake.
-TEST_F(packed_curve_test_t, bare_curve_unpacks_as_failure)
+// The target alone is most of the payload, so it is the likeliest to be sent by mistake.
+TEST_F(packed_curve_test_t, bare_target_unpacks_as_failure)
 {
-    EXPECT_NE(unpack_curve_preview(QVariant::fromValue(curve)).failure(), nullptr);
+    EXPECT_NE(unpack_curve_preview(QVariant::fromValue(handle)).failure(), nullptr);
 }
 
 //

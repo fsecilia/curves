@@ -4,11 +4,13 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "graph_sampler.hpp"
-#include <crv/test/diagnostic_exception.hpp>
+#include <crv/shaping/curve_evaluator.hpp>
+#include <crv/target/curve_target_error.hpp>
+#include <crv/target/trace_sampler.hpp>
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <limits>
 #include <stdexcept>
-#include <vector>
 
 namespace crv::ui {
 namespace {
@@ -16,7 +18,6 @@ namespace {
 struct graph_sampler_test_t : Test
 {
     using scalar_t = float_t;
-    using jet_t = crv::jet_t<scalar_t>;
     struct point_t
     {
         scalar_t x;
@@ -26,48 +27,64 @@ struct graph_sampler_test_t : Test
     };
     using points_t = std::vector<point_t>;
     using sampler_t = graph_sampler_t<scalar_t, points_t>;
+    using range_t = graph_range_t<scalar_t>;
     using failure_t = sampler_t::failure_t;
-    using evaluation_error_t = shaping::curve_evaluation_error_t;
-    using evaluation_diagnostic_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
+    using rejection_t = sampler_t::rejection_t;
+    using coordinates_t = std::vector<scalar_t>;
+    using sample_t = target::trace_sample_t<scalar_t>;
+    using sampling_error_t = pipeline::configuration::trace_sampling_error_t<scalar_t>;
+    using sampling_result_t = std::expected<std::vector<sample_t>, sampling_error_t>;
     using limits_t = std::numeric_limits<scalar_t>;
-    static constexpr auto nan_value = limits_t::quiet_NaN();
-    static constexpr auto inf_value = limits_t::infinity();
 
-    struct mock_curve_t
+    struct mock_target_t
     {
-        virtual ~mock_curve_t() = default;
-        MOCK_METHOD(jet_t, evaluate, (jet_t), (const));
+        virtual ~mock_target_t() = default;
+        MOCK_METHOD(sampling_result_t, sample_traces, (coordinates_t const&), (const));
     };
-    StrictMock<mock_curve_t> mock_curve;
+    StrictMock<mock_target_t> mock_target;
 
-    struct curve_t
+    struct target_t
     {
-        mock_curve_t* mock;
-        auto operator()(jet_t input) const -> jet_t { return mock->evaluate(input); }
+        mock_target_t* mock;
+        scalar_t first = 0;
+
+        auto first_query() const noexcept -> scalar_t { return first; }
+        auto domain_end() const noexcept -> scalar_t { return 10; }
+        auto sample_traces(std::span<scalar_t const> coordinates) const -> sampling_result_t
+        {
+            return mock->sample_traces(coordinates_t{coordinates.begin(), coordinates.end()});
+        }
     };
-    curve_t const curve{&mock_curve};
+    target_t const target{&mock_target};
     sampler_t sampler;
 
-    struct foreign_error_t
-    {
-        int_t value;
-    };
+    // sampled at 1.5 and 2.5
+    static constexpr auto visible = range_t{.left = 1.75, .width = 1, .sample_count = 1};
 
-    static auto evaluation_failure(evaluation_error_t reason, scalar_t coordinate) -> evaluation_diagnostic_t
+    sampling_error_t const evaluation_error{
+        .detail = pipeline::configuration::target_evaluation_error_t<scalar_t>{
+            .detail = shaping::curve_evaluation_diagnostic_t<scalar_t>{.reason = shaping::curve_evaluation_error_t::nan,
+                .operation = shaping::curve_evaluation_operation_t::evaluation,
+                .coordinate = 7}}};
+
+    static auto sample(scalar_t gain, scalar_t differential_sensitivity) -> sample_t
     {
         return {
-            .reason = reason,
-            .operation = shaping::curve_evaluation_operation_t::evaluation,
-            .coordinate = coordinate,
-        };
+            .gain = gain, .differential_sensitivity = differential_sensitivity, .transfer_elasticity = std::nullopt};
     }
 
-    auto expect_plot() -> void
+    auto expect_batch() -> void
     {
-        InSequence sequence;
-        EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-        EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(jet_t{7.0, -2.0}));
-        EXPECT_CALL(mock_curve, evaluate(jet_t(2.5, 1.0))).WillOnce(Return(jet_t{11.0, 13.0}));
+        EXPECT_CALL(mock_target, sample_traces(coordinates_t{1.5, 2.5}))
+            .WillOnce(Return(std::vector{sample(3, 5), sample(7, -2)}));
+    }
+
+    auto expect_plot() const -> void
+    {
+        ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
+        auto const& plot = **sampler.result().value();
+        EXPECT_THAT(plot.gain_points, ElementsAre(point_t{1.5, 3}, point_t{2.5, 7}));
+        EXPECT_THAT(plot.differential_sensitivity_points, ElementsAre(point_t{1.5, 5}, point_t{2.5, -2}));
     }
 
     auto expect_failure(failure_t const& expected) const -> void
@@ -83,205 +100,87 @@ TEST_F(graph_sampler_test_t, starts_without_a_sampling_result)
     EXPECT_FALSE(sampler.result());
 }
 
-TEST_F(graph_sampler_test_t, publishes_all_half_step_samples_with_unit_tangent)
+// the strict mock allows only this one call
+TEST_F(graph_sampler_test_t, publishes_both_traces_from_one_batch)
 {
+    expect_batch();
+    sampler.update(target, visible);
     expect_plot();
-    sampler.update(curve, 0.0, 3.0, 3);
-
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    EXPECT_THAT(plot.function_points, ElementsAre(point_t{0.5, 3.0}, point_t{1.5, 7.0}, point_t{2.5, 11.0}));
-    EXPECT_THAT(plot.derivative_points, ElementsAre(point_t{0.5, 5.0}, point_t{1.5, -2.0}, point_t{2.5, 13.0}));
 }
 
-TEST_F(graph_sampler_test_t, retains_both_point_allocations_when_resampling_within_capacity)
+TEST_F(graph_sampler_test_t, samples_only_the_assessed_domain)
 {
-    InSequence sequence;
-    expect_plot();
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(jet_t{23.0, 29.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(4.5, 1.0))).WillOnce(Return(jet_t{31.0, 37.0}));
-    expect_plot();
+    EXPECT_CALL(mock_target, sample_traces(coordinates_t{0, 7.5, 10}))
+        .WillOnce(Return(std::vector{sample(1, 1), sample(2, 2), sample(3, 3)}));
+    sampler.update(target_t{.mock = &mock_target, .first = 5}, {.left = -10, .width = 30, .sample_count = 6});
+    EXPECT_TRUE(sampler.result() && sampler.result()->has_value());
+}
 
-    sampler.update(curve, 0.0, 3.0, 3);
+// the strict mock also proves that the target is not sampled
+TEST_F(graph_sampler_test_t, range_outside_domain_is_a_successful_empty_plot)
+{
+    sampler.update(target, {.left = 11, .width = 3, .sample_count = 3});
+
     ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    auto const* function_data = plot.function_points.data();
-    auto const* derivative_data = plot.derivative_points.data();
+    auto const& plot = **sampler.result().value();
+    EXPECT_THAT(plot.gain_points, IsEmpty());
+    EXPECT_THAT(plot.differential_sensitivity_points, IsEmpty());
+}
 
-    sampler.update(curve, 0.0, 6.0, 2);
+TEST_F(graph_sampler_test_t, range_outside_domain_replaces_plot)
+{
+    expect_batch();
+    sampler.update(target, visible);
+    sampler.update(target, {.left = 11, .width = 3, .sample_count = 3});
+
     ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    EXPECT_EQ(sampler.result()->value()->function_points.data(), function_data);
-    EXPECT_EQ(sampler.result()->value()->derivative_points.data(), derivative_data);
-    EXPECT_THAT(sampler.result()->value()->function_points, ElementsAre(point_t{1.5, 23.0}, point_t{4.5, 31.0}));
-    EXPECT_THAT(sampler.result()->value()->derivative_points, ElementsAre(point_t{1.5, 29.0}, point_t{4.5, 37.0}));
-
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    EXPECT_EQ(sampler.result()->value()->function_points.data(), function_data);
-    EXPECT_EQ(sampler.result()->value()->derivative_points.data(), derivative_data);
-}
-
-TEST_F(graph_sampler_test_t, preserves_lattice_when_panned_to_positive_input)
-{
-    InSequence sequence;
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(2.5, 1.0))).WillOnce(Return(jet_t{7.0, 11.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(3.5, 1.0))).WillOnce(Return(jet_t{13.0, 17.0}));
-    sampler.update(curve, 2.0, 2.0, 2);
-
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    EXPECT_THAT(plot.function_points, ElementsAre(point_t{1.5, 3.0}, point_t{2.5, 7.0}, point_t{3.5, 13.0}));
-    EXPECT_THAT(plot.derivative_points, ElementsAre(point_t{1.5, 5.0}, point_t{2.5, 11.0}, point_t{3.5, 17.0}));
-}
-
-TEST_F(graph_sampler_test_t, excludes_negative_input_when_panned_across_origin)
-{
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    sampler.update(curve, -2.0, 3.0, 3);
-
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    EXPECT_THAT(plot.function_points, ElementsAre(point_t{0.5, 3.0}));
-    EXPECT_THAT(plot.derivative_points, ElementsAre(point_t{0.5, 5.0}));
-}
-
-TEST_F(graph_sampler_test_t, entirely_negative_domain_is_a_successful_empty_plot)
-{
-    sampler.update(curve, -5.0, 3.0, 3);
-
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    EXPECT_THAT(plot.function_points, IsEmpty());
-    EXPECT_THAT(plot.derivative_points, IsEmpty());
+    EXPECT_THAT((**sampler.result().value()).gain_points, IsEmpty());
 }
 
 TEST_F(graph_sampler_test_t, clearing_a_completed_plot_removes_the_result)
 {
-    expect_plot();
-    sampler.update(curve, 0.0, 3.0, 3);
+    expect_batch();
+    sampler.update(target, visible);
     sampler.clear();
     EXPECT_FALSE(sampler.result());
 }
 
-TEST_F(graph_sampler_test_t, evaluation_exception_on_first_sample_preserves_reason_and_coordinate)
+//
+// failures
+//
+
+TEST_F(graph_sampler_test_t, invalid_range_is_rejected_without_sampling)
 {
-    auto const reason = evaluation_error_t::negative_finite_result;
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(throw_diagnostic_t{evaluation_failure(reason, 0.5)});
-    sampler.update(curve, 0.0, 3.0, 3);
-    expect_failure({reason, 0.5});
+    sampler.update(target, {.left = 0, .width = 3, .sample_count = 0});
+    expect_failure({rejection_t{.reason = graph_sample_error_t::invalid_range}});
 }
 
-TEST_F(graph_sampler_test_t, failed_replacement_discards_old_and_partial_plot_and_allows_retry)
+// the detail names the input that failed, and nothing here claims that it was sampled
+TEST_F(graph_sampler_test_t, target_failure_is_kept_whole)
+{
+    EXPECT_CALL(mock_target, sample_traces).WillOnce(Return(std::unexpected{evaluation_error}));
+    sampler.update(target, visible);
+    expect_failure({evaluation_error});
+}
+
+TEST_F(graph_sampler_test_t, failed_replacement_discards_plot_and_allows_retry)
 {
     InSequence sequence;
+    expect_batch();
+    EXPECT_CALL(mock_target, sample_traces).WillOnce(Return(std::unexpected{evaluation_error}));
+    expect_batch();
+
+    sampler.update(target, visible);
+    sampler.update(target, visible);
+    expect_failure({evaluation_error});
+    sampler.update(target, visible);
     expect_plot();
-    auto const reason = evaluation_error_t::nonfinite_derivative;
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{17.0, 19.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(throw_diagnostic_t{evaluation_failure(reason, 1.5)});
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(jet_t{23.0, 29.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(4.5, 1.0))).WillOnce(Return(jet_t{31.0, 37.0}));
-
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    sampler.update(curve, 0.0, 3.0, 3);
-    expect_failure({reason, 1.5});
-
-    sampler.update(curve, 0.0, 6.0, 2);
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    auto const& plot = *sampler.result()->value();
-    EXPECT_THAT(plot.function_points, ElementsAre(point_t{1.5, 23.0}, point_t{4.5, 31.0}));
-    EXPECT_THAT(plot.derivative_points, ElementsAre(point_t{1.5, 29.0}, point_t{4.5, 37.0}));
 }
-
-// a shaped curve can reject a nested coordinate that differs from the sample the user sees
-TEST_F(graph_sampler_test_t, evaluation_exception_reports_sample_rather_than_nested_coordinate)
-{
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0)))
-        .WillOnce(throw_diagnostic_t{evaluation_failure(evaluation_error_t::nan, 7.0)});
-    sampler.update(curve, 0.0, 3.0, 3);
-    expect_failure({evaluation_error_t::nan, 0.5});
-}
-
-TEST_F(graph_sampler_test_t, retains_point_allocations_through_failure_and_clear)
-{
-    InSequence sequence;
-    expect_plot();
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0)))
-        .WillOnce(throw_diagnostic_t{evaluation_failure(evaluation_error_t::nan, 1.5)});
-    expect_plot();
-    expect_plot();
-
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    auto const* function_data = sampler.result()->value()->function_points.data();
-    auto const* derivative_data = sampler.result()->value()->derivative_points.data();
-
-    sampler.update(curve, 0.0, 3.0, 3);
-    expect_failure({evaluation_error_t::nan, 1.5});
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    EXPECT_EQ(sampler.result()->value()->function_points.data(), function_data);
-    EXPECT_EQ(sampler.result()->value()->derivative_points.data(), derivative_data);
-
-    sampler.clear();
-    ASSERT_FALSE(sampler.result());
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
-    EXPECT_EQ(sampler.result()->value()->function_points.data(), function_data);
-    EXPECT_EQ(sampler.result()->value()->derivative_points.data(), derivative_data);
-}
-
-struct nonfinite_case_t
-{
-    char const* name;
-    graph_sampler_test_t::jet_t output;
-    graph_sample_error_t reason;
-};
-
-nonfinite_case_t const nonfinite_cases[] = {
-    {"nan_primal", {graph_sampler_test_t::nan_value, 5.0}, graph_sample_error_t::nonfinite_primal},
-    {"infinite_primal", {graph_sampler_test_t::inf_value, 5.0}, graph_sample_error_t::nonfinite_primal},
-    {"negative_infinite_primal", {-graph_sampler_test_t::inf_value, 5.0}, graph_sample_error_t::nonfinite_primal},
-    {"nan_tangent", {3.0, graph_sampler_test_t::nan_value}, graph_sample_error_t::nonfinite_tangent},
-    {"infinite_tangent", {3.0, graph_sampler_test_t::inf_value}, graph_sample_error_t::nonfinite_tangent},
-    {"negative_infinite_tangent", {3.0, -graph_sampler_test_t::inf_value}, graph_sample_error_t::nonfinite_tangent},
-    {"both_nonfinite", {graph_sampler_test_t::nan_value, graph_sampler_test_t::inf_value},
-        graph_sample_error_t::nonfinite_primal},
-};
-
-struct graph_sampler_nonfinite_test_t : graph_sampler_test_t, WithParamInterface<nonfinite_case_t>
-{};
-
-TEST_P(graph_sampler_nonfinite_test_t, rejects_returned_nonfinite_sample_without_claiming_evaluator_throw)
-{
-    InSequence sequence;
-    expect_plot();
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Return(GetParam().output));
-
-    sampler.update(curve, 0.0, 3.0, 3);
-    ASSERT_TRUE(sampler.result());
-    ASSERT_TRUE(sampler.result()->has_value());
-    sampler.update(curve, 0.0, 3.0, 3);
-    expect_failure({GetParam().reason, 1.5});
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    cases, graph_sampler_nonfinite_test_t, ValuesIn(nonfinite_cases), test_name_generator_t<nonfinite_case_t>{});
 
 TEST_F(graph_sampler_test_t, clearing_a_failure_restores_absent_context)
 {
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0)))
-        .WillOnce(throw_diagnostic_t{evaluation_failure(evaluation_error_t::nan, 0.5)});
-    sampler.update(curve, 0.0, 3.0, 3);
+    EXPECT_CALL(mock_target, sample_traces).WillOnce(Return(std::unexpected{evaluation_error}));
+    sampler.update(target, visible);
     sampler.clear();
     EXPECT_FALSE(sampler.result());
 }
@@ -289,62 +188,75 @@ TEST_F(graph_sampler_test_t, clearing_a_failure_restores_absent_context)
 TEST_F(graph_sampler_test_t, unrelated_exception_escapes_unchanged_without_old_plot)
 {
     InSequence sequence;
-    expect_plot();
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Return(jet_t{3.0, 5.0}));
-    EXPECT_CALL(mock_curve, evaluate(jet_t(1.5, 1.0))).WillOnce(Throw(foreign_error_t{19}));
-    sampler.update(curve, 0.0, 3.0, 3);
-    try
-    {
-        sampler.update(curve, 0.0, 3.0, 3);
-        FAIL() << "expected foreign_error_t";
-    }
-    catch (foreign_error_t const& error)
-    {
-        EXPECT_EQ(error.value, 19);
-    }
+    expect_batch();
+    EXPECT_CALL(mock_target, sample_traces).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
+
+    sampler.update(target, visible);
+    EXPECT_THAT([&] { sampler.update(target, visible); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
     EXPECT_FALSE(sampler.result());
 }
 
-TEST_F(graph_sampler_test_t, unrelated_runtime_error_is_not_an_evaluation_failure)
-{
-    EXPECT_CALL(mock_curve, evaluate(jet_t(0.5, 1.0))).WillOnce(Throw(std::runtime_error{"unrelated failure"}));
-    EXPECT_THAT([&] { sampler.update(curve, 0.0, 3.0, 3); }, ThrowsMessage<std::runtime_error>("unrelated failure"));
-    EXPECT_FALSE(sampler.result());
-}
-
-struct invalid_range_case_t
+struct nonfinite_case_t
 {
     char const* name;
-    graph_sampler_test_t::scalar_t left;
-    graph_sampler_test_t::scalar_t width;
-    int_t count;
+    float_t gain;
+    float_t differential_sensitivity;
+    graph_sample_error_t reason;
 };
 
-invalid_range_case_t const invalid_range_cases[] = {
-    {"zero_count", 0.0, 3.0, 0},
-    {"negative_count", 0.0, 3.0, -1},
-    {"zero_width", 0.0, 0.0, 3},
-    {"negative_width", 0.0, -3.0, 3},
-    {"nonfinite_left", graph_sampler_test_t::nan_value, 3.0, 3},
-    {"nonfinite_width", 0.0, graph_sampler_test_t::inf_value, 3},
-    {"underflowed_step", 0.0, graph_sampler_test_t::limits_t::denorm_min(), 3},
-    {"underflowed_half_step", 0.0, graph_sampler_test_t::limits_t::denorm_min(), 1},
-    {"unrepresentable_index", graph_sampler_test_t::limits_t::max(), 3.0, 3},
-    {"overflowed_right", graph_sampler_test_t::limits_t::max(), graph_sampler_test_t::limits_t::max(), 3},
-};
-
-struct graph_sampler_invalid_range_test_t : graph_sampler_test_t, WithParamInterface<invalid_range_case_t>
+struct graph_sampler_nonfinite_test_t : graph_sampler_test_t, WithParamInterface<nonfinite_case_t>
 {};
 
-TEST_P(graph_sampler_invalid_range_test_t, invalid_sampling_range_is_not_an_evaluation_failure)
+TEST_P(graph_sampler_nonfinite_test_t, rejects_whole_plot_at_the_sampled_coordinate)
 {
-    auto const& request = GetParam();
-    sampler.update(curve, request.left, request.width, request.count);
-    expect_failure({graph_sample_error_t::invalid_range, std::nullopt});
+    auto const& [name, gain, differential_sensitivity, reason] = GetParam();
+    EXPECT_CALL(mock_target, sample_traces)
+        .WillOnce(Return(std::vector{sample(3, 5), sample(gain, differential_sensitivity)}));
+
+    sampler.update(target, visible);
+
+    expect_failure({rejection_t{.reason = reason, .coordinate = 2.5}});
 }
 
-INSTANTIATE_TEST_SUITE_P(cases, graph_sampler_invalid_range_test_t, ValuesIn(invalid_range_cases),
-    test_name_generator_t<invalid_range_case_t>{});
+constexpr auto nan_value = graph_sampler_test_t::limits_t::quiet_NaN();
+constexpr auto inf_value = graph_sampler_test_t::limits_t::infinity();
+nonfinite_case_t const nonfinite_cases[] = {
+    {"nan_gain", nan_value, 5, graph_sample_error_t::nonfinite_gain},
+    {"infinite_gain", inf_value, 5, graph_sample_error_t::nonfinite_gain},
+    {"negative_infinite_gain", -inf_value, 5, graph_sample_error_t::nonfinite_gain},
+    {"nan_sensitivity", 3, nan_value, graph_sample_error_t::nonfinite_differential_sensitivity},
+    {"infinite_sensitivity", 3, inf_value, graph_sample_error_t::nonfinite_differential_sensitivity},
+    {"negative_infinite_sensitivity", 3, -inf_value, graph_sample_error_t::nonfinite_differential_sensitivity},
+    {"both", nan_value, inf_value, graph_sample_error_t::nonfinite_gain},
+};
+INSTANTIATE_TEST_SUITE_P(
+    cases, graph_sampler_nonfinite_test_t, ValuesIn(nonfinite_cases), test_name_generator_t<nonfinite_case_t>{});
+
+//
+// allocation
+//
+
+TEST_F(graph_sampler_test_t, retains_point_allocations_through_failure_and_clear)
+{
+    InSequence sequence;
+    expect_batch();
+    EXPECT_CALL(mock_target, sample_traces).WillOnce(Return(std::unexpected{evaluation_error}));
+    expect_batch();
+
+    sampler.update(target, visible);
+    ASSERT_TRUE(sampler.result() && sampler.result()->has_value());
+    auto const& plot = **sampler.result().value();
+    auto const* const gain_data = plot.gain_points.data();
+    auto const* const sensitivity_data = plot.differential_sensitivity_points.data();
+
+    sampler.update(target, visible);
+    sampler.clear();
+    sampler.update(target, visible);
+
+    expect_plot();
+    EXPECT_EQ(plot.gain_points.data(), gain_data);
+    EXPECT_EQ(plot.differential_sensitivity_points.data(), sensitivity_data);
+}
 
 } // namespace
 } // namespace crv::ui

@@ -10,6 +10,7 @@
 #include <crv/ui/qt/curve_preview.hpp>
 #include <crv/ui/qt/packed_curve.hpp>
 #include <crv/ui/qt/widgets/graph/grid_renderer.hpp>
+#include <crv/ui/qt/widgets/graph/legend_renderer.hpp>
 #include <QPainter>
 #include <QPolygonF>
 #include <QQuickItem>
@@ -55,17 +56,19 @@ signals:
     void previewChanged();
 
 private:
-    using scalar_t = float_t;
+    using scalar_t = qt::retained_target_t::scalar_t;
     using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
 
     auto sample_count() const -> int_t;
     auto draw_error(QPainter* painter, QString const& message) -> void;
+    auto draw_annotations(QPainter* painter) -> void;
     auto drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void;
     auto updateCurves() -> void;
     auto on_curve_changed() -> void;
 
     qt::curve_preview_t preview_;
     grid_renderer_t grid_renderer_;
+    legend_renderer_t legend_renderer_;
     QRectF domain_{0.0, 0.0, 15.0, 15.0};
     int dpi_ = 0;
 

@@ -5,28 +5,33 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include <crv/i18n.hpp>
-#include <crv/model/curves.hpp>
+#include <crv/model/config.hpp>
+#include <crv/pipeline/configuration/retained_target_composition.hpp>
 #include <crv/test/test.hpp>
+#include <crv/tuple.hpp>
+#include <crv/ui/qt/curve_preview_construction.hpp>
 #include <crv/ui/qt/curve_preview_model.hpp>
 #include <crv/ui/qt/test_app.hpp>
 #include <crv/ui/qt/widgets/graph.hpp>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <cstddef>
 #include <memory>
+#include <tuple>
 
 namespace crv::qt {
 namespace {
 
 struct curve_preview_integration_test_t : Test
 {
-    using scalar_t = float_t;
+    using retained_target_composition_t = pipeline::configuration::retained_target_composition_t;
 
     test_app_t const& test_app = test_app_t::instance();
     i18n::identity_provider_t provider;
     i18n::scoped_provider_t scoped_provider{provider};
 
-    composed_curve_t const curve = model::create_composed_curve<scalar_t>(curves::synchronous_config_t{}).value();
+    previewed_target_t const target{retained_target_composition_t::create_builder()(model::curves_t{}).value()};
     curve_preview_failure_t const failure{"failure"};
 
     curve_preview_model_t model;
@@ -56,12 +61,8 @@ struct curve_preview_integration_test_t : Test
 
     auto expect_absent() const -> void { EXPECT_TRUE(std::holds_alternative<std::monostate>(preview().state)); }
 
-    auto expect_curve() const -> void
-    {
-        auto const actual = preview();
-        ASSERT_NE(actual.curve(), nullptr);
-        EXPECT_EQ((*actual.curve())(scalar_t{7}), curve(scalar_t{7}));
-    }
+    // the graph shares the published target, so nothing was built or copied on the way
+    auto expect_target() const -> void { EXPECT_EQ(preview().target(), &*target); }
 
     auto expect_failure(QString const& message) const -> void
     {
@@ -76,46 +77,76 @@ TEST_F(curve_preview_integration_test_t, graph_starts_without_preview)
     expect_absent();
 }
 
-TEST_F(curve_preview_integration_test_t, graph_receives_curve)
+TEST_F(curve_preview_integration_test_t, graph_receives_target)
 {
-    model.publish({curve});
-    expect_curve();
+    model.publish({target});
+    expect_target();
 }
 
-TEST_F(curve_preview_integration_test_t, failure_replaces_curve)
+TEST_F(curve_preview_integration_test_t, failure_replaces_target)
 {
-    model.publish({curve});
+    model.publish({target});
     model.publish({failure});
     expect_failure("failure");
 }
 
-TEST_F(curve_preview_integration_test_t, curve_replaces_failure)
+TEST_F(curve_preview_integration_test_t, target_replaces_failure)
 {
     model.publish({failure});
-    model.publish({curve});
-    expect_curve();
+    model.publish({target});
+    expect_target();
 }
 
-TEST_F(curve_preview_integration_test_t, absent_preview_replaces_curve)
+TEST_F(curve_preview_integration_test_t, absent_preview_replaces_target)
 {
-    model.publish({curve});
+    model.publish({target});
     model.publish({});
     expect_absent();
 }
 
-TEST_F(curve_preview_integration_test_t, undefined_replaces_curve_with_absent_preview)
+TEST_F(curve_preview_integration_test_t, undefined_replaces_target_with_absent_preview)
 {
-    model.publish({curve});
+    model.publish({target});
     ASSERT_TRUE(QMetaObject::invokeMethod(graph, "clearPreview"));
     expect_absent();
 }
 
-TEST_F(curve_preview_integration_test_t, unexpected_value_replaces_curve_with_failure)
+TEST_F(curve_preview_integration_test_t, unexpected_value_replaces_target_with_failure)
 {
-    model.publish({curve});
+    model.publish({target});
     ASSERT_TRUE(QMetaObject::invokeMethod(graph, "replacePreview"));
     expect_failure("The preview received a value of unexpected type QString.");
 }
+
+//
+// registered curves
+//
+
+struct curve_preview_registered_curve_integration_test_t
+    : curve_preview_integration_test_t,
+      WithParamInterface<std::tuple<model::curve_id_t, curves::curve_interpretation_t>>
+{};
+
+TEST_P(curve_preview_registered_curve_integration_test_t, graph_shares_constructed_target)
+{
+    auto const [id, interpretation] = GetParam();
+    auto curves = model::curves_t{};
+    curves.active.value(id);
+    tuple::visit_at(curves.configs, static_cast<std::size_t>(id),
+        [&](auto& config) { config.interpretation.value(interpretation); });
+    auto const constructed = create_curve_preview(curves);
+    ASSERT_NE(constructed.target(), nullptr);
+
+    model.publish(constructed);
+
+    EXPECT_EQ(preview().target(), constructed.target());
+}
+
+INSTANTIATE_TEST_SUITE_P(curves, curve_preview_registered_curve_integration_test_t,
+    Combine(Values(model::curve_id_t::synchronous, model::curve_id_t::log_normal, model::curve_id_t::smooth_gain,
+                model::curve_id_t::saturating_ramp),
+        Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
+static_assert(model::curves_count == 4, "update curve_preview_registered_curve_integration_test_t");
 
 } // namespace
 } // namespace crv::qt

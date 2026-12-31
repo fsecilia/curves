@@ -5,33 +5,23 @@
 
 #include "graph.hpp"
 #include <crv/i18n.hpp>
-#include <crv/ui/qt/curve_evaluation_message.hpp>
 #include <crv/ui/qt/graph_sample_message.hpp>
+#include <crv/ui/qt/quality_report_message.hpp>
 #include <QQuickWindow>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <string>
+#include <limits>
 
 namespace crv {
 
 namespace {
 
-// describes why a graph update could not publish any samples
-template <typename scalar_t> auto graph_error_message(ui::graph_sample_failure_t<scalar_t> const& failure) -> QString
-{
-    auto message = std::string{};
-    if (auto const* reason = std::get_if<shaping::curve_evaluation_error_t>(&failure.reason))
-    {
-        message = CRV_TR_C("GraphWidget", "Curve evaluation failed: {}", qt::curve_evaluation_reason_message(*reason));
-    }
-    else message = qt::graph_sample_reason_message(std::get<ui::graph_sample_error_t>(failure.reason));
+// Both traces are ratios of output speed to input speed, so they share the axes. Only their colors tell them apart.
+auto const gain_color = QColor{Qt::cyan};
+auto const differential_sensitivity_color = QColor{Qt::magenta};
 
-    if (failure.coordinate) { message = CRV_TR_C("GraphWidget", "{}\nSample input: {}", message, *failure.coordinate); }
-    return QString::fromStdString(message);
-}
-
-// describes why there is no curve to sample
+// describes why there is no target to sample
 //
 // The prefix keeps the failure visible even if its detail is empty.
 auto preview_failure_message(qt::curve_preview_failure_t const& failure) -> QString
@@ -163,7 +153,10 @@ auto GraphWidget::paint(QPainter* painter) -> void
     auto const& result = sampler_.result();
     if (result && !*result)
     {
-        draw_error(painter, graph_error_message(result->error()));
+        // the sampler has a result only while there is a target
+        auto const curve_input
+            = preview_.target()->integration() ? qt::curve_input_t::sampled_or_integrated : qt::curve_input_t::sampled;
+        draw_error(painter, qt::graph_sample_failure_message(result->error(), curve_input));
         return;
     }
 
@@ -182,6 +175,8 @@ auto GraphWidget::paint(QPainter* painter) -> void
     drawCurves(painter, *result->value());
 
     painter->restore();
+
+    draw_annotations(painter);
 }
 
 auto GraphWidget::sample_count() const -> int_t
@@ -202,25 +197,51 @@ auto GraphWidget::draw_error(QPainter* painter, QString const& message) -> void
     painter->drawText(boundingRect().adjusted(8, 8, -8, -8), flags, message);
 }
 
+// names the traces, and warns if the target behind them is less accurate than a published gain should be
+auto GraphWidget::draw_annotations(QPainter* painter) -> void
+{
+    legend_entry_t const entries[] = {
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Applied gain")), gain_color},
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Differential sensitivity")), differential_sensitivity_color},
+    };
+    auto const legend = legend_renderer_.draw(painter, boundingRect(), entries);
+
+    auto const excess = preview_.target()->integration_excess();
+    if (!excess) return;
+
+    static constexpr auto tick_label_width = 58.0;
+    static constexpr auto padding = 6.0;
+    auto const available = boundingRect().adjusted(tick_label_width, legend.bottom() + padding, -14, -14);
+    auto const flags
+        = static_cast<int>(Qt::AlignTop) | static_cast<int>(Qt::AlignRight) | static_cast<int>(Qt::TextWordWrap);
+    auto const message = qt::integration_excess_message(*excess, qt::retained_target_t::gain_tolerance);
+
+    // keep the warning readable where a trace passes behind it
+    auto const area = painter->boundingRect(available, flags, message);
+    painter->fillRect(area.adjusted(-padding, -padding, padding, padding), legend_renderer_t::background());
+    painter->setPen(QColor("#ffb454"));
+    painter->drawText(available, flags, message);
+}
+
 auto GraphWidget::drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void
 {
-    auto derivative_pen = QPen{Qt::magenta, 0.0};
-    derivative_pen.setWidthF(1.6);
-    derivative_pen.setCosmetic(true);
-    painter->setPen(derivative_pen);
-    painter->drawPolyline(plot.derivative_points);
+    auto differential_sensitivity_pen = QPen{differential_sensitivity_color, 0.0};
+    differential_sensitivity_pen.setWidthF(1.6);
+    differential_sensitivity_pen.setCosmetic(true);
+    painter->setPen(differential_sensitivity_pen);
+    painter->drawPolyline(plot.differential_sensitivity_points);
 
-    auto function_pen = QPen{Qt::cyan, 0.0};
-    function_pen.setWidthF(2.1);
-    function_pen.setCosmetic(true);
-    painter->setPen(function_pen);
-    painter->drawPolyline(plot.function_points);
+    auto gain_pen = QPen{gain_color, 0.0};
+    gain_pen.setWidthF(2.1);
+    gain_pen.setCosmetic(true);
+    painter->setPen(gain_pen);
+    painter->drawPolyline(plot.gain_points);
 }
 
 auto GraphWidget::updateCurves() -> void
 {
-    auto const* curve = preview_.curve();
-    if (!window() || !curve || dpi_ == 0)
+    auto const* target = preview_.target();
+    if (!window() || !target || dpi_ == 0)
     {
         sampler_.clear();
         return;
@@ -233,7 +254,7 @@ auto GraphWidget::updateCurves() -> void
         return;
     }
 
-    sampler_.update(*curve, domain_.left(), domain_.width(), count);
+    sampler_.update(*target, {.left = domain_.left(), .width = domain_.width(), .sample_count = count});
 }
 
 auto GraphWidget::on_curve_changed() -> void
