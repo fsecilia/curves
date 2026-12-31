@@ -40,6 +40,8 @@ set(qt_ui_files
     session_view.cpp
     session_view.hpp
     status_message.hpp
+    target_diagnostic_message.cpp
+    target_diagnostic_message.hpp
 )
 
 # qml files
