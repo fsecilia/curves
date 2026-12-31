@@ -69,7 +69,7 @@ struct graph_sampler_integration_test_t : Test
     {
         return target_composition_t::create_builder()(
             curves, domain_end,
-            [&](auto const& interpreted) {
+            [&](auto const& interpreted) -> plot_t {
                 auto result = plot_t{};
                 for (auto const& [x, _] : points)
                 {

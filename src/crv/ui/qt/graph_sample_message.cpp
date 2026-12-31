@@ -35,9 +35,9 @@ auto reason_message(ui::graph_sample_error_t reason) -> std::string
 
 auto rejection_message(rejection_t const& error) -> std::string
 {
-    auto const message = reason_message(error.reason);
-    if (!error.coordinate) return message;
-    return CRV_TR_C("GraphWidget", "{}\nSample input: {}", message, *error.coordinate);
+    auto message = reason_message(error.reason);
+    if (error.coordinate) message = CRV_TR_C("GraphWidget", "{}\nSample input: {}", message, *error.coordinate);
+    return message;
 }
 
 auto coordinate_message(coordinate_error_t const& error) -> std::string
@@ -57,11 +57,15 @@ auto evaluation_message(evaluation_error_t const& error, curve_input_t curve_inp
 {
     auto const detail
         = std::visit([](auto const& detail) { return target_diagnostic_message(detail).toStdString(); }, error.detail);
-    auto const message = CRV_TR_C("GraphWidget", "The curve could not be sampled.\n{}", detail);
+    auto message = CRV_TR_C("GraphWidget", "The curve could not be sampled.\n{}", detail);
 
     // every other diagnostic says what its coordinate is
-    if (curve_input == curve_input_t::sampled || !std::holds_alternative<curve_error_t>(error.detail)) return message;
-    return CRV_TR_C("GraphWidget", "{}\nThis input may come from integrating the curve, not from the graph.", message);
+    if (curve_input == curve_input_t::sampled_or_integrated && std::holds_alternative<curve_error_t>(error.detail))
+    {
+        message = CRV_TR_C(
+            "GraphWidget", "{}\nThis input may come from integrating the curve, not from the graph.", message);
+    }
+    return message;
 }
 
 } // namespace

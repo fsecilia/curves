@@ -69,7 +69,7 @@ struct curve_preview_construction_test_t : Test
     {
         return target_composition_t::create_builder()(
             curves, domain_end,
-            [](auto const& interpreted) {
+            [](auto const& interpreted) -> traces_t {
                 auto result = traces_t{};
                 for (auto const x : coordinates)
                 {
