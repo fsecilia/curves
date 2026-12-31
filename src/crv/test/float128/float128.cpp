@@ -6,7 +6,11 @@
 #include "float128.hpp"
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <cstdlib>
+#include <cstring>
 #include <quadmath.h>
+#include <utility>
 
 namespace std {
 
@@ -44,23 +48,55 @@ auto operator<<(std::ostream& out, float128_t src) -> std::ostream&
 
 } // namespace std
 
-#if defined CRV_POLYFILL_FLOAT128_FORMATTER && !defined __STDCPP_FLOAT128_T__
+#if defined CRV_POLYFILL_FLOAT128_FORMATTER
 
 namespace crv {
+namespace {
 
-auto to_shortest_string(float128_t src) -> std::string
+/// chooses fixed notation unless scientific is shorter, as std::to_chars does
+///
+/// The value is an integer of digit_count digits, scaled by 10^exponent.
+constexpr auto prefers_fixed(int digit_count, int exponent) noexcept -> bool
 {
-    // This many significant digits always convert back to the same value, so the search below ends with an exact
-    // result. A NaN never compares equal, but it has the same text at every precision.
+    // scientific notation has no decimal point to write when there is only 1 digit
+    auto const point_length = digit_count > 1 ? 1 : 0;
+    return -(digit_count + 2 + point_length) <= exponent && exponent <= 4 + point_length;
+}
+
+} // namespace
+
+auto to_chars(char* first, char* last, std::float128_t src) noexcept -> std::to_chars_result
+{
+    // this many significant digits always convert back to the same value, so they need no check
     static constexpr auto max_digits = FLT128_DIG + 3;
 
-    std::array<char, 64> buffer{};
-    for (auto digits = 1; digits <= max_digits; ++digits)
+    // sign + max_digits + point + 'e' + exponent sign + 4 exponent digits + null = 45
+    std::array<char, 64> buffer;
+
+    auto length = 0;
+    if (finiteq(src))
     {
-        quadmath_snprintf(buffer.data(), buffer.size(), "%.*Qg", digits, src);
-        if (strtoflt128(buffer.data(), nullptr) == src) break;
+        auto digit_count = 0;
+        do
+        {
+            ++digit_count;
+            length = quadmath_snprintf(buffer.data(), buffer.size(), "%.*Qe", digit_count - 1, src);
+        } while (digit_count < max_digits && strtoflt128(buffer.data(), nullptr) != src);
+
+        auto const exponent = std::atoi(std::strchr(buffer.data(), 'e') + 1) - (digit_count - 1);
+        if (prefers_fixed(digit_count, exponent))
+        {
+            length = quadmath_snprintf(buffer.data(), buffer.size(), "%.*Qf", std::max(0, -exponent), src);
+        }
     }
-    return buffer.data();
+    else
+    {
+        length = quadmath_snprintf(buffer.data(), buffer.size(), "%Qf", src);
+    }
+    assert(0 < length && std::cmp_less(length, buffer.size()));
+
+    if (length > last - first) return {last, std::errc::value_too_large};
+    return {std::copy_n(buffer.data(), length, first), std::errc{}};
 }
 
 } // namespace crv

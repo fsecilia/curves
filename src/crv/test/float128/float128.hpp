@@ -17,8 +17,11 @@
 
 #if defined CRV_POLYFILL_FLOAT128_FORMATTER
 #include <algorithm>
+#include <array>
+#include <cassert>
+#include <charconv>
 #include <format>
-#include <string>
+#include <system_error>
 #endif
 
 #if !defined __STDCPP_FLOAT128_T__
@@ -192,14 +195,24 @@ inline auto tanh(float128_t src) noexcept -> float128_t
 
 } // namespace std
 
+#endif // #if !defined __STDCPP_FLOAT128_T__
+
 #if defined CRV_POLYFILL_FLOAT128_FORMATTER
 
 namespace crv {
 
 /// writes the fewest significant digits that convert back to the same value
-auto to_shortest_string(float128_t src) -> std::string;
+///
+/// This follows std::to_chars: it writes no null terminator, chooses between fixed and scientific notation by the same
+/// rule, and reports std::errc::value_too_large if the text does not fit. It differs in 2 ways. Some powers of 2 get
+/// more digits than they need, and the decimal point comes from the program's current locale.
+///
+/// This is defined even if the library has its own overload, so tests can hold both to the same results.
+auto to_chars(char* first, char* last, std::float128_t src) noexcept -> std::to_chars_result;
 
 } // namespace crv
+
+#if !defined __STDCPP_FLOAT128_T__
 
 /// formats float128_t for diagnostics
 ///
@@ -218,13 +231,17 @@ template <> struct std::formatter<float128_t, char>
 
     template <typename context_t> auto format(float128_t src, context_t& context) const -> context_t::iterator
     {
-        return std::ranges::copy(crv::to_shortest_string(src), context.out()).out;
+        // the longest text is 44 characters
+        std::array<char, 64> buffer;
+        auto const result = crv::to_chars(buffer.data(), buffer.data() + buffer.size(), src);
+        assert(result.ec == std::errc{});
+        return std::ranges::copy(buffer.data(), result.ptr, context.out()).out;
     }
 };
 
-#endif
-
 #endif // #if !defined __STDCPP_FLOAT128_T__
+
+#endif // #if defined CRV_POLYFILL_FLOAT128_FORMATTER
 
 namespace std {
 

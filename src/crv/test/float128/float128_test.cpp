@@ -194,37 +194,127 @@ INSTANTIATE_TEST_SUITE_P(cases, float128_function_test_t, ValuesIn(float128_func
 // std::format
 // --------------------------------------------------------------------------------------------------------------------
 
-struct float128_format_test_case_t
+struct float128_text_test_case_t
 {
     char const* name;
     float128_t input;
     char const* expected;
 };
 
-struct float128_format_test_t : TestWithParam<float128_format_test_case_t>
+float128_text_test_case_t const float128_text_test_cases[] = {
+    {"zero", 0.0Q, "0"},
+    {"negative_zero", -0.0Q, "-0"},
+    {"exact", -1.5Q, "-1.5"},
+    {"inexact", 0.1Q, "0.1"},
+
+    // fixed notation is used unless scientific is shorter, and scientific is 1 character shorter without a point
+    {"one_digit_smallest_fixed", 0.001Q, "0.001"},
+    {"one_digit_largest_small_scientific", 0.0001Q, "1e-04"},
+    {"one_digit_largest_fixed", 10000.0Q, "10000"},
+    {"one_digit_smallest_large_scientific", 100000.0Q, "1e+05"},
+    {"two_digits_smallest_fixed", 0.00012Q, "0.00012"},
+    {"two_digits_largest_small_scientific", 0.000012Q, "1.2e-05"},
+    {"two_digits_largest_fixed", 1200000.0Q, "1200000"},
+    {"two_digits_smallest_large_scientific", 12000000.0Q, "1.2e+07"},
+
+    // fixed notation writes an integer exactly, even if fewer digits would convert back
+    {"integer_beyond_precision", 0x1p+120Q, "1329227995784915872903807060280344576"},
+
+    {"successor_of_one", 1.0Q + limits::epsilon(), "1.0000000000000000000000000000000002"},
+
+    // needs every digit, the sign, and the widest exponent, so no other text is longer
+    {"longest", -0x1.fd2c89f8c49db9da6c46f0e08d82p+14476Q, "-1.02057157643748855109641549839833235e+4358"},
+
+    {"max", limits::max(), "1.189731495357231765085759326628007e+4932"},
+    {"smallest_normal", limits::min(), "3.3621031431120935062626778173217526e-4932"},
+    {"smallest_subnormal", limits::denorm_min(), "6e-4966"},
+
+    {"infinity", inf, "inf"},
+    {"negative_infinity", -inf, "-inf"},
+    {"nan", qnan, "nan"},
+    {"negative_nan", -qnan, "-nan"},
+};
+
+// tests the library's own formatter where there is one, which confirms that the polyfill is held to the same results
+struct float128_format_test_t : TestWithParam<float128_text_test_case_t>
 {};
 
-TEST_P(float128_format_test_t, writes_shortest_digits)
+TEST_P(float128_format_test_t, writes_shortest_text)
 {
-    EXPECT_EQ(std::format("[{}]", GetParam().input), GetParam().expected);
+    EXPECT_EQ(std::format("[{}]", GetParam().input), std::format("[{}]", GetParam().expected));
 }
 
-float128_format_test_case_t const float128_format_test_cases[] = {
-    {"zero", 0.0Q, "[0]"},
-    {"negative_zero", -0.0Q, "[-0]"},
-    {"exact", -1.5Q, "[-1.5]"},
-    {"inexact", 0.1Q, "[0.1]"},
-    {"infinity", -inf, "[-inf]"},
-    {"nan", qnan, "[nan]"},
+INSTANTIATE_TEST_SUITE_P(cases, float128_format_test_t, ValuesIn(float128_text_test_cases),
+    test_name_generator_t<float128_text_test_case_t>{});
+
+// a library's own formatter supports more than the polyfill does
+#if !defined __STDCPP_FLOAT128_T__
+TEST(float128_format_specification_test_t, polyfill_rejects_nonempty_specification)
+{
+    auto const value = float128_t{1.5};
+    EXPECT_THAT([&] { static_cast<void>(std::vformat("{:.3}", std::make_format_args(value))); },
+        ThrowsMessage<std::format_error>("float128_t supports only an empty format specification"));
+}
+#endif
+
+// --------------------------------------------------------------------------------------------------------------------
+// to_chars
+// --------------------------------------------------------------------------------------------------------------------
+
+struct float128_to_chars_test_t : Test
+{
+    static constexpr auto unwritten = '#';
+
+    // wider than any result, so writes past the reported end are visible
+    std::string buffer = std::string(64, unwritten);
+
+    /// offers only the first size characters of the buffer
+    auto write(float128_t src, std::ptrdiff_t size) -> std::to_chars_result
+    {
+        return crv::to_chars(buffer.data(), buffer.data() + size, src);
+    }
 };
-INSTANTIATE_TEST_SUITE_P(cases, float128_format_test_t, ValuesIn(float128_format_test_cases),
-    test_name_generator_t<float128_format_test_case_t>{});
 
-TEST(float128_format_round_trip_test_t, preserves_a_value_that_needs_every_digit)
+static_assert(noexcept(crv::to_chars(nullptr, nullptr, float128_t{})));
+
+TEST_F(float128_to_chars_test_t, exact_fit_succeeds)
 {
-    auto const value = float128_t{1} + limits::epsilon();
-    EXPECT_EQ(strtoflt128(std::format("{}", value).c_str(), nullptr), value);
+    EXPECT_EQ(write(-1.5Q, 4), (std::to_chars_result{buffer.data() + 4, std::errc{}}));
 }
+
+TEST_F(float128_to_chars_test_t, exact_fit_writes_no_terminator)
+{
+    write(-1.5Q, 4);
+    EXPECT_EQ(buffer, "-1.5" + std::string(60, unwritten));
+}
+
+TEST_F(float128_to_chars_test_t, short_range_reports_value_too_large)
+{
+    EXPECT_EQ(write(-1.5Q, 3), (std::to_chars_result{buffer.data() + 3, std::errc::value_too_large}));
+}
+
+TEST_F(float128_to_chars_test_t, short_range_is_unwritten)
+{
+    write(-1.5Q, 3);
+    EXPECT_EQ(buffer, std::string(64, unwritten));
+}
+
+TEST_F(float128_to_chars_test_t, empty_range_reports_value_too_large)
+{
+    EXPECT_EQ(write(0.0Q, 0), (std::to_chars_result{buffer.data(), std::errc::value_too_large}));
+}
+
+struct float128_to_chars_text_test_t : float128_to_chars_test_t, WithParamInterface<float128_text_test_case_t>
+{};
+
+TEST_P(float128_to_chars_text_test_t, writes_shortest_text)
+{
+    auto const result = write(GetParam().input, std::ssize(buffer));
+    EXPECT_EQ(std::string(buffer.data(), result.ptr), GetParam().expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(cases, float128_to_chars_text_test_t, ValuesIn(float128_text_test_cases),
+    test_name_generator_t<float128_text_test_case_t>{});
 
 struct float128_expm1_test_t : Test
 {
