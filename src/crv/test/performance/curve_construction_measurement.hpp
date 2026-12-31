@@ -325,10 +325,11 @@ auto describe_tolerance_miss(quality_report_t const& quality) -> std::optional<s
             from_fixed<float_t>(excess->worst.left), counts.segment_budget_exhausted, counts.children_below_min_width,
             counts.no_interior_midpoint);
     }
-    if (auto const excess = quality.integration_excess())
+    if (auto const excessive_error = quality.excessive_integration_error())
     {
         if (!result.empty()) result += "; ";
-        result += std::format("integration misses by about {:.2g} at {:.6g}", excess->error, excess->coordinate);
+        result += std::format(
+            "integration misses by about {:.2g} at {:.6g}", excessive_error->error, excessive_error->coordinate);
     }
     if (result.empty()) return std::nullopt;
     return result;

@@ -206,15 +206,15 @@ auto GraphWidget::draw_annotations(QPainter* painter) -> void
     };
     auto const legend = legend_renderer_.draw(painter, boundingRect(), entries);
 
-    auto const excess = preview_.target()->integration_excess();
-    if (!excess) return;
+    auto const excessive_error = preview_.target()->excessive_integration_error();
+    if (!excessive_error) return;
 
     static constexpr auto tick_label_width = 58.0;
     static constexpr auto padding = 6.0;
     auto const available = boundingRect().adjusted(tick_label_width, legend.bottom() + padding, -14, -14);
     auto const flags
         = static_cast<int>(Qt::AlignTop) | static_cast<int>(Qt::AlignRight) | static_cast<int>(Qt::TextWordWrap);
-    auto const message = qt::integration_excess_message(*excess, qt::retained_target_t::gain_tolerance);
+    auto const message = qt::integration_error_message(*excessive_error, qt::retained_target_t::gain_tolerance);
 
     // keep the warning readable where a trace passes behind it
     auto const area = painter->boundingRect(available, flags, message);

@@ -16,7 +16,7 @@ namespace crv::pipeline::configuration::construction {
 ///
 /// Integration aims for much less error than this, so it can stop early without any effect worth reporting.
 template <std::floating_point scalar_t>
-constexpr auto find_integration_excess(std::optional<quadrature::mean_error_t<scalar_t>> const& error,
+constexpr auto find_excessive_integration_error(std::optional<quadrature::mean_error_t<scalar_t>> const& error,
     scalar_t gain_tolerance) noexcept -> std::optional<quadrature::mean_error_t<scalar_t>>
 {
     if (!error || error->error <= gain_tolerance) return std::nullopt;
@@ -43,9 +43,9 @@ template <typename t_spline_report_t> struct gain_quality_report_t
     std::optional<integration_error_t> integration_error{};
 
     /// returns the integration error if it exceeds the tolerance requested of the spline
-    constexpr auto integration_excess() const noexcept -> std::optional<integration_error_t>
+    constexpr auto excessive_integration_error() const noexcept -> std::optional<integration_error_t>
     {
-        return find_integration_excess(integration_error, spline.requested_tolerance);
+        return find_excessive_integration_error(integration_error, spline.requested_tolerance);
     }
 
     constexpr auto operator==(gain_quality_report_t const&) const noexcept -> bool = default;

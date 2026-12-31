@@ -135,10 +135,10 @@ public:
     [[nodiscard]] virtual auto integration() const noexcept -> std::optional<integration_report_t> const& = 0;
 
     /// integration error that is worth a warning, by the same rule as a compiled gain
-    [[nodiscard]] auto integration_excess() const noexcept -> std::optional<integration_error_t>
+    [[nodiscard]] auto excessive_integration_error() const noexcept -> std::optional<integration_error_t>
     {
         auto const limited_error = integration().and_then([](auto const& report) { return report.limited_gain_error; });
-        return construction::find_integration_excess(limited_error, gain_tolerance);
+        return construction::find_excessive_integration_error(limited_error, gain_tolerance);
     }
 
 protected:

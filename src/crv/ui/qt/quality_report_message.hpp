@@ -18,7 +18,7 @@ namespace crv::qt {
 ///
 /// \param error estimated error that exceeds the tolerance
 /// \param tolerance largest gain error to publish without a warning
-qt_ui_api auto integration_excess_message(
+qt_ui_api auto integration_error_message(
     pipeline::configuration::compiler_t::quality_report_t::integration_error_t const& error,
     pipeline::configuration::compiler_t::quality_report_t::scalar_t tolerance) -> QString;
 
