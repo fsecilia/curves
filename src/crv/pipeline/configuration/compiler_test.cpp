@@ -98,6 +98,19 @@ TEST_F(pipeline_compiler_test_t, zero_dpi_fails_before_numerical_construction)
         construction::authored_validation_error_t::dpi);
 }
 
+// scaling the input moves the gain at 2v to v, and the mean of a sensitivity up to 2v to the mean up to v
+TEST_F(pipeline_compiler_test_t, common_input_scale_reaches_runtime_gain)
+{
+    auto const baseline = sut(device, profile);
+    ASSERT_TRUE(baseline);
+
+    std::get<0>(profile.curves.configs).common.scale.input.value(2.0);
+    auto const scaled = sut(device, profile);
+    ASSERT_TRUE(scaled);
+
+    EXPECT_NEAR(gain_at(*scaled, 4.0), gain_at(*baseline, 8.0), 2 * gain_tolerance);
+}
+
 TEST_F(pipeline_compiler_test_t, common_output_scale_reaches_runtime_gain)
 {
     auto const baseline = sut(device, profile);
@@ -372,7 +385,7 @@ auto inadmissible_config_cases() -> std::vector<inadmissible_config_case_t>
 
     static constexpr auto select_invalid_curve
         = [](curves_t& curves) { curves.active.value(static_cast<model::curve_id_t>(99)); };
-    static constexpr auto author_unsupported_shaping = [](auto& config) { config.common.scale.input.value(2.0); };
+    static constexpr auto author_unsupported_shaping = [](auto& config) { config.common.offset.begin.value(1.0); };
 
     return {
         {"dpi", [](device_t& device, curves_t&) { device.dpi.value(0); },

@@ -64,8 +64,7 @@ private:
     static auto admit_common(common_curve_config_t const& config) -> result_t
     {
         auto const defaults = common_curve_config_t{};
-        if (config.scale.input != defaults.scale.input || config.offset != defaults.offset
-            || config.ceiling != defaults.ceiling)
+        if (config.offset != defaults.offset || config.ceiling != defaults.ceiling)
         {
             return std::unexpected{error_t::unsupported_shaping};
         }

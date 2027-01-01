@@ -116,6 +116,7 @@ TEST_P(curve_preview_construction_valid_test_t, agrees_with_production_target)
 TEST_P(curve_preview_construction_valid_test_t, agrees_with_shaped_production_target)
 {
     visit_active(curves, [](auto& config) {
+        config.common.scale.input.value(2.0);
         config.common.scale.output.value(3.0);
         config.common.anchor.mode.value(model::anchor_mode_t::fixed);
         config.common.anchor.height.value(0.5);
@@ -348,9 +349,27 @@ TEST_F(curve_preview_shaping_edit_test_t, output_scale_scales_preview)
     EXPECT_EQ(sample_gain(preview(), 5), 2.0 * before);
 }
 
-TEST_F(curve_preview_shaping_edit_test_t, dormant_input_scale_replaces_target_with_failure)
+TEST_F(curve_preview_shaping_edit_test_t, input_scale_scales_coordinates_of_preview)
 {
+    static constexpr auto tolerance = 2 * target_composition_t::policy_t::sensitivity_gain_tolerance;
+    auto const before = sample_gain(preview(), 5);
     edit("input", 2.0);
+    EXPECT_NEAR(sample_gain(preview(), 2.5), before, tolerance);
+}
+
+struct curve_preview_offset_edit_test_t : curve_preview_edit_test_t
+{
+    curve_preview_offset_edit_test_t()
+    {
+        properties.load_config(std::get<0>(curves.configs).common.offset);
+        model.publish(create_curve_preview(curves));
+    }
+};
+
+TEST_F(curve_preview_offset_edit_test_t, dormant_offset_replaces_target_with_failure)
+{
+    ASSERT_NE(preview().target(), nullptr);
+    edit("begin", 1.0);
     expect_failure("The selected shaping configuration is not supported.");
 }
 

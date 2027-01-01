@@ -110,22 +110,29 @@ struct authored_curve_builder_integration_test_t : Test
 // supported configs
 //
 
-struct output_shaping_t
+struct common_shaping_t
 {
     char const* name;
-    float_t scale;
+    float_t input_scale;
+    float_t output_scale;
     anchor_mode_t mode;
     float_t height;
 };
 
-output_shaping_t const output_shapings[] = {
-    {"default_shaping", 1.0, anchor_mode_t::offset, 0.0},
-    {"output_scale", 2.5, anchor_mode_t::offset, 0.0},
-    {"relative_offset_after_scale", 2.5, anchor_mode_t::offset, 0.75},
-    {"negative_relative_offset", 1.0, anchor_mode_t::offset, -0.25},
-    {"fixed_anchor", 1.0, anchor_mode_t::fixed, 0.75},
-    {"fixed_anchor_after_scale", 2.5, anchor_mode_t::fixed, 0.75},
-    {"fixed_anchor_at_zero", 2.5, anchor_mode_t::fixed, 0.0},
+// The input scales are powers of 2, so scaling a slope by one of them by hand does not round.
+common_shaping_t const common_shapings[] = {
+    {"default_shaping", 1.0, 1.0, anchor_mode_t::offset, 0.0},
+    {"output_scale", 1.0, 2.5, anchor_mode_t::offset, 0.0},
+    {"relative_offset_after_scale", 1.0, 2.5, anchor_mode_t::offset, 0.75},
+    {"negative_relative_offset", 1.0, 1.0, anchor_mode_t::offset, -0.25},
+    {"fixed_anchor", 1.0, 1.0, anchor_mode_t::fixed, 0.75},
+    {"fixed_anchor_after_scale", 1.0, 2.5, anchor_mode_t::fixed, 0.75},
+    {"fixed_anchor_at_zero", 1.0, 2.5, anchor_mode_t::fixed, 0.0},
+    {"input_scale_below_one", 0.25, 1.0, anchor_mode_t::offset, 0.0},
+    {"input_scale_above_one", 4.0, 1.0, anchor_mode_t::offset, 0.0},
+    {"input_scale_before_output_scale", 4.0, 2.5, anchor_mode_t::offset, 0.0},
+    {"input_scale_before_relative_offset", 0.25, 2.5, anchor_mode_t::offset, 0.75},
+    {"input_scale_before_fixed_anchor", 4.0, 2.5, anchor_mode_t::fixed, 0.75},
 };
 
 curve_id_t const registered_curves[]
@@ -134,7 +141,7 @@ static_assert(std::size(registered_curves) == curves_count, "update registered_c
 
 struct authored_curve_builder_supported_config_test_t
     : authored_curve_builder_integration_test_t,
-      WithParamInterface<std::tuple<curve_id_t, curves::curve_interpretation_t, output_shaping_t>>
+      WithParamInterface<std::tuple<curve_id_t, curves::curve_interpretation_t, common_shaping_t>>
 {
     curves_t curves;
 
@@ -144,7 +151,8 @@ struct authored_curve_builder_supported_config_test_t
         curves.active.value(curve_id);
         visit_active([&](auto& config) {
             config.interpretation.value(interpretation);
-            config.common.scale.output.value(shaping.scale);
+            config.common.scale.input.value(shaping.input_scale);
+            config.common.scale.output.value(shaping.output_scale);
             config.common.anchor.mode.value(shaping.mode);
             config.common.anchor.height.value(shaping.height);
         });
@@ -165,11 +173,17 @@ struct authored_curve_builder_supported_config_test_t
             .derivatives = {}};
         visit_active([&](auto const& config) {
             auto const curve = authored_curve_factory_t<scalar_t>{}(config.specific).value();
-            auto const origin = shaping.mode == anchor_mode_t::fixed ? shaping.scale * curve(scalar_t{0}) : scalar_t{0};
+            auto const input_scale = shaping.input_scale;
+            auto const output_scale = shaping.output_scale;
+            auto const origin = shaping.mode == anchor_mode_t::fixed ? output_scale * curve(scalar_t{0}) : scalar_t{0};
             for (auto index = std::size_t{}; index < inputs.size(); ++index)
             {
-                result.values[index] = (shaping.scale * curve(inputs[index]) - origin) + shaping.height;
-                if (index > 0) result.derivatives[index] = shaping.scale * tangent(curve(jet_t{inputs[index], 1}));
+                auto const input = input_scale * inputs[index];
+                result.values[index] = (output_scale * curve(input) - origin) + shaping.height;
+                if (index > 0)
+                {
+                    result.derivatives[index] = output_scale * (input_scale * tangent(curve(jet_t{input, 1})));
+                }
             }
         });
         return result;
@@ -195,7 +209,7 @@ TEST_P(authored_curve_builder_supported_config_test_t, delivers_curve_that_outli
 INSTANTIATE_TEST_SUITE_P(configs, authored_curve_builder_supported_config_test_t,
     Combine(ValuesIn(registered_curves),
         Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity),
-        ValuesIn(output_shapings)));
+        ValuesIn(common_shapings)));
 
 //
 // rejected configs
@@ -242,7 +256,7 @@ rejected_config_t const rejected_configs[] = {
     {"unsupported_shaping_of_missing_curve",
         [](curves_t& curves) {
             author_missing_curve(curves);
-            std::get<1>(curves.configs).common.scale.input.value(2.0);
+            std::get<1>(curves.configs).common.offset.begin.value(1.0);
         },
         curve_admission_error_t::unsupported_shaping},
     {"missing_curve_with_shaping_below_zero",

@@ -75,13 +75,13 @@ INSTANTIATE_TEST_SUITE_P(curves, curve_admitter_invalid_curve_test_t, ValuesIn(i
 // a config can hold unsupported settings until its curve is selected
 TEST_F(curve_admitter_test_t, ignores_configs_of_inactive_curves)
 {
-    std::get<1>(curves.configs).common.scale.input.value(2.0);
+    std::get<1>(curves.configs).common.offset.begin.value(1.0);
     expect_admitted();
 }
 
 TEST_F(curve_admitter_test_t, checks_config_of_selected_curve)
 {
-    std::get<1>(curves.configs).common.scale.input.value(2.0);
+    std::get<1>(curves.configs).common.offset.begin.value(1.0);
     curves.active.value(curve_id_t::log_normal);
     expect_rejected(curve_admission_error_t::unsupported_shaping);
 }
@@ -138,6 +138,7 @@ auto fix_anchor(common_curve_config_t& config, float_t height) -> void
 }
 
 shaping_case_t const supported_shaping_cases[] = {
+    {"input_scale", [](auto& config) { config.scale.input.value(2.0); }},
     {"output_scale", [](auto& config) { config.scale.output.value(2.0); }},
     {"negative_relative_height", [](auto& config) { config.anchor.height.value(-0.25); }},
     {"fixed_anchor_at_zero", [](auto& config) { fix_anchor(config, 0.0); }},
@@ -155,7 +156,6 @@ TEST_P(curve_admitter_unsupported_shaping_test_t, rejects_shaping)
 }
 
 shaping_case_t const unsupported_shaping_cases[] = {
-    {"input_scale", [](auto& config) { config.scale.input.value(2.0); }},
     {"offset_begin", [](auto& config) { config.offset.begin.value(1.0); }},
     {"offset_width", [](auto& config) { config.offset.width.value(2.0); }},
     {"ceiling_height", [](auto& config) { config.ceiling.height.value(999.0); }},
@@ -183,13 +183,13 @@ TEST_F(curve_admitter_test_t, rejects_negative_fixed_anchor)
 TEST_F(curve_admitter_test_t, reports_interpretation_before_shaping)
 {
     active.interpretation.value(static_cast<curves::curve_interpretation_t>(99));
-    active.common.scale.input.value(2.0);
+    active.common.offset.begin.value(1.0);
     expect_rejected(curve_admission_error_t::curve_interpretation);
 }
 
 TEST_F(curve_admitter_test_t, reports_unsupported_shaping_before_positioning)
 {
-    active.common.scale.input.value(2.0);
+    active.common.offset.begin.value(1.0);
     active.common.anchor.mode.value(static_cast<anchor_mode_t>(99));
     expect_rejected(curve_admission_error_t::unsupported_shaping);
 }
