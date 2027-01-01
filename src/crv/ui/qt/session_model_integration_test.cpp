@@ -167,23 +167,20 @@ struct session_model_quality_integration_test_t : session_model_integration_test
         std::get<2>(profile.curves.configs).interpretation.value(GetParam());
     }
 
-    // applies the profile and takes its status through a successful save
-    auto apply_and_save() -> session_status_t
+    // applies the profile and returns its status
+    auto apply_profile() -> session_status_t
     {
         EXPECT_CALL(mock_io, apply(Field(&crv_control_apply_v1_t::attachment_id, selected_attachment.value)))
             .WillOnce(Return(io_result_t{}));
         auto status = session_status_t{};
         status.show_applied(sut.apply(device, profile).value());
-        status.show_saved();
         return status;
     }
 };
 
-TEST_P(session_model_quality_integration_test_t, converged_curve_reports_ordinary_success)
+TEST_P(session_model_quality_integration_test_t, converged_curve_has_nothing_to_report)
 {
-    auto expected = session_status_t{};
-    expected.show_saved();
-    EXPECT_EQ(apply_and_save(), expected);
+    EXPECT_EQ(apply_profile(), session_status_t{});
 }
 
 // The transition of this curve is much narrower than the minimum width, so only the segment around it is limited.
@@ -194,9 +191,9 @@ TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a
     smooth_gain.v_50.value(0.001);
     smooth_gain.elasticity.value(1000.0);
 
-    auto const status = apply_and_save();
+    auto const status = apply_profile();
 
-    EXPECT_EQ(status.message(), status_message_t{.text = "Configuration applied and saved."});
+    EXPECT_EQ(status.message(), status_message_t{});
     ASSERT_TRUE(status.diagnostic());
     EXPECT_EQ(status.diagnostic()->severity, status_severity_t::warning);
     EXPECT_THAT(status.diagnostic()->text.toStdString(),

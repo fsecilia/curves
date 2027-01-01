@@ -203,7 +203,6 @@ auto app_t::apply() -> void
     try
     {
         store_->save(model_root_);
-        session_view_->report_saved();
     }
     catch (std::bad_alloc const&)
     {

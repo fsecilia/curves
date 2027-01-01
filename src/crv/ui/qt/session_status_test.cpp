@@ -34,7 +34,6 @@ struct session_status_test_t : Test
     std::optional<status_message_t> const warning = quality_report_message(limited);
 
     status_message_t const empty{};
-    status_message_t const saved{.text = "Configuration applied and saved."};
 
     static auto unsaved(QString const& detail) -> status_message_t
     {
@@ -78,56 +77,33 @@ TEST_F(session_status_test_t, application_replaces_earlier_error)
     EXPECT_EQ(sut, session_status_t{});
 }
 
-TEST_F(session_status_test_t, limited_application_warns_before_saving)
+TEST_F(session_status_test_t, converged_application_says_nothing)
+{
+    sut.show_applied(converged);
+    EXPECT_EQ(sut, session_status_t{});
+}
+
+TEST_F(session_status_test_t, effective_application_informs)
+{
+    sut.show_applied(effective);
+    EXPECT_EQ(sut.diagnostic(), quality_report_message(effective));
+}
+
+TEST_F(session_status_test_t, limited_application_warns)
 {
     sut.show_applied(limited);
     EXPECT_EQ(sut.diagnostic(), warning);
 }
 
-TEST_F(session_status_test_t, limited_application_has_no_message_before_saving)
+TEST_F(session_status_test_t, limited_application_has_no_message)
 {
     sut.show_applied(limited);
     EXPECT_EQ(sut.message(), empty);
 }
 
 //
-// saving
+// failure to save
 //
-
-TEST_F(session_status_test_t, saving_reports_success)
-{
-    sut.show_applied(converged);
-    sut.show_saved();
-    EXPECT_EQ(sut.message(), saved);
-}
-
-TEST_F(session_status_test_t, saving_converged_application_has_no_diagnostic)
-{
-    sut.show_applied(converged);
-    sut.show_saved();
-    EXPECT_EQ(sut.diagnostic(), std::nullopt);
-}
-
-TEST_F(session_status_test_t, information_survives_saving)
-{
-    sut.show_applied(effective);
-    sut.show_saved();
-    EXPECT_EQ(sut.diagnostic(), quality_report_message(effective));
-}
-
-TEST_F(session_status_test_t, warning_survives_saving)
-{
-    sut.show_applied(limited);
-    sut.show_saved();
-    EXPECT_EQ(sut.diagnostic(), warning);
-}
-
-TEST_F(session_status_test_t, warning_does_not_change_outcome_of_saving)
-{
-    sut.show_applied(limited);
-    sut.show_saved();
-    EXPECT_EQ(sut.message(), saved);
-}
 
 TEST_F(session_status_test_t, warning_survives_save_failure)
 {
@@ -156,11 +132,7 @@ TEST_F(session_status_test_t, save_failure_without_detail_has_no_blank_line)
 
 struct session_status_replacement_test_t : session_status_test_t
 {
-    session_status_replacement_test_t()
-    {
-        sut.show_applied(limited);
-        sut.show_saved();
-    }
+    session_status_replacement_test_t() { sut.show_applied(limited); }
 };
 
 TEST_F(session_status_replacement_test_t, clear_removes_warning)
@@ -184,7 +156,6 @@ TEST_F(session_status_replacement_test_t, error_replaces_warning)
 TEST_F(session_status_replacement_test_t, converged_application_removes_warning)
 {
     sut.show_applied(converged);
-    sut.show_saved();
     EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
@@ -211,10 +182,18 @@ TEST_F(session_status_replacement_test_t, losing_selection_drops_warning)
     EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
-TEST_F(session_status_replacement_test_t, losing_selection_keeps_message)
+TEST_F(session_status_replacement_test_t, losing_selection_keeps_information)
 {
+    sut.show_info("note");
     sut.change_attachment(false);
-    EXPECT_EQ(sut.message(), saved);
+    EXPECT_EQ(sut.message(), status_message_t{.text = "note"});
+}
+
+TEST_F(session_status_replacement_test_t, selecting_attachment_clears_information)
+{
+    sut.show_info("note");
+    sut.change_attachment(true);
+    EXPECT_EQ(sut.message(), empty);
 }
 
 TEST_F(session_status_replacement_test_t, attachment_change_keeps_save_failure)

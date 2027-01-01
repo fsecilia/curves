@@ -31,12 +31,6 @@ auto session_status_t::show_applied(quality_report_t const& report) -> void
     diagnostic_ = quality_report_message(report);
 }
 
-auto session_status_t::show_saved() -> void
-{
-    message_ = {.text = QString::fromStdString(CRV_TR("Configuration applied and saved.")),
-        .severity = status_severity_t::info};
-}
-
 auto session_status_t::show_save_failure(QString const& detail) -> void
 {
     auto text

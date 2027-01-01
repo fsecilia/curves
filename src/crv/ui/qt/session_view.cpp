@@ -378,7 +378,7 @@ auto session_view_t::disable() -> bool
         return false;
     }
 
-    show_info(QString::fromStdString(CRV_TR("Acceleration disabled for the selected device.")));
+    set_status({});
     return true;
 }
 
@@ -429,13 +429,6 @@ auto session_view_t::present_control_error(pipeline::control::error_t const& err
         }
     }
     show_error(std::move(message));
-}
-
-auto session_view_t::report_saved() -> void
-{
-    auto next = status_;
-    next.show_saved();
-    set_status(std::move(next));
 }
 
 auto session_view_t::report_save_failure(QString const& detail) -> void
