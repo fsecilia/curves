@@ -16,11 +16,14 @@ namespace crv::qt {
 
 /// status of the live session, including the quality of the last applied curve
 ///
-/// The message says why the latest operation failed, or what the user has to do first. An operation that succeeds
-/// leaves it empty, because a confirmation would stay long after it stopped being news. The diagnostic describes the
-/// curve that the latest successful application sent to the selected attachment. It is kept apart from the message so
-/// that a failure to save does not lose it. Every other operation replaces both, so a diagnostic never outlives the
-/// application it describes.
+/// Each part lasts as long as what it describes:
+///
+/// - The message says why the latest operation failed, or what the user has to do first. An operation that succeeds
+///   leaves it empty, because a confirmation would stay long after it stopped being news.
+/// - The save failure says that the applied settings are not saved. Only saving makes that untrue, so it outlasts every
+///   other operation.
+/// - The diagnostic describes the curve that the latest successful application sent to the selected attachment. Every
+///   other operation drops it, so it never outlives the application it describes.
 class qt_ui_api session_status_t
 {
 public:
@@ -29,10 +32,15 @@ public:
     /// failure or request, with no text if there is neither
     auto message() const noexcept -> status_message_t const& { return message_; }
 
+    /// why the applied settings are not saved, if saving them failed
+    auto save_failure() const noexcept -> std::optional<status_message_t> const& { return save_failure_; }
+
     /// quality of the applied curve, if there is anything to say about it
     auto diagnostic() const noexcept -> std::optional<status_message_t> const& { return diagnostic_; }
 
+    /// drops everything but a save failure
     auto clear() -> void;
+
     auto show_info(QString text) -> void;
     auto show_error(QString text) -> void;
 
@@ -42,7 +50,10 @@ public:
     /// starts the status of a successful live application, which has not been saved yet
     auto show_applied(quality_report_t const& report) -> void;
 
-    /// reports that the applied configuration was not saved, and keeps its diagnostic
+    /// drops the failure of an earlier save
+    auto show_saved() -> void;
+
+    /// reports that the applied settings were not saved
     auto show_save_failure(QString const& detail) -> void;
 
     /// drops what described the previous attachment
@@ -64,6 +75,7 @@ private:
 
     status_message_t message_;
     bool blames_configuration_ = false;
+    std::optional<status_message_t> save_failure_;
     std::optional<status_message_t> diagnostic_;
 };
 

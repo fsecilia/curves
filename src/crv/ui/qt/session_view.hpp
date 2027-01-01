@@ -25,7 +25,7 @@ namespace crv::qt {
 // formats configuration compilation failures for the session status display
 qt_ui_api auto compiler_error_message(pipeline::configuration::compiler_t::error_t const& error) -> QString;
 
-/// formats the message and then the quality of the applied curve, each as its own paragraph
+/// formats the message, then a save failure, and then the quality of the applied curve, each as its own paragraph
 qt_ui_api auto session_status_markup(session_status_t const& status) -> QString;
 
 class qt_ui_api session_view_t : public QObject
@@ -52,6 +52,7 @@ public:
 
     auto apply(model::device_t const& device, model::profile_t const& profile) -> bool;
     auto disable() -> bool;
+    auto report_saved() -> void;
     auto report_save_failure(QString const& detail) -> void;
     auto report_configuration_changed() -> void;
 
@@ -67,6 +68,7 @@ private:
     auto present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void;
     auto present_control_error(pipeline::control::error_t const& error) -> void;
     auto set_status(session_status_t next) -> void;
+    auto clear_status() -> void;
     auto show_info(QString text) -> void;
     auto show_error(QString text) -> void;
     auto show_configuration_error(QString text) -> void;

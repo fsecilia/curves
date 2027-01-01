@@ -37,8 +37,7 @@ struct session_status_test_t : Test
 
     static auto unsaved(QString const& detail) -> status_message_t
     {
-        return {.text = "Live configuration was applied, but saving the authored settings failed." + detail,
-            .severity = status_severity_t::error};
+        return {.text = "The applied settings could not be saved." + detail, .severity = status_severity_t::error};
     }
 
     session_status_t sut;
@@ -116,15 +115,74 @@ TEST_F(session_status_test_t, save_failure_reports_detail)
 {
     sut.show_applied(limited);
     sut.show_save_failure("disk full");
-    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
+    EXPECT_EQ(sut.save_failure(), unsaved("\ndisk full"));
 }
 
 TEST_F(session_status_test_t, save_failure_without_detail_has_no_blank_line)
 {
     sut.show_applied(converged);
     sut.show_save_failure({});
-    EXPECT_EQ(sut.message(), unsaved({}));
+    EXPECT_EQ(sut.save_failure(), unsaved({}));
 }
+
+TEST_F(session_status_test_t, save_failure_is_not_a_message)
+{
+    sut.show_applied(converged);
+    sut.show_save_failure("disk full");
+    EXPECT_EQ(sut.message(), empty);
+}
+
+TEST_F(session_status_test_t, saving_clears_earlier_save_failure)
+{
+    sut.show_save_failure("disk full");
+    sut.show_applied(converged);
+    sut.show_saved();
+    EXPECT_EQ(sut, session_status_t{});
+}
+
+TEST_F(session_status_test_t, saving_keeps_warning)
+{
+    sut.show_applied(limited);
+    sut.show_saved();
+    EXPECT_EQ(sut.diagnostic(), warning);
+}
+
+TEST_F(session_status_test_t, later_save_failure_replaces_earlier_one)
+{
+    sut.show_save_failure("disk full");
+    sut.show_save_failure("read only");
+    EXPECT_EQ(sut.save_failure(), unsaved("\nread only"));
+}
+
+struct save_failure_case_t
+{
+    char const* name;
+    void (*operate)(session_status_t& status);
+};
+
+struct session_status_save_failure_test_t : session_status_test_t, WithParamInterface<save_failure_case_t>
+{};
+
+// nothing here saves the settings
+TEST_P(session_status_save_failure_test_t, outlasts_operation)
+{
+    sut.show_save_failure("disk full");
+    GetParam().operate(sut);
+    EXPECT_EQ(sut.save_failure(), unsaved("\ndisk full"));
+}
+
+save_failure_case_t const save_failure_cases[] = {
+    {"clear", [](session_status_t& status) { status.clear(); }},
+    {"info", [](session_status_t& status) { status.show_info("note"); }},
+    {"error", [](session_status_t& status) { status.show_error("failure"); }},
+    {"configuration_error", [](session_status_t& status) { status.show_configuration_error("invalid"); }},
+    {"application", [](session_status_t& status) { status.show_applied({}); }},
+    {"configuration_change", [](session_status_t& status) { status.change_configuration(); }},
+    {"another_attachment", [](session_status_t& status) { status.change_attachment(true); }},
+    {"lost_selection", [](session_status_t& status) { status.change_attachment(false); }},
+};
+INSTANTIATE_TEST_SUITE_P(operations, session_status_save_failure_test_t, ValuesIn(save_failure_cases),
+    test_name_generator_t<save_failure_case_t>{});
 
 //
 // replacement
@@ -218,14 +276,6 @@ TEST_F(session_status_configuration_test_t, change_keeps_later_device_error)
     EXPECT_EQ(sut.message(), (status_message_t{.text = "failure", .severity = status_severity_t::error}));
 }
 
-TEST_F(session_status_configuration_test_t, change_keeps_later_save_failure)
-{
-    sut.show_configuration_error("invalid");
-    sut.show_save_failure("disk full");
-    sut.change_configuration();
-    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
-}
-
 TEST_F(session_status_configuration_test_t, change_keeps_information)
 {
     sut.show_info("note");
@@ -268,13 +318,6 @@ TEST_F(session_status_replacement_test_t, selecting_attachment_clears_informatio
     sut.show_info("note");
     sut.change_attachment(true);
     EXPECT_EQ(sut.message(), empty);
-}
-
-TEST_F(session_status_replacement_test_t, attachment_change_keeps_save_failure)
-{
-    sut.show_save_failure("disk full");
-    sut.change_attachment(true);
-    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
 }
 
 TEST_F(session_status_replacement_test_t, attachment_change_drops_warning_after_save_failure)

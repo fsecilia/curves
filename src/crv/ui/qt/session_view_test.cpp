@@ -69,7 +69,16 @@ TEST_F(session_status_markup_test_t, shows_save_failure_before_diagnostic)
     status.show_save_failure("disk full");
 
     EXPECT_EQ(session_status_markup(status),
-        status_message_markup(status.message()) + status_message_markup(*status.diagnostic()));
+        status_message_markup(*status.save_failure()) + status_message_markup(*status.diagnostic()));
+}
+
+TEST_F(session_status_markup_test_t, shows_message_before_save_failure)
+{
+    status.show_save_failure("disk full");
+    status.show_error("failure");
+
+    EXPECT_EQ(session_status_markup(status),
+        status_message_markup(status.message()) + status_message_markup(*status.save_failure()));
 }
 
 struct bypass_message_case_t

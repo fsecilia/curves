@@ -37,12 +37,16 @@ auto session_status_t::show_applied(quality_report_t const& report) -> void
     diagnostic_ = quality_report_message(report);
 }
 
+auto session_status_t::show_saved() -> void
+{
+    save_failure_.reset();
+}
+
 auto session_status_t::show_save_failure(QString const& detail) -> void
 {
-    auto text
-        = QString::fromStdString(CRV_TR("Live configuration was applied, but saving the authored settings failed."));
+    auto text = QString::fromStdString(CRV_TR("The applied settings could not be saved."));
     if (!detail.isEmpty()) text += "\n" + detail;
-    set_message(std::move(text), status_severity_t::error);
+    save_failure_ = {.text = std::move(text), .severity = status_severity_t::error};
 }
 
 auto session_status_t::change_attachment(bool has_selection) -> void

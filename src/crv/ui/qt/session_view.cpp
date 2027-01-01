@@ -242,6 +242,7 @@ auto compiler_error_message(compiler_error_t const& error) -> QString
 auto session_status_markup(session_status_t const& status) -> QString
 {
     auto result = status_message_markup(status.message());
+    if (auto const& failure = status.save_failure()) { result += status_message_markup(*failure); }
     if (auto const& diagnostic = status.diagnostic()) { result += status_message_markup(*diagnostic); }
     return result;
 }
@@ -348,7 +349,7 @@ auto session_view_t::refresh() -> void
         show_info(QString::fromStdString(CRV_TR("Select a live device to enable Apply and Disable.")));
         return;
     }
-    set_status({});
+    clear_status();
 }
 
 auto session_view_t::selectAttachment(int index) -> void
@@ -378,7 +379,7 @@ auto session_view_t::disable() -> bool
         return false;
     }
 
-    set_status({});
+    clear_status();
     return true;
 }
 
@@ -431,6 +432,13 @@ auto session_view_t::present_control_error(pipeline::control::error_t const& err
     show_error(std::move(message));
 }
 
+auto session_view_t::report_saved() -> void
+{
+    auto next = status_;
+    next.show_saved();
+    set_status(std::move(next));
+}
+
 auto session_view_t::report_save_failure(QString const& detail) -> void
 {
     auto next = status_;
@@ -450,6 +458,13 @@ auto session_view_t::set_status(session_status_t next) -> void
     if (status_ == next) return;
     status_ = std::move(next);
     emit statusChanged();
+}
+
+auto session_view_t::clear_status() -> void
+{
+    auto next = status_;
+    next.clear();
+    set_status(std::move(next));
 }
 
 auto session_view_t::show_info(QString text) -> void
