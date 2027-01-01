@@ -8,12 +8,12 @@ Curves is a kernel-mode input handler that controls mouse sensitivity with mouse
 
 In everyday use, mouse sensitivity describes how much the cursor moves when you move the mouse. Curves uses engineering terminology when describing acceleration curves:
 
-- **Gain** is the multiplier applied to mouse movement at a given input speed. This is the slope of the line secant to the transfer function.
-- **Sensitivity** describes how much the output speed changes when the input speed changes slightly. This is the slope of the line tangent to the transfer function.
+- **Gain** is the multiplier applied to mouse movement at a given input speed.
+- **Sensitivity** describes how much the output speed changes when the input speed changes slightly.
 
-For input speed `v` and output speed `T(v)`, gain is `T(v) / v` and sensitivity is the slope `T'(v)`.
+For input speed `v` and output speed `T(v)`, gain is `T(v) / v` and sensitivity is `T'(v)`. More precisely, gain is the slope of the secant line from the origin through `(v, T(v))`, and sensitivity is the slope of the line tangent to `T(v)` at `(v, T(v))`.
 
-These terms are reversed in [Raw Accel](https://github.com/RawAccelOfficial/rawaccel/blob/master/doc/Guide.md): its sensitivity is our gain, and its gain is our sensitivity. Raw Accel's Gain interpretation therefore corresponds to Curves' Sensitivity interpretation.
+[Raw Accel](https://github.com/RawAccelOfficial/rawaccel/blob/master/doc/Guide.md) uses "sensitivity" conventionally, describing what we call gain, and uses "gain" to describe what we call sensitivity. The terms are reversed. Raw Accel's Gain interpretation corresponds to Curves' Sensitivity interpretation.
 
 The interpretation setting determines which quantity the configured curve describes. Both quantities are shown in the graph.
 
