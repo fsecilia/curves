@@ -406,7 +406,7 @@ auto session_view_t::apply(model::device_t const& device, model::profile_t const
 auto session_view_t::present_apply_error(session_model_t::apply_result_t::error_type const& error) -> void
 {
     std::visit(overloaded_t{
-                   [&](compiler_error_t const& detail) { show_error(compiler_error_message(detail)); },
+                   [&](compiler_error_t const& detail) { show_configuration_error(compiler_error_message(detail)); },
                    [&](pipeline::control::error_t const& detail) { present_control_error(detail); },
                },
         error);
@@ -438,6 +438,13 @@ auto session_view_t::report_save_failure(QString const& detail) -> void
     set_status(std::move(next));
 }
 
+auto session_view_t::report_configuration_changed() -> void
+{
+    auto next = status_;
+    next.change_configuration();
+    set_status(std::move(next));
+}
+
 auto session_view_t::set_status(session_status_t next) -> void
 {
     if (status_ == next) return;
@@ -456,6 +463,13 @@ auto session_view_t::show_error(QString text) -> void
 {
     auto next = status_;
     next.show_error(std::move(text));
+    set_status(std::move(next));
+}
+
+auto session_view_t::show_configuration_error(QString text) -> void
+{
+    auto next = status_;
+    next.show_configuration_error(std::move(text));
     set_status(std::move(next));
 }
 

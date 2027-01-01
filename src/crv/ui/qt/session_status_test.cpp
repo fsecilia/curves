@@ -167,6 +167,80 @@ TEST_F(session_status_replacement_test_t, later_warning_replaces_earlier_one)
 }
 
 //
+// configuration changes
+//
+
+struct session_status_configuration_test_t : session_status_test_t
+{
+    status_message_t const invalid{.text = "invalid", .severity = status_severity_t::error};
+};
+
+TEST_F(session_status_configuration_test_t, shows_configuration_error)
+{
+    sut.show_configuration_error("invalid");
+    EXPECT_EQ(sut.message(), invalid);
+}
+
+TEST_F(session_status_configuration_test_t, change_clears_configuration_error)
+{
+    sut.show_configuration_error("invalid");
+    sut.change_configuration();
+    EXPECT_EQ(sut, session_status_t{});
+}
+
+TEST_F(session_status_configuration_test_t, attachment_change_keeps_configuration_error)
+{
+    sut.show_configuration_error("invalid");
+    sut.change_attachment(true);
+    EXPECT_EQ(sut.message(), invalid);
+}
+
+TEST_F(session_status_configuration_test_t, change_clears_configuration_error_after_attachment_change)
+{
+    sut.show_configuration_error("invalid");
+    sut.change_attachment(true);
+    sut.change_configuration();
+    EXPECT_EQ(sut, session_status_t{});
+}
+
+TEST_F(session_status_configuration_test_t, application_replaces_configuration_error)
+{
+    sut.show_configuration_error("invalid");
+    sut.show_applied(converged);
+    EXPECT_EQ(sut, session_status_t{});
+}
+
+TEST_F(session_status_configuration_test_t, change_keeps_later_device_error)
+{
+    sut.show_configuration_error("invalid");
+    sut.show_error("failure");
+    sut.change_configuration();
+    EXPECT_EQ(sut.message(), (status_message_t{.text = "failure", .severity = status_severity_t::error}));
+}
+
+TEST_F(session_status_configuration_test_t, change_keeps_later_save_failure)
+{
+    sut.show_configuration_error("invalid");
+    sut.show_save_failure("disk full");
+    sut.change_configuration();
+    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
+}
+
+TEST_F(session_status_configuration_test_t, change_keeps_information)
+{
+    sut.show_info("note");
+    sut.change_configuration();
+    EXPECT_EQ(sut.message(), status_message_t{.text = "note"});
+}
+
+TEST_F(session_status_configuration_test_t, change_keeps_quality_of_applied_curve)
+{
+    sut.show_applied(limited);
+    sut.change_configuration();
+    EXPECT_EQ(sut.diagnostic(), warning);
+}
+
+//
 // attachment changes
 //
 

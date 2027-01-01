@@ -36,6 +36,9 @@ public:
     auto show_info(QString text) -> void;
     auto show_error(QString text) -> void;
 
+    /// reports that the configuration itself is why an operation failed
+    auto show_configuration_error(QString text) -> void;
+
     /// starts the status of a successful live application, which has not been saved yet
     auto show_applied(quality_report_t const& report) -> void;
 
@@ -47,12 +50,20 @@ public:
     /// Errors remain until another operation replaces them. Other messages remain only while nothing is selected.
     auto change_attachment(bool has_selection) -> void;
 
+    /// drops an error that blames the configuration as it was before an edit
+    ///
+    /// Everything else remains, because an edit does not affect the device or what was saved.
+    auto change_configuration() -> void;
+
     auto operator==(session_status_t const&) const noexcept -> bool = default;
 
 private:
     auto replace(QString text, status_severity_t severity) -> void;
 
+    auto set_message(QString text, status_severity_t severity) -> void;
+
     status_message_t message_;
+    bool blames_configuration_ = false;
     std::optional<status_message_t> diagnostic_;
 };
 

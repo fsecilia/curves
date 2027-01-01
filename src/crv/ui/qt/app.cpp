@@ -236,7 +236,7 @@ auto app_t::set_active_curve(int index) -> void
             if (cur == command_param.value()) return;
             load_active_curve_model();
             emit activeCurveChanged();
-            update_curve_preview();
+            on_configuration_changed();
         });
 }
 
@@ -285,10 +285,16 @@ auto app_t::update_dpi_state() -> void
     emit dpiConfiguredChanged();
 }
 
+auto app_t::on_configuration_changed() -> void
+{
+    session_view_->report_configuration_changed();
+    update_curve_preview();
+}
+
 auto app_t::on_model_changed(QString path, QVariant const&) -> void
 {
     if (path == "dpi") update_dpi_state();
-    update_curve_preview();
+    on_configuration_changed();
 }
 
 } // namespace crv

@@ -53,6 +53,7 @@ public:
     auto apply(model::device_t const& device, model::profile_t const& profile) -> bool;
     auto disable() -> bool;
     auto report_save_failure(QString const& detail) -> void;
+    auto report_configuration_changed() -> void;
 
 signals:
     void attachmentsChanged();
@@ -68,6 +69,7 @@ private:
     auto set_status(session_status_t next) -> void;
     auto show_info(QString text) -> void;
     auto show_error(QString text) -> void;
+    auto show_configuration_error(QString text) -> void;
 
     session_model_t model_;
     session_status_t status_;
