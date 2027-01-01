@@ -20,8 +20,8 @@
 
 namespace crv::pipeline::configuration::construction {
 
-template <std::floating_point t_scalar_t, is_fixed t_x_t, typename shaping_error_t, typename curve_error_t,
-    typename admission_error_t>
+template <std::floating_point t_scalar_t, is_fixed t_x_t, typename shaping_error_t, typename input_shaping_error_t,
+    typename curve_error_t, typename admission_error_t>
 struct gain_compilation_error_t
 {
     using scalar_t = t_scalar_t;
@@ -30,7 +30,7 @@ struct gain_compilation_error_t
     using thrown_diagnostics_t
         = join_diagnostics_t<target_construction_diagnostics_t<scalar_t>, gain_fitting_diagnostics_t<scalar_t, x_t>>;
     using detail_t = thrown_diagnostics_t::template variant_t<shaping_error_t, spline::spline_construction_error_t<x_t>,
-        curve_error_t, admission_error_t>;
+        input_shaping_error_t, curve_error_t, admission_error_t>;
 
     detail_t detail;
 
@@ -51,7 +51,8 @@ template <typename t_spline_policy_t, typename t_target_builder_t, typename t_ga
     using scalar_t = spline_policy_t::scalar_t;
     using x_t = spline_policy_t::x_t;
     using error_t = gain_compilation_error_t<scalar_t, x_t, typename target_builder_t::shaping_error_t,
-        typename target_builder_t::curve_error_t, typename target_builder_t::admission_error_t>;
+        typename target_builder_t::input_shaping_error_t, typename target_builder_t::curve_error_t,
+        typename target_builder_t::admission_error_t>;
     using spline_report_t = spline_policy_t::refinement_report_t;
     using quality_report_t = gain_quality_report_t<spline_report_t>;
     using result_t = std::expected<quality_report_t, error_t>;

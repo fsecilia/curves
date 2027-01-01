@@ -12,6 +12,7 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/curves.hpp>
@@ -73,6 +74,7 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     using x_t = spline_policy_t::x_t;
     using gain_t = pipeline_t::gain_t;
     using target_gain_t = std::function<scalar_t(scalar_t)>;
+    using common_input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using critical_point_builder_t
@@ -90,9 +92,10 @@ struct pipeline_compiler_gain_accuracy_test_t : pipeline_compiler_integration_te
     template <typename curve_config_t> static auto build_target_gain(curve_config_t const& config) -> target_gain_t
     {
         auto curve = model::authored_curve_factory_t<scalar_t>{}(config.specific).value();
+        auto input_shaped = common_input_builder_t{}(std::move(curve), config.common).value();
         auto const shape_curve
             = common_output_builder_t{.negative_output_tolerance = spline_policy_t::spline_gain_tolerance};
-        auto shaped = shape_curve(shaping::curve_evaluator_t{std::move(curve)}, config.common, domain_end);
+        auto shaped = shape_curve(shaping::curve_evaluator_t{std::move(input_shaped)}, config.common, domain_end);
         if (!shaped) return {};
 
         switch (config.interpretation.value())

@@ -31,6 +31,10 @@ struct interpreted_target_builder_test_t : Test
     {
         rejected,
     };
+    enum class input_shaping_error_t
+    {
+        rejected,
+    };
     enum class shaping_error_t
     {
         rejected,
@@ -69,7 +73,8 @@ struct interpreted_target_builder_test_t : Test
         scalar_t level;
         interpretation_t interpretation;
     };
-    using curve_result_t = std::variant<built_curve_t, admission_error_t, curve_error_t, shaping_error_t>;
+    using curve_result_t
+        = std::variant<built_curve_t, admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
 
     struct mock_curve_builder_t
     {
@@ -83,8 +88,9 @@ struct interpreted_target_builder_test_t : Test
     {
         using admission_error_t = interpreted_target_builder_test_t::admission_error_t;
         using curve_error_t = interpreted_target_builder_test_t::curve_error_t;
+        using input_shaping_error_t = interpreted_target_builder_test_t::input_shaping_error_t;
         using shaping_error_t = interpreted_target_builder_test_t::shaping_error_t;
-        using error_t = std::variant<admission_error_t, curve_error_t, shaping_error_t>;
+        using error_t = std::variant<admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
 
         mock_curve_builder_t* mock;
 
@@ -227,6 +233,7 @@ struct interpreted_target_builder_test_t : Test
 
         auto operator()(admission_error_t error) -> int_t { return mock->call(error); }
         auto operator()(curve_error_t error) -> int_t { return mock->call(error); }
+        auto operator()(input_shaping_error_t error) -> int_t { return mock->call(error); }
         auto operator()(shaping_error_t error) -> int_t { return mock->call(error); }
     };
 
@@ -424,6 +431,7 @@ TEST_P(interpreted_target_builder_curve_failure_test_t, stops_before_critical_po
 INSTANTIATE_TEST_SUITE_P(errors, interpreted_target_builder_curve_failure_test_t,
     Values(interpreted_target_builder_test_t::admission_error_t::rejected,
         interpreted_target_builder_test_t::curve_error_t::rejected,
+        interpreted_target_builder_test_t::input_shaping_error_t::rejected,
         interpreted_target_builder_test_t::shaping_error_t::rejected));
 
 TEST_F(interpreted_target_builder_test_t, failure_continuation_can_accept_any_error_as_one_type)

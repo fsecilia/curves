@@ -15,6 +15,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline/configuration/target_composition.hpp>
@@ -37,6 +38,7 @@ using target_scalar_t = pipeline::configuration::target_composition_t::scalar_t;
 // authored config
 qt_ui_api auto target_diagnostic_message(model::construction::curve_admission_error_t error) -> QString;
 qt_ui_api auto target_diagnostic_message(model::authored_curve_error_t const& error) -> QString;
+qt_ui_api auto target_diagnostic_message(model::construction::common_input_error_t error) -> QString;
 qt_ui_api auto target_diagnostic_message(model::construction::common_output_error_t error) -> QString;
 
 // shaped curve

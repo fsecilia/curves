@@ -21,11 +21,13 @@ namespace crv::pipeline::configuration::construction {
 /// describes why an authored curve has no mathematical target
 ///
 /// These are the errors that the compiler can report before it starts to fit a spline.
-template <std::floating_point scalar_t, typename admission_error_t, typename curve_error_t, typename shaping_error_t>
+template <std::floating_point scalar_t, typename admission_error_t, typename curve_error_t,
+    typename input_shaping_error_t, typename shaping_error_t>
 struct target_construction_error_t
 {
     using thrown_diagnostics_t = target_construction_diagnostics_t<scalar_t>;
-    using detail_t = thrown_diagnostics_t::template variant_t<admission_error_t, curve_error_t, shaping_error_t>;
+    using detail_t = thrown_diagnostics_t::template variant_t<admission_error_t, curve_error_t, input_shaping_error_t,
+        shaping_error_t>;
 
     detail_t detail;
 
@@ -49,7 +51,8 @@ struct retained_target_builder_t
     using scalar_t = spline_policy_t::scalar_t;
     using product_t = std::shared_ptr<retained_target_t<spline_policy_t> const>;
     using error_t = target_construction_error_t<scalar_t, typename target_builder_t::admission_error_t,
-        typename target_builder_t::curve_error_t, typename target_builder_t::shaping_error_t>;
+        typename target_builder_t::curve_error_t, typename target_builder_t::input_shaping_error_t,
+        typename target_builder_t::shaping_error_t>;
     using result_t = std::expected<product_t, error_t>;
 
     // This domain end can bound a partition. The target builder cannot reject it, so domain_end_error_t is not a

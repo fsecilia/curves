@@ -14,6 +14,7 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
@@ -89,6 +90,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     using spline_policy_t = spline::default_spline_policy_t<scalar_t, spline::prod_pipeline_config_t>;
     using x_t = spline_policy_t::x_t;
     using curve_factory_t = model::authored_curve_factory_t<scalar_t>;
+    using common_input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
@@ -100,7 +102,7 @@ struct gain_compiler_synthetic_curve_test_t : Test
     // builds a curve from a valid config as production does, except for how it is shaped
     template <typename output_builder_t>
     using curve_builder_t = model::construction::authored_curve_builder_t<scalar_t,
-        model::construction::curve_admitter_t, curve_factory_t, output_builder_t>;
+        model::construction::curve_admitter_t, curve_factory_t, common_input_builder_t, output_builder_t>;
 
     // replaces the configured curve, then shapes the synthetic one as production does
     struct synthetic_curve_builder_t
@@ -153,7 +155,12 @@ struct gain_compiler_synthetic_curve_test_t : Test
 
     sut_t const sut{
         .build_target = {
-            .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.evaluator = &evaluator}},
+            .build_curve = {
+                .admit_curves = {},
+                .create_curve = {},
+                .shape_input = {},
+                .shape_curve = {.evaluator = &evaluator},
+            },
             .build_critical_points = {},
             .build_gain_target = {},
             .build_sensitivity_target = {
@@ -499,7 +506,12 @@ struct gain_compiler_unvalidated_curve_test_t : gain_compiler_synthetic_curve_te
 
     unvalidated_sut_t const unvalidated_sut{
         .build_target = {
-            .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.evaluator = &evaluator}},
+            .build_curve = {
+                .admit_curves = {},
+                .create_curve = {},
+                .shape_input = {},
+                .shape_curve = {.evaluator = &evaluator},
+            },
             .build_critical_points = sut.build_target.build_critical_points,
             .build_gain_target = sut.build_target.build_gain_target,
             .build_sensitivity_target = sut.build_target.build_sensitivity_target,
@@ -725,7 +737,12 @@ struct gain_compiler_quality_session_test_t : gain_compiler_session_test_t, With
 
     zero_tolerance_sut_t const zero_tolerance_sut{
         .build_target = {
-            .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.evaluator = &evaluator}},
+            .build_curve = {
+                .admit_curves = {},
+                .create_curve = {},
+                .shape_input = {},
+                .shape_curve = {.evaluator = &evaluator},
+            },
             .build_critical_points = {},
             .build_gain_target = {},
             .build_sensitivity_target = sut.build_target.build_sensitivity_target,
@@ -1275,8 +1292,12 @@ struct gain_compiler_steep_curve_test_t : gain_compiler_synthetic_curve_test_t
 
         auto const curve_sut = curve_sut_t<curve_t>{
             .build_target = {
-                .build_curve
-                = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.curve = {.curve = curve, .knots = knots}}},
+                .build_curve = {
+                    .admit_curves = {},
+                    .create_curve = {},
+                    .shape_input = {},
+                    .shape_curve = {.curve = {.curve = curve, .knots = knots}},
+                },
                 .build_critical_points = sut.build_target.build_critical_points,
                 .build_gain_target = sut.build_target.build_gain_target,
                 .build_sensitivity_target = sut.build_target.build_sensitivity_target,

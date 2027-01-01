@@ -81,8 +81,9 @@ struct gain_compiler_integration_fixture_t : test::gain_compiler_fixture_t
     {
         using admission_error_t = gain_compiler_integration_fixture_t::admission_error_t;
         using curve_error_t = gain_compiler_integration_fixture_t::curve_error_t;
+        using input_shaping_error_t = gain_compiler_integration_fixture_t::input_shaping_error_t;
         using shaping_error_t = gain_compiler_integration_fixture_t::shaping_error_t;
-        using error_t = std::variant<admission_error_t, curve_error_t, shaping_error_t>;
+        using error_t = std::variant<admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
         mock_curve_builder_t* mock;
 
         auto operator()(model::curves_t const& curves, scalar_t domain_end, auto&& consume, auto&&) const

@@ -14,6 +14,7 @@
 #include <crv/curves/synchronous/synchronous_config.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
@@ -45,6 +46,7 @@ struct onset_fade_integration_test_t : Test
     using scalar_t = spline_policy_t::scalar_t;
     using interpretation_t = curves::curve_interpretation_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
+    using common_input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using fade_t = shaping::transforms::onset_fade_t<scalar_t>;
     using input_affine_t = shaping::transforms::input_affine_t<scalar_t>;
@@ -72,7 +74,7 @@ struct onset_fade_integration_test_t : Test
     {
         using curve_builder_t
             = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
-                model::authored_curve_factory_t<scalar_t>, composed_curve_builder_t<curve_t>>;
+                model::authored_curve_factory_t<scalar_t>, common_input_builder_t, composed_curve_builder_t<curve_t>>;
         using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
             model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
                 model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>,
@@ -83,7 +85,12 @@ struct onset_fade_integration_test_t : Test
 
         auto const compile = gain_compiler_t{
             .build_target = {
-                .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {std::move(curve)}},
+                .build_curve = {
+                    .admit_curves = {},
+                    .create_curve = {},
+                    .shape_input = {},
+                    .shape_curve = {std::move(curve)},
+                },
                 .build_critical_points = {},
                 .build_gain_target = {},
                 .build_sensitivity_target = {

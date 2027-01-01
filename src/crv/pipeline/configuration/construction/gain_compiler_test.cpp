@@ -25,7 +25,7 @@ struct gain_compiler_test_t : test::gain_compiler_fixture_t
 
     // what the target builder passes to the compiler, by whichever continuation it chooses
     using target_builder_result_t
-        = std::variant<interpreted_target_t, admission_error_t, curve_error_t, shaping_error_t>;
+        = std::variant<interpreted_target_t, admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
 
     struct mock_target_builder_t
     {
@@ -39,6 +39,7 @@ struct gain_compiler_test_t : test::gain_compiler_fixture_t
     {
         using admission_error_t = gain_compiler_test_t::admission_error_t;
         using curve_error_t = gain_compiler_test_t::curve_error_t;
+        using input_shaping_error_t = gain_compiler_test_t::input_shaping_error_t;
         using shaping_error_t = gain_compiler_test_t::shaping_error_t;
         mock_target_builder_t* mock;
 
@@ -146,6 +147,7 @@ curve_failure_case_t const curve_failure_cases[] = {
     curve_failure("admission", model::construction::curve_admission_error_t::unsupported_shaping),
     curve_failure("curve", model::authored_curve_error_t{curves::synchronous_error_t::derived_parameter_not_finite}),
     curve_failure("authored_parameter", model::authored_curve_error_t{curves::authored_parameter_error_t{"gamma"}}),
+    curve_failure("input_shaping", model::construction::common_input_error_t::input_scale_not_finite),
     curve_failure("shaping", model::construction::common_output_error_t::output_scale_not_finite),
 };
 INSTANTIATE_TEST_SUITE_P(errors, gain_compiler_curve_failure_test_t, ValuesIn(curve_failure_cases),
@@ -256,8 +258,8 @@ thrown_diagnostic_case_t const thrown_diagnostic_cases[] = {
 INSTANTIATE_TEST_SUITE_P(errors, gain_compiler_thrown_diagnostic_test_t, ValuesIn(thrown_diagnostic_cases),
     test_name_generator_t<thrown_diagnostic_case_t>{});
 
-// 4 errors are returned and 10 are thrown
-static_assert(std::variant_size_v<gain_compiler_test_t::detail_t> == 14, "add a case for the new error");
+// 5 errors are returned and 10 are thrown
+static_assert(std::variant_size_v<gain_compiler_test_t::detail_t> == 15, "add a case for the new error");
 
 //
 // exceptions that the compiler does not expect

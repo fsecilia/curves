@@ -25,7 +25,10 @@ namespace crv::model::construction {
 /// target builder continues from it. The preview still builds only the mathematical curve, until it can keep an
 /// interpreted target. The stages run in this order:
 ///
-///     admission -> mathematical curve -> checked evaluation -> output shaping -> consumer
+///     admission -> mathematical curve -> input shaping -> checked evaluation -> output shaping -> consumer
+///
+/// Input shaping runs on the unchecked curve, because checked evaluation does not forward evaluation from a logarithm.
+/// The check then sees the composed curve and reports failures at the physical input.
 ///
 /// Which type of curve results depends on the config, so it is not known until runtime. The builder therefore does not
 /// return the curve. It calls the consumer from inside the branch that knows the concrete type. The consumer is
@@ -36,26 +39,29 @@ namespace crv::model::construction {
 /// stage. Evaluating the curve during output shaping can also throw curve_evaluation_exception_t, which passes through
 /// before either continuation runs.
 template <std::floating_point t_scalar_t, typename t_curve_admitter_t, typename t_curve_factory_t,
-    typename t_output_builder_t>
+    typename t_input_builder_t, typename t_output_builder_t>
 struct authored_curve_builder_t
 {
     using scalar_t = t_scalar_t;
     using curve_admitter_t = t_curve_admitter_t;
     using curve_factory_t = t_curve_factory_t;
+    using input_builder_t = t_input_builder_t;
     using output_builder_t = t_output_builder_t;
 
     using admission_error_t = curve_admitter_t::error_t;
     using curve_error_t = curve_factory_t::error_t;
+    using input_shaping_error_t = input_builder_t::error_t;
     using shaping_error_t = output_builder_t::error_t;
 
     /// holds an error from any stage, for a consumer that does not handle each type separately
-    using error_t = std::variant<admission_error_t, curve_error_t, shaping_error_t>;
+    using error_t = std::variant<admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
 
     /// names what a failure continuation returns, which is also what the consumer must return
     template <typename fail_t> using result_t = std::invoke_result_t<fail_t&, admission_error_t>;
 
     [[no_unique_address]] curve_admitter_t admit_curves;
     [[no_unique_address]] curve_factory_t create_curve;
+    [[no_unique_address]] input_builder_t shape_input;
     [[no_unique_address]] output_builder_t shape_curve;
 
     /// builds a curve that is usable over [0, domain_end]
@@ -64,7 +70,7 @@ struct authored_curve_builder_t
     /// \param fail called as fail(error) with the unconverted error type of the stage that failed
     template <typename consume_t, typename fail_t>
         requires std::invocable<fail_t&, admission_error_t> && std::invocable<fail_t&, curve_error_t>
-        && std::invocable<fail_t&, shaping_error_t>
+        && std::invocable<fail_t&, input_shaping_error_t> && std::invocable<fail_t&, shaping_error_t>
     [[nodiscard]] auto operator()(curves_t const& curves, scalar_t domain_end, consume_t&& consume, fail_t&& fail) const
         -> result_t<fail_t>
     {
@@ -84,7 +90,11 @@ private:
         auto curve = create_curve(config.specific);
         if (!curve) return fail(std::move(curve).error());
 
-        auto shaped_curve = shape_curve(shaping::curve_evaluator_t{*std::move(curve)}, config.common, domain_end);
+        auto input_shaped_curve = shape_input(*std::move(curve), config.common);
+        if (!input_shaped_curve) return fail(std::move(input_shaped_curve).error());
+
+        auto shaped_curve
+            = shape_curve(shaping::curve_evaluator_t{*std::move(input_shaped_curve)}, config.common, domain_end);
         if (!shaped_curve) return fail(std::move(shaped_curve).error());
 
         return consume(*std::move(shaped_curve), config.interpretation.value());

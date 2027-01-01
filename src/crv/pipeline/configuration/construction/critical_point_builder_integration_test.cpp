@@ -13,6 +13,7 @@
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
@@ -52,6 +53,7 @@ struct critical_point_builder_integration_test_t : Test
     using sensitivity_target_builder_t = target::monotone_sensitivity_curve_target_builder_t<antiderivative_factory_t>;
     using spline_factory_t
         = spline::spline_factory_t<spline_policy_t, spline::spline_generator_factory_t<spline_policy_t>>;
+    using common_input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
 
     static constexpr auto domain_end = scalar_t{spline_policy_t::domain_end};
@@ -79,7 +81,7 @@ struct critical_point_builder_integration_test_t : Test
     template <typename curve_t>
     using curve_builder_t
         = model::construction::authored_curve_builder_t<scalar_t, model::construction::curve_admitter_t,
-            model::authored_curve_factory_t<scalar_t>, injected_curve_builder_t<curve_t>>;
+            model::authored_curve_factory_t<scalar_t>, common_input_builder_t, injected_curve_builder_t<curve_t>>;
 
     template <typename curve_t>
     using gain_compiler_t = construction::gain_compiler_t<spline_policy_t,
@@ -103,7 +105,12 @@ struct critical_point_builder_integration_test_t : Test
     {
         auto const compile_gain = gain_compiler_t<curve_t>{
             .build_target = {
-                .build_curve = {.admit_curves = {}, .create_curve = {}, .shape_curve = {.curve = std::move(curve)}},
+                .build_curve = {
+                    .admit_curves = {},
+                    .create_curve = {},
+                    .shape_input = {},
+                    .shape_curve = {.curve = std::move(curve)},
+                },
                 .build_critical_points = {},
                 .build_gain_target = {},
                 .build_sensitivity_target = make_sensitivity_target_builder(),

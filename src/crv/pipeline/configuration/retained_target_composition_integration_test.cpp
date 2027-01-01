@@ -387,7 +387,8 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
     template <typename curve_t>
     using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t,
         model::construction::authored_curve_builder_t<scalar_t, production_curve_builder_t::curve_admitter_t,
-            injected_curve_factory_t<curve_t>, production_curve_builder_t::output_builder_t>,
+            injected_curve_factory_t<curve_t>, production_curve_builder_t::input_builder_t,
+            production_curve_builder_t::output_builder_t>,
         production_target_builder_t::critical_point_builder_t, production_target_builder_t::gain_target_builder_t,
         production_target_builder_t::sensitivity_target_builder_t>;
 
@@ -410,6 +411,7 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
             .build_curve = {
                 .admit_curves = production.build_curve.admit_curves,
                 .create_curve = {std::move(curve)},
+                .shape_input = production.build_curve.shape_input,
                 .shape_curve = production.build_curve.shape_curve,
             },
             .build_critical_points = production.build_critical_points,
@@ -863,6 +865,7 @@ TEST_P(retained_target_isolated_defect_test_t, target_is_still_usable_after_eval
     EXPECT_TRUE(retained->compile_gain(gain));
 }
 
+// the curve is nested in its input scale, which checks its points before it maps them
 TEST_P(retained_target_isolated_defect_test_t, invalid_critical_point_fails_construction)
 {
     curve.points = {1, std::numeric_limits<scalar_t>::quiet_NaN()};
@@ -872,7 +875,7 @@ TEST_P(retained_target_isolated_defect_test_t, invalid_critical_point_fails_cons
     ASSERT_FALSE(retained);
     EXPECT_EQ(retained.error(),
         (construction_error_t{.detail = shaping::critical_point_error_t{shaping::critical_point_error_reason_t::nan,
-                                  shaping::critical_point_origin_t::curve, 1}}));
+                                  shaping::critical_point_origin_t::nested, 1}}));
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, retained_target_isolated_defect_test_t,

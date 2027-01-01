@@ -7,6 +7,7 @@
 #include "authored_curve_builder.hpp"
 #include <crv/math/jet/jet.hpp>
 #include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/test/test.hpp>
@@ -27,17 +28,18 @@ struct authored_curve_builder_integration_test_t : Test
     using scalar_t = float_t;
     using jet_t = crv::jet_t<scalar_t>;
     using interpretation_t = curves::curve_interpretation_t;
+    using input_builder_t = common_input_builder_t<scalar_t>;
     using output_builder_t = common_output_builder_t<scalar_t>;
-    using sut_t
-        = authored_curve_builder_t<scalar_t, curve_admitter_t, authored_curve_factory_t<scalar_t>, output_builder_t>;
+    using sut_t = authored_curve_builder_t<scalar_t, curve_admitter_t, authored_curve_factory_t<scalar_t>,
+        input_builder_t, output_builder_t>;
     using error_t = sut_t::error_t;
 
     static constexpr auto domain_end = scalar_t{256};
     static constexpr auto inputs = std::array<scalar_t, 6>{0, 0.125, 1, 5, 40, domain_end};
 
     template <typename config_t>
-    using terminal_curve_t
-        = output_builder_t::shaped_curve_t<shaping::curve_evaluator_t<typename config_t::template curve_t<scalar_t>>>;
+    using terminal_curve_t = output_builder_t::shaped_curve_t<
+        shaping::curve_evaluator_t<input_builder_t::shaped_curve_t<typename config_t::template curve_t<scalar_t>>>>;
     using terminal_curves_t = tuple::transform_t<curve_configs_t, terminal_curve_t>;
 
     struct samples_t
@@ -86,6 +88,7 @@ struct authored_curve_builder_integration_test_t : Test
     sut_t const sut{
         .admit_curves = {},
         .create_curve = {},
+        .shape_input = {},
         .shape_curve = {.negative_output_tolerance = 1e-6},
     };
 

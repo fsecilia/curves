@@ -20,6 +20,7 @@
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/config.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
@@ -148,6 +149,11 @@ inline auto describe(model::construction::curve_admission_error_t error) -> std:
     return std::format("curve_admission_error_t {}", static_cast<int_t>(error));
 }
 
+inline auto describe(model::construction::common_input_error_t error) -> std::string
+{
+    return std::format("common_input_error_t {}", static_cast<int_t>(error));
+}
+
 inline auto describe(model::construction::common_output_error_t error) -> std::string
 {
     return std::format("common_output_error_t {}", static_cast<int_t>(error));
@@ -255,6 +261,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
     using scalar_t = policy_t::scalar_t;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using curve_admitter_t = model::construction::curve_admitter_t;
+    using input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using critical_point_builder_t
         = model::construction::critical_point_builder_t<scalar_t, antiderivative_factory_t::default_rule_t>;
@@ -266,6 +273,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
     using stage_t = construction_stage_t;
     using curve_builder_t = model::construction::authored_curve_builder_t<scalar_t, curve_admitter_t,
         timed_fallible_operation_t<curve_factory_t, recorder_t, stage_t::curve>,
+        timed_fallible_operation_t<input_builder_t, recorder_t, stage_t::curve>,
         timed_fallible_operation_t<output_builder_t, recorder_t, stage_t::curve>>;
     using target_builder_t = model::construction::interpreted_target_builder_t<scalar_t, curve_builder_t,
         timed_operation_t<critical_point_builder_t, recorder_t, stage_t::critical_points>,
@@ -283,6 +291,7 @@ template <typename t_curve_factory_t> struct construction_graph_t
                 .build_curve = {
                     .admit_curves = {},
                     .create_curve = {{.operation = std::move(create_curve), .recorder = &recorder}},
+                    .shape_input = {{.operation = {}, .recorder = &recorder}},
                     .shape_curve = {{
                         .operation = {.negative_output_tolerance = policy_t::spline_gain_tolerance},
                         .recorder = &recorder,

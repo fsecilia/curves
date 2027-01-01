@@ -40,6 +40,10 @@ struct retained_target_builder_test_t : Test
     {
         rejected,
     };
+    enum class input_shaping_error_t
+    {
+        rejected,
+    };
     enum class shaping_error_t
     {
         rejected,
@@ -62,7 +66,8 @@ struct retained_target_builder_test_t : Test
         std::vector<scalar_t> critical_points;
         std::optional<integration_report_t> integration;
     };
-    using target_builder_result_t = std::variant<built_target_t, admission_error_t, curve_error_t, shaping_error_t>;
+    using target_builder_result_t
+        = std::variant<built_target_t, admission_error_t, curve_error_t, input_shaping_error_t, shaping_error_t>;
 
     struct mock_target_builder_t
     {
@@ -76,6 +81,7 @@ struct retained_target_builder_test_t : Test
     {
         using admission_error_t = retained_target_builder_test_t::admission_error_t;
         using curve_error_t = retained_target_builder_test_t::curve_error_t;
+        using input_shaping_error_t = retained_target_builder_test_t::input_shaping_error_t;
         using shaping_error_t = retained_target_builder_test_t::shaping_error_t;
 
         mock_target_builder_t* mock;
@@ -229,6 +235,7 @@ template <typename error_t> auto construction_failure(char const* name, error_t 
 construction_failure_case_t const construction_failure_cases[] = {
     construction_failure("admission", retained_target_builder_test_t::admission_error_t::rejected),
     construction_failure("curve", retained_target_builder_test_t::curve_error_t::rejected),
+    construction_failure("input_shaping", retained_target_builder_test_t::input_shaping_error_t::rejected),
     construction_failure("shaping", retained_target_builder_test_t::shaping_error_t::rejected),
 };
 INSTANTIATE_TEST_SUITE_P(errors, retained_target_builder_failure_test_t, ValuesIn(construction_failure_cases),
@@ -251,6 +258,7 @@ struct retained_target_builder_exception_test_t : retained_target_builder_test_t
             overloaded_t{
                 [](admission_error_t error) { return target_builder_result_t{error}; },
                 [](curve_error_t error) { return target_builder_result_t{error}; },
+                [](input_shaping_error_t error) { return target_builder_result_t{error}; },
                 [](shaping_error_t error) { return target_builder_result_t{error}; },
                 [](auto const& detail) -> target_builder_result_t { throw diagnostic_exception_t{detail}; },
             },

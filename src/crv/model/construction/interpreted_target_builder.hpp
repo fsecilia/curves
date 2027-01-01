@@ -91,6 +91,7 @@ struct interpreted_target_builder_t
 
     using admission_error_t = curve_builder_t::admission_error_t;
     using curve_error_t = curve_builder_t::curve_error_t;
+    using input_shaping_error_t = curve_builder_t::input_shaping_error_t;
     using shaping_error_t = curve_builder_t::shaping_error_t;
 
     /// holds any error passed to the failure continuation, for a consumer that does not handle each type separately
@@ -110,7 +111,7 @@ struct interpreted_target_builder_t
     /// \param fail called as fail(error) with the unconverted error type of the stage that failed
     template <typename consume_t, typename fail_t>
         requires std::invocable<fail_t&, admission_error_t> && std::invocable<fail_t&, curve_error_t>
-        && std::invocable<fail_t&, shaping_error_t>
+        && std::invocable<fail_t&, input_shaping_error_t> && std::invocable<fail_t&, shaping_error_t>
     [[nodiscard]] auto operator()(curves_t const& curves, scalar_t domain_end, consume_t&& consume, fail_t&& fail) const
         -> result_t<fail_t>
     {

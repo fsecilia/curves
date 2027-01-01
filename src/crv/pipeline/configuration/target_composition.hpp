@@ -10,6 +10,7 @@
 #include <crv/curve_format.hpp>
 #include <crv/model/authored_curve.hpp>
 #include <crv/model/construction/authored_curve_builder.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/critical_point_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
@@ -33,9 +34,10 @@ public:
 private:
     using curve_admitter_t = model::construction::curve_admitter_t;
     using curve_factory_t = model::authored_curve_factory_t<scalar_t>;
+    using common_input_builder_t = model::construction::common_input_builder_t<scalar_t>;
     using common_output_builder_t = model::construction::common_output_builder_t<scalar_t>;
     using curve_builder_t = model::construction::authored_curve_builder_t<scalar_t, curve_admitter_t, curve_factory_t,
-        common_output_builder_t>;
+        common_input_builder_t, common_output_builder_t>;
     using antiderivative_factory_t = quadrature::monotone_antiderivative_factory_t<scalar_t>;
     using quadrature_rule_t = antiderivative_factory_t::default_rule_t;
     using critical_point_builder_t = model::construction::critical_point_builder_t<scalar_t, quadrature_rule_t>;
@@ -64,6 +66,7 @@ public:
             .build_curve = curve_builder_t{
                 .admit_curves = curve_admitter_t{},
                 .create_curve = curve_factory_t{},
+                .shape_input = common_input_builder_t{},
                 // a published gain may stray from the curve by this much anyway, even below zero
                 .shape_curve = common_output_builder_t{
                     .negative_output_tolerance = policy_t::gain_tolerance,

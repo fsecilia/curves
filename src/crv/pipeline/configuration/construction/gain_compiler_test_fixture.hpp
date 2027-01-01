@@ -7,6 +7,7 @@
 
 #include <crv/lib.hpp>
 #include <crv/model/authored_curve.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/pipeline/configuration/construction/gain_compiler.hpp>
@@ -28,6 +29,7 @@ struct gain_compiler_fixture_t : Test
 
     using admission_error_t = model::construction::curve_admission_error_t;
     using curve_error_t = model::authored_curve_error_t;
+    using input_shaping_error_t = model::construction::common_input_error_t;
     using shaping_error_t = model::construction::common_output_error_t;
 
     // the level tells targets apart, so each stage can be seen to receive what the last one produced

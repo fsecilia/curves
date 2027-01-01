@@ -5,6 +5,7 @@
 
 #include "session_view.hpp"
 #include <crv/i18n.hpp>
+#include <crv/model/construction/common_input_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
@@ -145,6 +146,23 @@ TEST_P(session_view_admission_message_test_t, reports_reason)
 }
 
 INSTANTIATE_TEST_SUITE_P(errors, session_view_admission_message_test_t, ValuesIn(admission_message_cases));
+
+struct session_view_input_shaping_message_test_t : Test
+{
+    using compiler_error_t = pipeline::configuration::compiler_t::error_t;
+    using gain_error_t = std::variant_alternative_t<1, compiler_error_t>;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+};
+
+TEST_F(session_view_input_shaping_message_test_t, reports_nonfinite_input_scale)
+{
+    auto const error
+        = compiler_error_t{gain_error_t{.detail = model::construction::common_input_error_t::input_scale_not_finite}};
+
+    EXPECT_EQ(compiler_error_message(error), QString::fromUtf8("Input scale is not finite."));
+}
 
 struct critical_point_message_case_t
 {

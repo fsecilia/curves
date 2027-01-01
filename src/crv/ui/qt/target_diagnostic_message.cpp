@@ -16,6 +16,7 @@ namespace {
 
 using scalar_t = target_scalar_t;
 using admission_error_t = model::construction::curve_admission_error_t;
+using common_input_error_t = model::construction::common_input_error_t;
 using common_output_error_t = model::construction::common_output_error_t;
 using critical_point_error_t = shaping::critical_point_error_t;
 using evaluation_error_t = shaping::curve_evaluation_diagnostic_t<scalar_t>;
@@ -107,6 +108,16 @@ auto target_diagnostic_message(admission_error_t error) -> QString
         case positioning_mode:
             return QString::fromStdString(CRV_TR("The selected output positioning mode is invalid."));
         case fixed_anchor_negative: return QString::fromStdString(CRV_TR("A fixed output anchor cannot be negative."));
+    }
+    std::unreachable();
+}
+
+auto target_diagnostic_message(common_input_error_t error) -> QString
+{
+    using enum common_input_error_t;
+    switch (error)
+    {
+        case input_scale_not_finite: return QString::fromStdString(CRV_TR("Input scale is not finite."));
     }
     std::unreachable();
 }
