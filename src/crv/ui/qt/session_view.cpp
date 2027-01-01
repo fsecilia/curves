@@ -241,11 +241,8 @@ auto compiler_error_message(compiler_error_t const& error) -> QString
 
 auto session_status_markup(session_status_t const& status) -> QString
 {
-    auto result = status_message_markup(status_source_t::last_action, status.message());
-    if (auto const& diagnostic = status.diagnostic())
-    {
-        result += status_message_markup(status_source_t::applied_curve, *diagnostic);
-    }
+    auto result = status_message_markup(status.message());
+    if (auto const& diagnostic = status.diagnostic()) { result += status_message_markup(*diagnostic); }
     return result;
 }
 

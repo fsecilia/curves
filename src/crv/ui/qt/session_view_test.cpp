@@ -48,30 +48,28 @@ TEST_F(session_status_markup_test_t, empty_status_has_no_markup)
     EXPECT_EQ(session_status_markup(status), "");
 }
 
-TEST_F(session_status_markup_test_t, attributes_error_to_last_action)
+TEST_F(session_status_markup_test_t, shows_error)
 {
     status.show_error("failure");
 
     EXPECT_EQ(session_status_markup(status),
-        status_message_markup(status_source_t::last_action, {.text = "failure", .severity = status_severity_t::error}));
+        status_message_markup({.text = "failure", .severity = status_severity_t::error}));
 }
 
-TEST_F(session_status_markup_test_t, attributes_diagnostic_to_applied_curve)
+TEST_F(session_status_markup_test_t, shows_diagnostic)
 {
     apply_limited_curve(status);
 
-    EXPECT_EQ(
-        session_status_markup(status), status_message_markup(status_source_t::applied_curve, *status.diagnostic()));
+    EXPECT_EQ(session_status_markup(status), status_message_markup(*status.diagnostic()));
 }
 
-TEST_F(session_status_markup_test_t, shows_outcome_of_saving_before_diagnostic)
+TEST_F(session_status_markup_test_t, shows_save_failure_before_diagnostic)
 {
     apply_limited_curve(status);
     status.show_save_failure("disk full");
 
     EXPECT_EQ(session_status_markup(status),
-        status_message_markup(status_source_t::last_action, status.message())
-            + status_message_markup(status_source_t::applied_curve, *status.diagnostic()));
+        status_message_markup(status.message()) + status_message_markup(*status.diagnostic()));
 }
 
 struct bypass_message_case_t

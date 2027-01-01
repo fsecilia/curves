@@ -206,17 +206,16 @@ auto GraphWidget::sample_count() const -> int_t
 auto GraphWidget::create_status_markup() const -> QString
 {
     using enum qt::status_severity_t;
-    using enum qt::status_source_t;
 
     if (dpi_ == 0)
     {
         auto text = QString::fromStdString(CRV_TR_C("GraphWidget", "Enter mouse DPI to continue."));
-        return qt::status_message_markup(graph, {.text = std::move(text), .severity = info});
+        return qt::status_message_markup({.text = std::move(text), .severity = info});
     }
 
     if (auto const* failure = preview_.failure())
     {
-        return qt::status_message_markup(preview, {.text = preview_failure_message(*failure), .severity = error});
+        return qt::status_message_markup({.text = preview_failure_message(*failure), .severity = error});
     }
 
     auto const* target = preview_.target();
@@ -228,12 +227,12 @@ auto GraphWidget::create_status_markup() const -> QString
         auto const curve_input
             = target->integration() ? qt::curve_input_t::sampled_or_integrated : qt::curve_input_t::sampled;
         markup += qt::status_message_markup(
-            graph, {.text = qt::graph_sample_failure_message(result->error(), curve_input), .severity = error});
+            {.text = qt::graph_sample_failure_message(result->error(), curve_input), .severity = error});
     }
     if (auto const integration_warning = target->integration_warning())
     {
         auto text = qt::integration_error_message(*integration_warning, qt::retained_target_t::gain_tolerance);
-        markup += qt::status_message_markup(preview, {.text = std::move(text), .severity = warning});
+        markup += qt::status_message_markup({.text = std::move(text), .severity = warning});
     }
     return markup;
 }

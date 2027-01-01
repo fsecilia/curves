@@ -195,21 +195,17 @@ struct graph_test_t : Test
         EXPECT_CALL(mock_canvas, text("Sensitivity"));
     }
 
-    static auto dpi_request() -> QString
-    {
-        return qt::status_message_markup(qt::status_source_t::graph, {.text = "Enter mouse DPI to continue."});
-    }
+    static auto dpi_request() -> QString { return qt::status_message_markup({.text = "Enter mouse DPI to continue."}); }
 
     static auto preview_failure(QString const& detail) -> QString
     {
-        return qt::status_message_markup(qt::status_source_t::preview,
+        return qt::status_message_markup(
             {.text = "Curve preview unavailable: " + detail, .severity = qt::status_severity_t::error});
     }
 
     static auto sampling_failure(QString const& text) -> QString
     {
-        return qt::status_message_markup(
-            qt::status_source_t::graph, {.text = text, .severity = qt::status_severity_t::error});
+        return qt::status_message_markup({.text = text, .severity = qt::status_severity_t::error});
     }
 
     QString const unrepresentable = sampling_failure("Graph sampling range is not representable.");
@@ -803,10 +799,9 @@ struct graph_injected_target_test_t : graph_test_t
 
     static auto integration_warning(scalar_t error) -> QString
     {
-        return qt::status_message_markup(qt::status_source_t::preview,
-            {.text
-                = qt::integration_error_message({.error = error, .coordinate = 3}, retained_target_t::gain_tolerance),
-                .severity = qt::status_severity_t::warning});
+        return qt::status_message_markup({.text
+            = qt::integration_error_message({.error = error, .coordinate = 3}, retained_target_t::gain_tolerance),
+            .severity = qt::status_severity_t::warning});
     }
 
     auto expect_traces() -> void

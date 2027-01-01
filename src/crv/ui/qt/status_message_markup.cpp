@@ -11,21 +11,8 @@
 namespace crv::qt {
 namespace {
 
-auto source_name(status_source_t source) -> std::string
-{
-    using enum status_source_t;
-    switch (source)
-    {
-        case last_action: return CRV_TR_C("StatusMessage", "last action");
-        case applied_curve: return CRV_TR_C("StatusMessage", "last applied curve");
-        case preview: return CRV_TR_C("StatusMessage", "current preview");
-        case graph: return CRV_TR_C("StatusMessage", "graph");
-    }
-    std::unreachable();
-}
-
 // The colors are chosen for the dark background of the graph.
-auto heading_markup(status_source_t source, status_severity_t severity) -> QString
+auto heading_markup(status_severity_t severity) -> QString
 {
     auto const format = [](char const* color, std::string const& text) {
         return QStringLiteral("<b style=\"color:%1\">%2</b>")
@@ -36,17 +23,17 @@ auto heading_markup(status_source_t source, status_severity_t severity) -> QStri
     switch (severity)
     {
         case info: return {};
-        case warning: return format("#ffb454", CRV_TR_C("StatusMessage", "Warning ({})", source_name(source)));
-        case error: return format("#ffb4a9", CRV_TR_C("StatusMessage", "Error ({})", source_name(source)));
+        case warning: return format("#ffb454", CRV_TR_C("StatusMessage", "Warning"));
+        case error: return format("#ffb4a9", CRV_TR_C("StatusMessage", "Error"));
     }
     std::unreachable();
 }
 
 } // namespace
 
-auto status_message_markup(status_source_t source, status_message_t const& message) -> QString
+auto status_message_markup(status_message_t const& message) -> QString
 {
-    auto content = heading_markup(source, message.severity);
+    auto content = heading_markup(message.severity);
     if (!message.text.isEmpty())
     {
         if (!content.isEmpty()) content += "<br>";

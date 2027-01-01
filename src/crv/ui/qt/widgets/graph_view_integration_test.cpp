@@ -37,7 +37,6 @@ namespace {
 
 struct graph_view_integration_test_t : Test
 {
-    using source_t = qt::status_source_t;
     using severity_t = qt::status_severity_t;
 
     // No registered curve is known to miss the integration tolerance, so this stands in for one that does.
@@ -129,9 +128,9 @@ struct graph_view_integration_test_t : Test
         return qml_warnings.front().front().value<QList<QQmlError>>().front().toString().toStdString();
     }
 
-    auto report(source_t source, QString const& text, severity_t severity) -> void
+    auto report(QString const& text, severity_t severity) -> void
     {
-        session_view.insert("statusMarkup", qt::status_message_markup(source, {.text = text, .severity = severity}));
+        session_view.insert("statusMarkup", qt::status_message_markup({.text = text, .severity = severity}));
         settle();
     }
 
@@ -212,39 +211,38 @@ TEST_F(graph_view_integration_test_t, is_hidden_without_messages)
 
 TEST_F(graph_view_integration_test_t, shows_session_and_preview_messages_together)
 {
-    report(source_t::last_action, "disk full", severity_t::error);
+    report("disk full", severity_t::error);
     publish_failure("bad curve");
 
-    EXPECT_EQ(text(), "Error (last action)\ndisk full\nError (current preview)\nCurve preview unavailable: bad curve");
+    EXPECT_EQ(text(), "Error\ndisk full\nError\nCurve preview unavailable: bad curve");
 }
 
 TEST_F(graph_view_integration_test_t, successful_preview_withdraws_only_its_own_failure)
 {
-    report(source_t::last_action, "disk full", severity_t::error);
+    report("disk full", severity_t::error);
     publish_failure("bad curve");
     publish_target();
 
-    EXPECT_EQ(text(), "Error (last action)\ndisk full");
+    EXPECT_EQ(text(), "Error\ndisk full");
 }
 
 TEST_F(graph_view_integration_test_t, session_update_keeps_preview_failure)
 {
-    report(source_t::last_action, "disk full", severity_t::error);
+    report("disk full", severity_t::error);
     publish_failure("bad curve");
     session_view.insert("statusMarkup", QString{});
     settle();
 
-    EXPECT_EQ(text(), "Error (current preview)\nCurve preview unavailable: bad curve");
+    EXPECT_EQ(text(), "Error\nCurve preview unavailable: bad curve");
 }
 
-TEST_F(graph_view_integration_test_t, tells_preview_warning_from_applied_curve_warning)
+TEST_F(graph_view_integration_test_t, shows_preview_warning_beside_applied_curve_warning)
 {
-    report(source_t::applied_curve, "applied", severity_t::warning);
+    report("applied", severity_t::warning);
     publish_limited_target();
 
     EXPECT_THAT(text().toStdString(),
-        AllOf(StartsWith("Warning (last applied curve)\napplied\nWarning (current preview)\n"),
-            HasSubstr("could not be integrated accurately enough")));
+        AllOf(StartsWith("Warning\napplied\nWarning\n"), HasSubstr("could not be integrated accurately enough")));
 }
 
 TEST_F(graph_view_integration_test_t, requests_missing_dpi)
@@ -261,28 +259,28 @@ TEST_F(graph_view_integration_test_t, requests_missing_dpi)
 
 TEST_F(graph_view_integration_test_t, short_message_is_no_larger_than_its_text)
 {
-    report(source_t::last_action, "note", severity_t::info);
+    report("note", severity_t::info);
 
     EXPECT_LT(status_view->width(), graph->status_area().width() / 2);
 }
 
 TEST_F(graph_view_integration_test_t, long_line_wraps_inside_graph)
 {
-    report(source_t::last_action, QString{"word "}.repeated(200), severity_t::info);
+    report(QString{"word "}.repeated(200), severity_t::info);
 
     EXPECT_LE(status_text->width(), graph->status_area().width());
 }
 
 TEST_F(graph_view_integration_test_t, long_message_leaves_half_of_graph_uncovered)
 {
-    report(source_t::last_action, long_text(), severity_t::error);
+    report(long_text(), severity_t::error);
 
     EXPECT_LE(status_view->height(), graph->height() / 2);
 }
 
 TEST_F(graph_view_integration_test_t, long_message_scrolls_to_its_end)
 {
-    report(source_t::last_action, long_text(), severity_t::error);
+    report(long_text(), severity_t::error);
 
     auto* const flickable = status_view->property("contentItem").value<QQuickItem*>();
     EXPECT_GE(flickable->property("contentHeight").toReal(), status_text->property("contentHeight").toReal());
@@ -290,14 +288,14 @@ TEST_F(graph_view_integration_test_t, long_message_scrolls_to_its_end)
 
 TEST_F(graph_view_integration_test_t, scroll_bar_shows_that_a_long_message_continues)
 {
-    report(source_t::last_action, long_text(), severity_t::error);
+    report(long_text(), severity_t::error);
 
     EXPECT_TRUE(has_scroll_bar());
 }
 
 TEST_F(graph_view_integration_test_t, short_message_has_no_scroll_bar)
 {
-    report(source_t::last_action, "note", severity_t::info);
+    report("note", severity_t::info);
 
     EXPECT_FALSE(has_scroll_bar());
 }
@@ -313,7 +311,7 @@ TEST_F(graph_view_integration_test_t, message_is_read_only)
 
 TEST_F(graph_view_integration_test_t, dragging_across_message_selects_part_of_it)
 {
-    report(source_t::last_action, "one two three four five six seven", severity_t::info);
+    report("one two three four five six seven", severity_t::info);
     auto const center = status_center();
     drag(center - QPoint{40, 0}, center + QPoint{40, 0});
 
@@ -322,7 +320,7 @@ TEST_F(graph_view_integration_test_t, dragging_across_message_selects_part_of_it
 
 TEST_F(graph_view_integration_test_t, right_click_opens_menu)
 {
-    report(source_t::last_action, "one two three four five six seven", severity_t::info);
+    report("one two three four five six seven", severity_t::info);
     QTest::mouseClick(&window, Qt::RightButton, {}, status_center());
 
     EXPECT_TRUE(QTest::qWaitFor([&] { return status_menu->property("visible").toBool(); }, 1000));
@@ -351,7 +349,7 @@ struct graph_view_interaction_test_t : graph_view_integration_test_t
         graph_view_integration_test_t::SetUp();
         ASSERT_FALSE(HasFatalFailure());
         publish_target();
-        report(source_t::applied_curve, long_text(), severity_t::warning);
+        report(long_text(), severity_t::warning);
         domain = graph->domain();
     }
 };
@@ -376,7 +374,7 @@ TEST_F(graph_view_interaction_test_t, wheel_outside_message_zooms)
 
 TEST_F(graph_view_interaction_test_t, wheel_inside_short_message_does_not_zoom)
 {
-    report(source_t::last_action, "note", severity_t::info);
+    report("note", severity_t::info);
     wheel(status_center());
     EXPECT_EQ(graph->domain(), domain);
 }
