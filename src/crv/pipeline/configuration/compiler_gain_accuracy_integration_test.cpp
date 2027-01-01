@@ -272,6 +272,22 @@ TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_offset_anchor_sensiti
     expect_accurate_runtime(curve, ordinary_bound);
 }
 
+TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_input_scale)
+{
+    auto& curve = activate<synchronous_config_t>(interpretation_t::gain);
+    curve.common.scale.input.value(0.1);
+    expect_accurate_runtime(curve, ordinary_bound);
+}
+
+TEST_F(pipeline_compiler_gain_accuracy_test_t, synchronous_input_and_output_scale_offset_anchor_sensitivity)
+{
+    auto& curve = activate<synchronous_config_t>(interpretation_t::sensitivity);
+    curve.common.scale.input.value(10.0);
+    curve.common.scale.output.value(2.0);
+    curve.common.anchor.height.value(0.25);
+    expect_accurate_runtime(curve, ordinary_bound);
+}
+
 TEST_F(pipeline_compiler_gain_accuracy_test_t, log_normal_baseline_zero)
 {
     auto& curve = activate<log_normal_config_t>(interpretation_t::gain);

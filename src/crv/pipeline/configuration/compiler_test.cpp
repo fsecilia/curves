@@ -332,6 +332,49 @@ auto slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
 INSTANTIATE_TEST_SUITE_P(slow_origin, pipeline_compiler_difficult_sensitivity_test_t, ValuesIn(slow_origin_cases()),
     test_name_generator_t<difficult_sensitivity_case_t>{});
 
+// a large input scale moves a slow approach even closer to the origin, and a small one spreads it over the domain
+auto scaled_slow_origin_cases() -> std::vector<difficult_sensitivity_case_t>
+{
+    using fixture_t = pipeline_compiler_difficult_sensitivity_test_t;
+    return {
+        {"synchronous_large_motivity_greatest_input_scale",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::synchronous_config_t>(curves);
+                curve.common.scale.input.value(model::soft_limit);
+                curve.specific.motivity.value(1000.0);
+            }},
+        {"synchronous_large_motivity_least_input_scale",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::synchronous_config_t>(curves);
+                curve.common.scale.input.value(1.0 / model::soft_limit);
+                curve.specific.motivity.value(1000.0);
+            }},
+        {"synchronous_small_gamma_greatest_input_scale",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::synchronous_config_t>(curves);
+                curve.common.scale.input.value(model::soft_limit);
+                curve.specific.gamma.value(0.001);
+            }},
+        {"synchronous_large_smooth_greatest_input_scale",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::synchronous_config_t>(curves);
+                curve.common.scale.input.value(model::soft_limit);
+                curve.specific.smooth.value(1.0);
+            }},
+        {"smooth_gain_low_elasticity_greatest_input_scale",
+            [](model::curves_t& curves) {
+                auto& curve = fixture_t::activate<fixture_t::smooth_gain_config_t>(curves);
+                curve.common.scale.input.value(model::soft_limit);
+                curve.specific.g_t.value(0.2);
+                curve.specific.g_f.value(5.0);
+                curve.specific.v_50.value(0.5);
+                curve.specific.elasticity.value(0.5);
+            }},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(scaled_slow_origin, pipeline_compiler_difficult_sensitivity_test_t,
+    ValuesIn(scaled_slow_origin_cases()), test_name_generator_t<difficult_sensitivity_case_t>{});
+
 // Configurations that are rejected before anything is constructed from them. Validation finds the same errors.
 struct inadmissible_config_case_t
 {

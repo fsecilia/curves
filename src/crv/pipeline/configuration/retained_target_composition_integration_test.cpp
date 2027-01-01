@@ -224,12 +224,86 @@ INSTANTIATE_TEST_SUITE_P(curves, retained_target_registered_curve_test_t,
         Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
 static_assert(model::curves_count == 4, "update retained_target_registered_curve_test_t");
 
+// Scaling the input by s makes the gain at v the unscaled gain at s*v. That holds for a sensitivity too, because the
+// mean of f(s*u) up to v is the mean of f(u) up to s*v. The slope of the transfer and its elasticity follow the gain.
+struct retained_target_input_scale_test_t
+    : retained_target_integration_test_t,
+      WithParamInterface<std::tuple<model::curve_id_t, curves::curve_interpretation_t, float_t>>
+{
+    // leaves room for the integration error of both targets; no default gain is far below 1, so it suits elasticity too
+    static constexpr auto tolerance = 8 * target_policy_t::sensitivity_gain_tolerance;
+
+    scalar_t const input_scale = std::get<2>(GetParam());
+    model::profile_t const unscaled = author(std::get<0>(GetParam()), std::get<1>(GetParam()));
+    model::profile_t const scaled = scale_input(unscaled, input_scale);
+
+    static auto scale_input(model::profile_t profile, scalar_t scale) -> model::profile_t
+    {
+        visit_active(profile.curves, [&](auto& config) { config.common.scale.input.value(scale); });
+        return profile;
+    }
+
+    // places coordinates so that they and their scaled counterparts are both inside the domain
+    auto physical_coordinates() const -> coordinates_t
+    {
+        auto const end = domain_end / std::max(input_scale, scalar_t{1});
+        return {0, end / 1024, end / 100, end / 7, end / 2, end};
+    }
+};
+
+TEST_P(retained_target_input_scale_test_t, fits_same_spline_as_compiler)
+{
+    auto const compiled = compile(scaled);
+    ASSERT_TRUE(compiled);
+
+    auto gain = gain_t{};
+    auto const quality = retain(scaled.curves)->compile_gain(gain);
+
+    EXPECT_EQ(gain, compiled->runtime.gain);
+    EXPECT_EQ(quality, (gain_result_t{compiled->quality}));
+}
+
+TEST_P(retained_target_input_scale_test_t, samples_unscaled_traces_at_scaled_coordinates)
+{
+    auto const physical = physical_coordinates();
+    auto curve_coordinates = coordinates_t{};
+    std::ranges::transform(
+        physical, std::back_inserter(curve_coordinates), [&](scalar_t v) { return input_scale * v; });
+
+    auto const actual = retain(scaled.curves)->sample_traces(physical).value();
+    auto const expected = retain(unscaled.curves)->sample_traces(curve_coordinates).value();
+
+    for (auto const [actual_sample, expected_sample] : std::views::zip(actual, expected))
+    {
+        EXPECT_NEAR(actual_sample.gain, expected_sample.gain, tolerance);
+        EXPECT_NEAR(actual_sample.differential_sensitivity, expected_sample.differential_sensitivity, tolerance);
+        EXPECT_NEAR(actual_sample.transfer_elasticity.value(), expected_sample.transfer_elasticity.value(), tolerance);
+    }
+}
+
+// the limits are the boundary values of the authored parameter
+INSTANTIATE_TEST_SUITE_P(curves, retained_target_input_scale_test_t,
+    Combine(Values(model::curve_id_t::synchronous, model::curve_id_t::log_normal, model::curve_id_t::smooth_gain,
+                model::curve_id_t::saturating_ramp),
+        Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity),
+        Values(1.0 / model::soft_limit, 0.5, 2.0, model::soft_limit)));
+static_assert(model::curves_count == 4, "update retained_target_input_scale_test_t");
+
 TEST_F(retained_target_integration_test_t, reports_critical_point_of_curve)
 {
     auto const curves = model::curves_t{};
     auto const sync_speed = std::get<0>(curves.configs).specific.sync_speed.value();
 
     EXPECT_THAT(retain(curves)->critical_points(), Contains(sync_speed));
+}
+
+TEST_F(retained_target_integration_test_t, reports_critical_point_of_scaled_curve_at_physical_input)
+{
+    auto curves = model::curves_t{};
+    auto& config = std::get<0>(curves.configs);
+    config.common.scale.input.value(4.0);
+
+    EXPECT_THAT(retain(curves)->critical_points(), Contains(config.specific.sync_speed.value() / 4));
 }
 
 TEST_F(retained_target_integration_test_t, sensitivity_rejects_coordinate_before_first_query)
@@ -430,10 +504,12 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
         };
     }
 
-    static auto interpret(interpretation_t interpretation) -> model::curves_t
+    static auto interpret(interpretation_t interpretation, scalar_t input_scale = 1) -> model::curves_t
     {
         auto curves = model::curves_t{};
-        std::get<0>(curves.configs).interpretation.value(interpretation);
+        auto& config = std::get<0>(curves.configs);
+        config.interpretation.value(interpretation);
+        config.common.scale.input.value(input_scale);
         return curves;
     }
 
@@ -442,21 +518,28 @@ struct retained_target_injected_curve_fixture_t : retained_target_integration_te
         return create_retained_builder(std::move(curve))(interpret(interpretation)).value();
     }
 
-    // keeps the target of a curve, and compiles the same curve with the ordinary compiler
-    template <typename curve_t> static auto build(curve_t curve, interpretation_t interpretation) -> built_t
-    {
-        using gain_compiler_t = construction::gain_compiler_t<spline_policy_t, target_builder_t<curve_t>,
-            sut_t::builder_t::gain_fitter_t>;
-        auto const compile = gain_compiler_t{
-            .build_target = create_target_builder(curve), .fit_gain = spline_composition_t::create_gain_fitter()};
+    template <typename curve_t>
+    using gain_compiler_t
+        = construction::gain_compiler_t<spline_policy_t, target_builder_t<curve_t>, sut_t::builder_t::gain_fitter_t>;
 
+    template <typename curve_t> static auto create_gain_compiler(curve_t curve) -> gain_compiler_t<curve_t>
+    {
+        return {.build_target = create_target_builder(std::move(curve)),
+            .fit_gain = spline_composition_t::create_gain_fitter()};
+    }
+
+    // keeps the target of a curve, and compiles the same curve with the ordinary compiler
+    template <typename curve_t>
+    static auto build(curve_t curve, interpretation_t interpretation, scalar_t input_scale = 1) -> built_t
+    {
+        auto const curves = interpret(interpretation, input_scale);
         auto gain = gain_t{};
-        auto const quality = compile(gain, interpret(interpretation));
+        auto const quality = create_gain_compiler(curve)(gain, curves);
         return {
-            .retained = retain_curve(curve, interpretation),
+            .retained = create_retained_builder(curve)(curves).value(),
             .gain = gain,
             .quality = quality.value(),
-            .authored = curve,
+            .authored = [=](scalar_t v) { return curve(input_scale * v); },
         };
     }
 
@@ -559,6 +642,25 @@ auto injected_curve_cases() -> std::vector<injected_curve_case_t>
                 return fixture_t::build(
                     reversed_hyperbola_t::construct({.pole_speed = 512, .numerator = 512}).value(), how);
             }},
+        {"power_law_tenth_least_input_scale",
+            [](auto how) { return fixture_t::build(fixture_t::power_law(0.1), how, 1.0 / model::soft_limit); }},
+        {"power_law_tenth_greatest_input_scale",
+            [](auto how) { return fixture_t::build(fixture_t::power_law(0.1), how, model::soft_limit); }},
+        {"power_law_hundredth_greatest_input_scale",
+            [](auto how) { return fixture_t::build(fixture_t::power_law(0.01), how, model::soft_limit); }},
+        {"power_law_cubic_input_scale",
+            [](auto how) {
+                return fixture_t::build(power_law_t::construct({.unit_speed = 100, .power = 3}).value(), how, 2);
+            }},
+        {"expm1_input_scale",
+            [](auto how) { return fixture_t::build(expm1_t::construct({.speed_scale = 100}).value(), how, 0.5); }},
+        {"reversed_hyperbola_input_scale",
+            [](auto how) {
+                return fixture_t::build(
+                    reversed_hyperbola_t::construct({.pole_speed = 1024, .numerator = 512}).value(), how, 2);
+            }},
+        {"synchronous_cusp_input_scale",
+            [](auto how) { return fixture_t::build(fixture_t::synchronous(5, 1), how, 3); }},
         {"faded_hard_offset_tenth",
             [](auto how) {
                 return fixture_t::build(fixture_t::faded_offset<c1_t>(fixture_t::power_law(0.1), 16, 0), how);
@@ -580,6 +682,104 @@ auto injected_curve_cases() -> std::vector<injected_curve_case_t>
 INSTANTIATE_TEST_SUITE_P(curves, retained_target_injected_curve_test_t,
     Combine(ValuesIn(injected_curve_cases()),
         Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
+
+// Input scales that leave no usable curve over the whole physical domain. Nothing is clipped or drawn unscaled.
+struct input_scale_failure_case_t
+{
+    using fixture_t = retained_target_injected_curve_fixture_t;
+    using error_t = model::construction::common_output_error_t;
+
+    // what the preview and the compiler each report, or nothing if there is a result
+    struct errors_t
+    {
+        std::optional<error_t> retained;
+        std::optional<error_t> compiled;
+
+        constexpr auto operator==(errors_t const&) const noexcept -> bool = default;
+    };
+
+    char const* name;
+    errors_t (*build)(curves::curve_interpretation_t);
+    error_t expected;
+};
+
+struct retained_target_input_scale_failure_test_t
+    : retained_target_injected_curve_fixture_t,
+      WithParamInterface<std::tuple<input_scale_failure_case_t, curves::curve_interpretation_t>>
+{
+    using error_t = input_scale_failure_case_t::error_t;
+    using errors_t = input_scale_failure_case_t::errors_t;
+
+    template <typename curve_t>
+    static auto build_errors(curve_t curve, interpretation_t interpretation, scalar_t input_scale) -> errors_t
+    {
+        auto const curves = interpret(interpretation, input_scale);
+        auto gain = gain_t{};
+        return {
+            .retained = error_of(create_retained_builder(curve)(curves)),
+            .compiled = error_of(create_gain_compiler(curve)(gain, curves)),
+        };
+    }
+
+private:
+    static auto error_of(auto const& result) -> std::optional<error_t>
+    {
+        if (result) return std::nullopt;
+        return std::get<error_t>(result.error().detail);
+    }
+};
+
+TEST_P(retained_target_input_scale_failure_test_t, is_reported_by_preview_and_compiler)
+{
+    auto const& [failure, interpretation] = GetParam();
+
+    EXPECT_EQ(failure.build(interpretation), (errors_t{.retained = failure.expected, .compiled = failure.expected}));
+}
+
+auto input_scale_failure_cases() -> std::vector<input_scale_failure_case_t>
+{
+    using fixture_t = retained_target_input_scale_failure_test_t;
+    using reversed_hyperbola_t = curves::reversed_hyperbola_t<fixture_t::scalar_t>;
+    using expm1_t = curves::expm1_t<fixture_t::scalar_t>;
+    using enum model::construction::common_output_error_t;
+
+    return {
+        // the scaled end of the domain is exactly the pole
+        {"domain_end_reaches_pole",
+            [](auto how) {
+                return fixture_t::build_errors(
+                    reversed_hyperbola_t::construct({.pole_speed = 512, .numerator = 512}).value(), how, 2);
+            },
+            domain_end_outside_domain},
+        {"domain_end_far_past_pole",
+            [](auto how) {
+                return fixture_t::build_errors(
+                    reversed_hyperbola_t::construct({.pole_speed = 512, .numerator = 512}).value(), how,
+                    model::soft_limit);
+            },
+            domain_end_outside_domain},
+        {"output_overflows_before_domain_end",
+            [](auto how) {
+                return fixture_t::build_errors(
+                    expm1_t::construct({.speed_scale = 100}).value(), how, model::soft_limit);
+            },
+            scaled_domain_end_not_representable},
+    };
+}
+INSTANTIATE_TEST_SUITE_P(curves, retained_target_input_scale_failure_test_t,
+    Combine(ValuesIn(input_scale_failure_cases()),
+        Values(curves::curve_interpretation_t::gain, curves::curve_interpretation_t::sensitivity)));
+
+// the largest scale that leaves the end of the domain below the pole
+TEST_F(retained_target_injected_curve_fixture_t, scaled_domain_can_end_at_last_input_of_curve)
+{
+    using reversed_hyperbola_t = curves::reversed_hyperbola_t<scalar_t>;
+    auto const curve = reversed_hyperbola_t::construct({.pole_speed = 512, .numerator = 512}).value();
+    auto const input_scale = std::nextafter(scalar_t{2}, scalar_t{0});
+    ASSERT_EQ(input_scale * domain_end, curve.input_domain().last());
+
+    EXPECT_TRUE(create_retained_builder(curve)(interpret(interpretation_t::gain, input_scale)));
+}
 
 // The slope of a fractional power is infinite at the origin. Raising the curve to a positive floor gives it an
 // elasticity there, which still must not come from that slope.
@@ -716,6 +916,27 @@ TEST_P(retained_target_fractional_origin_test_t, integrates_sensitivity_within_p
     for (auto const [coordinate, sample] : std::views::zip(coordinates, *samples))
     {
         auto const expected = std::pow(coordinate / 10, power) / (power + 1);
+        max_error = std::max(max_error, std::abs(sample.gain - expected));
+    }
+    EXPECT_LE(max_error, target_policy_t::sensitivity_gain_tolerance);
+}
+
+// Scaling the input of a power multiplies it by s^p, which makes the origin steeper.
+TEST_P(retained_target_fractional_origin_test_t, integrates_input_scaled_sensitivity_within_policy_tolerance)
+{
+    static constexpr auto input_scale = scalar_t{4};
+    auto const power = GetParam();
+    auto const coordinates = coordinates_t{first_query, 1e-12, 1e-6, 1e-3, 1, 100, domain_end};
+    auto const retained
+        = create_retained_builder(power_law(power))(interpret(interpretation_t::sensitivity, input_scale));
+    ASSERT_TRUE(retained);
+    auto const samples = (*retained)->sample_traces(coordinates);
+    ASSERT_TRUE(samples);
+
+    auto max_error = scalar_t{};
+    for (auto const [coordinate, sample] : std::views::zip(coordinates, *samples))
+    {
+        auto const expected = std::pow(input_scale * coordinate / 10, power) / (power + 1);
         max_error = std::max(max_error, std::abs(sample.gain - expected));
     }
     EXPECT_LE(max_error, target_policy_t::sensitivity_gain_tolerance);
