@@ -725,7 +725,7 @@ TEST_F(graph_injected_target_test_t, same_target_recovers_from_evaluation_failur
     paint();
 }
 
-TEST_F(graph_injected_target_test_t, warns_of_excessive_integration_error_and_still_paints_traces)
+TEST_F(graph_injected_target_test_t, shows_integration_warning_and_still_paints_traces)
 {
     mock_target->report = integration_report_t{.achieved_error = 1,
         .max_error = 1,

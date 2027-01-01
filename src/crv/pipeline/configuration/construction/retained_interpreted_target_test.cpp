@@ -139,15 +139,15 @@ TEST_F(retained_interpreted_target_test_t, describes_its_target)
 // integration quality
 //
 
-struct excessive_integration_error_case_t
+struct integration_warning_case_t
 {
     char const* name;
     std::optional<retained_interpreted_target_test_t::integration_report_t> report;
-    bool is_excessive;
+    bool warns;
 };
 
-struct retained_interpreted_target_excessive_error_test_t : retained_interpreted_target_test_t,
-                                                            WithParamInterface<excessive_integration_error_case_t>
+struct retained_interpreted_target_integration_warning_test_t : retained_interpreted_target_test_t,
+                                                                WithParamInterface<integration_warning_case_t>
 {
     // creates the report of an integration that stopped early
     static constexpr auto limited_report(scalar_t gain_error) -> integration_report_t
@@ -159,28 +159,29 @@ struct retained_interpreted_target_excessive_error_test_t : retained_interpreted
     }
 };
 
-TEST_P(retained_interpreted_target_excessive_error_test_t, reports_only_error_above_published_tolerance)
+TEST_P(retained_interpreted_target_integration_warning_test_t, reports_only_error_above_published_tolerance)
 {
-    auto const& [name, report, is_excessive] = GetParam();
+    auto const& [name, report, warns] = GetParam();
     auto const target = concrete_t{
         interpreted_target_t{
             .target = target_t{level}, .domain_end = domain_end, .critical_points = {}, .integration = report},
         trace_sampler_t{&mock_trace_sampler}, gain_fitter_t{&mock_gain_fitter}};
 
-    EXPECT_EQ(target.excessive_integration_error(), is_excessive ? report->limited_gain_error : std::nullopt);
+    EXPECT_EQ(target.integration_warning(), warns ? report->limited_gain_error : std::nullopt);
 }
 
 constexpr auto published_tolerance = retained_interpreted_target_test_t::interface_t::gain_tolerance;
-excessive_integration_error_case_t const excessive_integration_error_cases[] = {
+integration_warning_case_t const integration_warning_cases[] = {
     {"gain", std::nullopt, false},
     {"settled", retained_interpreted_target_test_t::integration_report_t{.achieved_error = 0.5, .max_error = 0.25},
         false},
-    {"at_tolerance", retained_interpreted_target_excessive_error_test_t::limited_report(published_tolerance), false},
-    {"above_tolerance", retained_interpreted_target_excessive_error_test_t::limited_report(2 * published_tolerance),
+    {"at_tolerance", retained_interpreted_target_integration_warning_test_t::limited_report(published_tolerance),
+        false},
+    {"above_tolerance", retained_interpreted_target_integration_warning_test_t::limited_report(2 * published_tolerance),
         true},
 };
-INSTANTIATE_TEST_SUITE_P(reports, retained_interpreted_target_excessive_error_test_t,
-    ValuesIn(excessive_integration_error_cases), test_name_generator_t<excessive_integration_error_case_t>{});
+INSTANTIATE_TEST_SUITE_P(reports, retained_interpreted_target_integration_warning_test_t,
+    ValuesIn(integration_warning_cases), test_name_generator_t<integration_warning_case_t>{});
 
 //
 // sampling

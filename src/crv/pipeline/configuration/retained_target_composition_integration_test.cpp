@@ -596,12 +596,12 @@ TEST_F(retained_target_injected_curve_fixture_t, positive_gain_with_singular_slo
 }
 
 // Quadrature has to search for each step, and stops before it has found them all.
-struct retained_target_excessive_integration_error_test_t : retained_target_injected_curve_fixture_t
+struct retained_target_integration_warning_test_t : retained_target_injected_curve_fixture_t
 {
     // rises by 1 in many equal steps without reporting any of them
     struct staircase_t
     {
-        using scalar_t = retained_target_excessive_integration_error_test_t::scalar_t;
+        using scalar_t = retained_target_integration_warning_test_t::scalar_t;
         using jet_t = crv::jet_t<scalar_t>;
 
         static constexpr auto step_count = scalar_t{200};
@@ -622,13 +622,13 @@ struct retained_target_excessive_integration_error_test_t : retained_target_inje
     built_t const built = build(staircase_t{}, interpretation_t::sensitivity);
 };
 
-TEST_F(retained_target_excessive_integration_error_test_t, is_the_one_that_the_compiler_reports)
+TEST_F(retained_target_integration_warning_test_t, is_the_one_that_the_compiler_reports)
 {
-    ASSERT_TRUE(built.quality.excessive_integration_error());
-    EXPECT_EQ(built.retained->excessive_integration_error(), built.quality.excessive_integration_error());
+    ASSERT_TRUE(built.quality.integration_warning());
+    EXPECT_EQ(built.retained->integration_warning(), built.quality.integration_warning());
 }
 
-TEST_F(retained_target_excessive_integration_error_test_t, does_not_prevent_sampling)
+TEST_F(retained_target_integration_warning_test_t, does_not_prevent_sampling)
 {
     EXPECT_TRUE(built.retained->sample_traces(scattered_coordinates()));
 }

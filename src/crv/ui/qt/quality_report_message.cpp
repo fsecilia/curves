@@ -127,10 +127,10 @@ auto integration_error_message(integration_error_t const& error, scalar_t tolera
 
 auto quality_report_message(quality_report_t const& report) -> std::optional<status_message_t>
 {
-    auto const excessive_error = report.excessive_integration_error();
-    if (!excessive_error) return spline_message(report.spline);
+    auto const warning = report.integration_warning();
+    if (!warning) return spline_message(report.spline);
 
-    auto text = integration_error_message(*excessive_error, report.spline.requested_tolerance);
+    auto text = integration_error_message(*warning, report.spline.requested_tolerance);
     if (auto const spline = spline_message(report.spline)) text += "\n\n" + spline->text;
     return status_message_t{.text = std::move(text), .severity = status_severity_t::warning};
 }

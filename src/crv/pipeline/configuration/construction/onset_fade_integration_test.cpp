@@ -100,8 +100,7 @@ struct onset_fade_integration_test_t : Test
         std::get<0>(curves.configs).interpretation.value(interpretation);
         auto gain = pipeline_t::gain_t{};
         auto const report = compile(gain, curves);
-        return report && report->spline.counts.above_effective_tolerance() == 0
-            && !report->excessive_integration_error();
+        return report && report->spline.counts.above_effective_tolerance() == 0 && !report->integration_warning();
     }
 
     template <typename curve_t> static auto offset(curve_t curve, scalar_t begin, scalar_t width, scalar_t scale = 1.0)

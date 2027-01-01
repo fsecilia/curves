@@ -30,13 +30,13 @@ constexpr auto make_report(float_t integration_error) -> sut_t
 }
 
 // settled integration has no error to report, whatever the tolerance
-static_assert(!sut_t{.spline = {.requested_tolerance = 0.0}}.excessive_integration_error());
+static_assert(!sut_t{.spline = {.requested_tolerance = 0.0}}.integration_warning());
 
 // stopping early is not worth reporting within the spline's tolerance
-static_assert(!make_report(0.0).excessive_integration_error());
-static_assert(!make_report(0.25).excessive_integration_error());
+static_assert(!make_report(0.0).integration_warning());
+static_assert(!make_report(0.25).integration_warning());
 
-static_assert(make_report(0.5).excessive_integration_error() == integration_error_t{.error = 0.5, .coordinate = 3.0});
+static_assert(make_report(0.5).integration_warning() == integration_error_t{.error = 0.5, .coordinate = 3.0});
 
 } // namespace
 } // namespace crv::pipeline::configuration::construction

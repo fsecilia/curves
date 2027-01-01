@@ -459,7 +459,7 @@ TEST_F(gain_compiler_refinement_limit_test_t, unreported_step_compiles_and_repor
 
     ASSERT_TRUE(report);
     EXPECT_TRUE(report->integration_error);
-    EXPECT_FALSE(report->excessive_integration_error());
+    EXPECT_FALSE(report->integration_warning());
 }
 
 // reporting the same step splits the integral there, which leaves both sides smooth

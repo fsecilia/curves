@@ -495,7 +495,7 @@ TEST_P(critical_point_builder_cluster_test_t, sensitivity_reports_unsettled_inte
 
     ASSERT_TRUE(report);
     EXPECT_EQ(report->integration_error.has_value(), !GetParam().settles);
-    EXPECT_EQ(report->excessive_integration_error(), std::nullopt);
+    EXPECT_EQ(report->integration_warning(), std::nullopt);
 }
 
 cluster_case_t const cluster_cases[] = {
@@ -541,12 +541,12 @@ struct critical_point_builder_unreported_steps_test_t : critical_point_builder_i
 
 // Quadrature has to search for each step, and reaches its limit on work before it has found them all. The error left
 // over is large enough to matter, so it must be reported.
-TEST_F(critical_point_builder_unreported_steps_test_t, sensitivity_compiles_and_reports_excessive_integration_error)
+TEST_F(critical_point_builder_unreported_steps_test_t, sensitivity_compiles_and_reports_integration_warning)
 {
     auto const report = compile(staircase_t{}, curves::curve_interpretation_t::sensitivity);
 
     ASSERT_TRUE(report);
-    EXPECT_TRUE(report->excessive_integration_error());
+    EXPECT_TRUE(report->integration_warning());
 }
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -610,7 +610,7 @@ TEST_P(critical_point_builder_low_corner_test_t, sensitivity_reports_unsettled_i
 
     ASSERT_TRUE(report);
     EXPECT_EQ(report->integration_error.has_value(), !GetParam().settles);
-    EXPECT_EQ(report->excessive_integration_error(), std::nullopt);
+    EXPECT_EQ(report->integration_warning(), std::nullopt);
 }
 
 TEST_P(critical_point_builder_low_corner_test_t, sensitivity_follows_curve)
