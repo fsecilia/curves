@@ -306,6 +306,20 @@ TEST_F(session_status_replacement_test_t, losing_selection_drops_warning)
     EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
+TEST_F(session_status_replacement_test_t, losing_selection_keeps_error)
+{
+    sut.show_error("failure");
+    sut.change_attachment(false);
+    EXPECT_EQ(sut.message(), (status_message_t{.text = "failure", .severity = status_severity_t::error}));
+}
+
+TEST_F(session_status_replacement_test_t, selecting_attachment_clears_error)
+{
+    sut.show_error("failure");
+    sut.change_attachment(true);
+    EXPECT_EQ(sut.message(), empty);
+}
+
 TEST_F(session_status_replacement_test_t, losing_selection_keeps_information)
 {
     sut.show_info("note");

@@ -52,7 +52,7 @@ auto session_status_t::show_save_failure(QString const& detail) -> void
 auto session_status_t::change_attachment(bool has_selection) -> void
 {
     diagnostic_.reset();
-    if (has_selection && message_.severity != status_severity_t::error) message_ = {};
+    if (has_selection && !blames_configuration_) set_message({}, status_severity_t::info);
 }
 
 auto session_status_t::change_configuration() -> void

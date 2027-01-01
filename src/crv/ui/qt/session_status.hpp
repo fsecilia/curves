@@ -58,7 +58,8 @@ public:
 
     /// drops what described the previous attachment
     ///
-    /// Errors remain until another operation replaces them. Other messages remain only while nothing is selected.
+    /// A message remains while nothing is selected, because it may be why. An error that blames the configuration
+    /// remains in any case, because it applies to every attachment.
     auto change_attachment(bool has_selection) -> void;
 
     /// drops an error that blames the configuration as it was before an edit
