@@ -12,7 +12,11 @@
 
 namespace crv {
 
-/// meyers singleton app used during testing
+/// lazily created singleton app used during testing
+///
+/// The app is destroyed when the tests finish, not during static destruction. A Qt Quick Controls plugin that a test
+/// loads has static data that the app still uses, and that data is destroyed before any static that was created
+/// earlier.
 class test_app_t
 {
 public:
@@ -22,6 +26,9 @@ public:
     static auto instance() -> test_app_t const&;
 
 private:
+    struct environment_t;
+    static environment_t* const environment_;
+
     test_app_t() = default;
 
     int argc = 1;

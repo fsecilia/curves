@@ -185,7 +185,7 @@ if (BUILD_TESTING)
         test_app.cpp
         test_app.hpp
     )
-    target_link_libraries(qt_ui_testing PUBLIC qt_ui lib)
+    target_link_libraries(qt_ui_testing PUBLIC qt_ui lib testing)
 
     # qt ui regression tests
     add_executable(qt_ui_regression_tests
