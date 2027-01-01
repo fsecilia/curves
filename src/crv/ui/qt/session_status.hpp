@@ -25,11 +25,11 @@ class qt_ui_api session_status_t
 public:
     using quality_report_t = pipeline::configuration::compiler_t::quality_report_t;
 
-    /// joins the message and the diagnostic
-    auto text() const -> QString;
+    /// outcome of the latest operation, with no text if there is nothing to report
+    auto message() const noexcept -> status_message_t const& { return message_; }
 
-    /// severity of the message or the diagnostic, whichever is greater
-    auto severity() const noexcept -> status_severity_t;
+    /// quality of the applied curve, if there is anything to say about it
+    auto diagnostic() const noexcept -> std::optional<status_message_t> const& { return diagnostic_; }
 
     auto clear() -> void;
     auto show_info(QString text) -> void;

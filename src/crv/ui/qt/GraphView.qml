@@ -39,6 +39,16 @@ Rectangle {
         }
     }
 
+    // Each source replaces only its own markup, so no source can erase the diagnostic of another.
+    StatusMessageView {
+        objectName: "statusView"
+        x: graph.x + graph.statusArea.right - width
+        y: graph.y + graph.statusArea.top
+        maximumWidth: graph.statusArea.width
+        maximumHeight: graph.statusArea.height / 2
+        markup: sessionView.statusMarkup + graph.statusMarkup
+    }
+
     Connections {
         target: deviceModel
 

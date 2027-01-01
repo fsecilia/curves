@@ -4,31 +4,40 @@
 /// \copyright Copyright (C) 2026 Frank Secilia
 
 #include "legend_renderer.hpp"
-#include <QFontMetricsF>
 #include <algorithm>
 
 namespace crv {
 
-auto legend_renderer_t::draw(
-    QPainter* painter, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const -> QRectF
+namespace {
+
+constexpr auto margin = 8.0;
+constexpr auto padding = 6.0;
+constexpr auto swatch_width = 18.0;
+
+} // namespace
+
+auto legend_renderer_t::area(
+    QFontMetricsF const& metrics, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const -> QRectF
 {
-    static constexpr auto margin = 8.0;
-    static constexpr auto padding = 6.0;
-    static constexpr auto swatch_width = 18.0;
-
-    painter->save();
-
-    auto const metrics = QFontMetricsF{painter->font(), painter->device()};
-    auto const line_height = metrics.height();
     auto label_width = 0.0;
     for (auto const& entry : entries) label_width = std::max(label_width, metrics.horizontalAdvance(entry.label));
 
     auto const width = swatch_width + label_width + 3 * padding;
-    auto const height = static_cast<qreal>(entries.size()) * line_height + 2 * padding;
-    auto const area = QRectF{screen_rect.right() - margin - width, screen_rect.top() + margin, width, height};
+    auto const height = static_cast<qreal>(entries.size()) * metrics.height() + 2 * padding;
+    return {screen_rect.right() - margin - width, screen_rect.top() + margin, width, height};
+}
+
+auto legend_renderer_t::draw(
+    QPainter* painter, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const -> void
+{
+    painter->save();
+
+    auto const metrics = QFontMetricsF{painter->font(), painter->device()};
+    auto const line_height = metrics.height();
+    auto const area = this->area(metrics, screen_rect, entries);
 
     // keep the labels readable where a trace passes behind them
-    painter->fillRect(area, background());
+    painter->fillRect(area, QColor{30, 30, 30, 210});
 
     auto top = area.top() + padding;
     for (auto const& entry : entries)
@@ -49,7 +58,6 @@ auto legend_renderer_t::draw(
     }
 
     painter->restore();
-    return area;
 }
 
 } // namespace crv

@@ -8,6 +8,7 @@
 #include <crv/lib.hpp>
 #include <crv/ui/qt/lib.hpp>
 #include <QColor>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QRectF>
 #include <QString>
@@ -26,13 +27,12 @@ struct legend_entry_t
 class qt_ui_api legend_renderer_t
 {
 public:
-    /// color to put behind text that a trace may cross
-    static auto background() -> QColor { return {30, 30, 30, 210}; }
+    /// finds the area that the legend covers when it is drawn in a font with these metrics
+    auto area(QFontMetricsF const& metrics, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const
+        -> QRectF;
 
     /// draws entries from top to bottom, over whatever is already there
-    ///
-    /// \returns area that the legend covers
-    auto draw(QPainter* painter, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const -> QRectF;
+    auto draw(QPainter* painter, QRectF const& screen_rect, std::span<legend_entry_t const> entries) const -> void;
 };
 
 } // namespace crv

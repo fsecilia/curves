@@ -18,7 +18,7 @@ enum class status_severity_t : uint8_t
     error,
 };
 
-/// translated text for the session status display
+/// translated text for the status display
 struct status_message_t
 {
     QString text;

@@ -40,12 +40,16 @@ set(qt_ui_files
     session_view.cpp
     session_view.hpp
     status_message.hpp
+    status_message_markup.cpp
+    status_message_markup.hpp
     target_diagnostic_message.cpp
     target_diagnostic_message.hpp
 )
 
 # qml files
 set(qml_files
+    ContextMenuArea.qml
+    ContextMenuArea_v6_9.qml
     CurveConfig.qml
     CurveSelector.qml
     GraphView.qml
@@ -57,6 +61,7 @@ set(qml_files
     NumericField.qml
     PropertyDelegateChooser.qml
     RootConfigRow.qml
+    StatusMessageView.qml
 )
 
 set(qml_cpp_files
@@ -205,9 +210,11 @@ if (BUILD_TESTING)
         session_model_test.cpp
         session_status_test.cpp
         session_view_test.cpp
+        status_message_markup_test.cpp
         widgets/graph/grid_renderer_test.cpp
         widgets/graph/legend_renderer_test.cpp
         widgets/graph_test.cpp
+        widgets/graph_view_integration_test.cpp
     )
     target_link_libraries(qt_ui_regression_tests PRIVATE qt_ui qt_ui_testing testing Qt6::Test)
     add_test(NAME qt_ui_regression_tests COMMAND qt_ui_regression_tests)

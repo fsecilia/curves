@@ -96,7 +96,7 @@ TEST_F(quality_report_excess_message_test_t, is_warning)
 TEST_F(quality_report_excess_message_test_t, describes_count_reasons_range_and_error)
 {
     EXPECT_EQ(text(),
-        "Warning: part of the applied curve exceeds its approximation tolerance.\n"
+        "Part of the applied curve exceeds its approximation tolerance.\n"
         "Affected segments: 2 of 4 (segment budget exhausted: 1, minimum segment width reached: 1).\n"
         "Affected velocities: within 2 to 8. Other segments in this range may meet the tolerance.\n"
         "Largest sampled gain error in an affected segment: 0.625 (tolerance 0.375).");
@@ -144,7 +144,7 @@ TEST_F(quality_report_narrow_segment_test_t, effective_error_is_near_one_velocit
 
 struct quality_report_integration_message_test_t : quality_report_message_test_t
 {
-    static constexpr auto expected = "Warning: the sensitivity curve could not be integrated accurately enough.\n"
+    static constexpr auto expected = "The sensitivity curve could not be integrated accurately enough.\n"
                                      "Largest estimated gain error: 0.5, near velocity 3 (tolerance 0.25).";
 
     auto author_error(report_t::scalar_t error) -> void

@@ -13,7 +13,6 @@
 #include <crv/ui/qt/lib.hpp>
 #include <crv/ui/qt/session_model.hpp>
 #include <crv/ui/qt/session_status.hpp>
-#include <crv/ui/qt/status_message.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -26,15 +25,16 @@ namespace crv::qt {
 // formats configuration compilation failures for the session status display
 qt_ui_api auto compiler_error_message(pipeline::configuration::compiler_t::error_t const& error) -> QString;
 
+/// formats the latest outcome and then the quality of the applied curve, each under its own heading
+qt_ui_api auto session_status_markup(session_status_t const& status) -> QString;
+
 class qt_ui_api session_view_t : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QStringList attachmentLabels READ attachment_labels NOTIFY attachmentsChanged)
     Q_PROPERTY(int selectedAttachmentIndex READ selected_attachment_index NOTIFY selectedAttachmentChanged)
     Q_PROPERTY(bool hasSelectedAttachment READ has_selected_attachment NOTIFY selectedAttachmentChanged)
-    Q_PROPERTY(QString statusText READ status_text NOTIFY statusChanged)
-    Q_PROPERTY(bool statusIsError READ status_is_error NOTIFY statusChanged)
-    Q_PROPERTY(bool statusIsWarning READ status_is_warning NOTIFY statusChanged)
+    Q_PROPERTY(QString statusMarkup READ status_markup NOTIFY statusChanged)
 
 public:
     using open_result_t = std::expected<std::unique_ptr<session_view_t>, pipeline::control::error_t>;
@@ -45,9 +45,7 @@ public:
     auto attachment_labels() const -> QStringList;
     auto selected_attachment_index() const noexcept -> int;
     auto has_selected_attachment() const noexcept -> bool;
-    auto status_text() const -> QString { return status_.text(); }
-    auto status_is_error() const noexcept -> bool { return status_.severity() == status_severity_t::error; }
-    auto status_is_warning() const noexcept -> bool { return status_.severity() == status_severity_t::warning; }
+    auto status_markup() const -> QString { return session_status_markup(status_); }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void selectAttachment(int index);

@@ -10,6 +10,7 @@
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
 #include <crv/test/test.hpp>
+#include <crv/ui/qt/status_message_markup.hpp>
 #include <cerrno>
 #include <format>
 #include <limits>
@@ -21,6 +22,57 @@ namespace crv::qt {
 namespace {
 
 using namespace testing;
+
+struct session_status_markup_test_t : Test
+{
+    using report_t = session_status_t::quality_report_t;
+    using x_t = report_t::spline_report_t::x_t;
+
+    i18n::identity_provider_t provider;
+    i18n::scoped_provider_t scoped_provider{provider};
+
+    // applies a curve that is less accurate than requested
+    static auto apply_limited_curve(session_status_t& status) -> void
+    {
+        auto report = report_t{.spline = {.requested_tolerance = 0.25}};
+        report.spline.record(spline::interval_outcome_t::segment_budget_exhausted,
+            {.left = x_t{2}, .right = x_t{4}, .metric_error = 0.5, .effective_tolerance = 0.375});
+        status.show_applied(report);
+    }
+
+    session_status_t status;
+};
+
+TEST_F(session_status_markup_test_t, empty_status_has_no_markup)
+{
+    EXPECT_EQ(session_status_markup(status), "");
+}
+
+TEST_F(session_status_markup_test_t, attributes_error_to_last_action)
+{
+    status.show_error("failure");
+
+    EXPECT_EQ(session_status_markup(status),
+        status_message_markup(status_source_t::last_action, {.text = "failure", .severity = status_severity_t::error}));
+}
+
+TEST_F(session_status_markup_test_t, attributes_diagnostic_to_applied_curve)
+{
+    apply_limited_curve(status);
+
+    EXPECT_EQ(
+        session_status_markup(status), status_message_markup(status_source_t::applied_curve, *status.diagnostic()));
+}
+
+TEST_F(session_status_markup_test_t, shows_outcome_of_saving_before_diagnostic)
+{
+    apply_limited_curve(status);
+    status.show_save_failure("disk full");
+
+    EXPECT_EQ(session_status_markup(status),
+        status_message_markup(status_source_t::last_action, status.message())
+            + status_message_markup(status_source_t::applied_curve, *status.diagnostic()));
+}
 
 struct bypass_message_case_t
 {

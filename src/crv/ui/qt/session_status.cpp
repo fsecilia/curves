@@ -6,22 +6,9 @@
 #include "session_status.hpp"
 #include <crv/i18n.hpp>
 #include <crv/ui/qt/quality_report_message.hpp>
-#include <algorithm>
 #include <utility>
 
 namespace crv::qt {
-
-auto session_status_t::text() const -> QString
-{
-    if (!diagnostic_) return message_.text;
-    if (message_.text.isEmpty()) return diagnostic_->text;
-    return message_.text + "\n\n" + diagnostic_->text;
-}
-
-auto session_status_t::severity() const noexcept -> status_severity_t
-{
-    return diagnostic_ ? std::max(message_.severity, diagnostic_->severity) : message_.severity;
-}
 
 auto session_status_t::clear() -> void
 {

@@ -24,10 +24,12 @@ struct legend_renderer_test_t : Test
 
     legend_renderer_test_t() { image.fill(background); }
 
+    // draws the entries, and finds their area in the font that they were drawn in
     auto draw(std::span<legend_entry_t const> drawn) -> QRectF
     {
         auto painter = QPainter{&image};
-        return sut.draw(&painter, screen, drawn);
+        sut.draw(&painter, screen, drawn);
+        return sut.area(QFontMetricsF{painter.font(), &image}, screen, drawn);
     }
 
     auto contains_color(QRectF const& area, QColor const& color) const -> bool

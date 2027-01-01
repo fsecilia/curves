@@ -82,7 +82,7 @@ auto excess_message(spline_report_t const& report) -> std::string
     auto const& counts = report.counts;
     auto const affected_count = counts.above_effective_tolerance();
 
-    auto result = CRV_TR("Warning: part of the applied curve exceeds its approximation tolerance.");
+    auto result = CRV_TR("Part of the applied curve exceeds its approximation tolerance.");
     result += '\n';
     result += CRV_TR("Affected segments: {} of {} ({}).", affected_count, counts.total(), limiting_reasons(counts));
     result += '\n';
@@ -118,7 +118,7 @@ auto spline_message(spline_report_t const& report) -> std::optional<status_messa
 
 auto integration_error_message(integration_error_t const& error, scalar_t tolerance) -> QString
 {
-    auto result = CRV_TR("Warning: the sensitivity curve could not be integrated accurately enough.");
+    auto result = CRV_TR("The sensitivity curve could not be integrated accurately enough.");
     result += '\n';
     result += CRV_TR("Largest estimated gain error: {:.6g}, near velocity {} (tolerance {:.6g}).", error.error,
         error.coordinate, tolerance);

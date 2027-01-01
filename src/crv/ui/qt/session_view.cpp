@@ -13,6 +13,7 @@
 #include <crv/spline/construction/error.hpp>
 #include <crv/spline/construction/residual_error.hpp>
 #include <crv/spline/construction/segment_polynomial_error.hpp>
+#include <crv/ui/qt/status_message_markup.hpp>
 #include <crv/ui/qt/target_diagnostic_message.hpp>
 #include <cassert>
 #include <format>
@@ -236,6 +237,16 @@ auto compiler_error_message(compiler_error_t const& error) -> QString
                           [](runtime_error_t const& detail) { return runtime_error_message(detail); },
                       },
         error);
+}
+
+auto session_status_markup(session_status_t const& status) -> QString
+{
+    auto result = status_message_markup(status_source_t::last_action, status.message());
+    if (auto const& diagnostic = status.diagnostic())
+    {
+        result += status_message_markup(status_source_t::applied_curve, *diagnostic);
+    }
+    return result;
 }
 
 session_view_t::session_view_t(session_model_t model) noexcept : model_{std::move(model)}

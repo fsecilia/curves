@@ -7,11 +7,16 @@
 #include <crv/i18n.hpp>
 #include <crv/ui/qt/graph_sample_message.hpp>
 #include <crv/ui/qt/quality_report_message.hpp>
+#include <crv/ui/qt/status_message_markup.hpp>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QQuickWindow>
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace crv {
 
@@ -30,12 +35,32 @@ auto preview_failure_message(qt::curve_preview_failure_t const& failure) -> QStr
         CRV_TR_C("GraphWidget", "Curve preview unavailable: {}", failure.message.toStdString()));
 }
 
+auto legend_entries() -> std::array<legend_entry_t, 2>
+{
+    return {{
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Gain")), gain_color},
+        {QString::fromStdString(CRV_TR_C("GraphWidget", "Sensitivity")), differential_sensitivity_color},
+    }};
+}
+
 } // namespace
 
 GraphWidget::GraphWidget(QQuickItem* parent) : QQuickPaintedItem(parent)
 {
     setAntialiasing(true);
     setSmooth(true);
+    update_status();
+}
+
+auto GraphWidget::status_area() const -> QRectF
+{
+    static constexpr auto tick_label_width = 58.0;
+    static constexpr auto tick_label_height = 24.0;
+    static constexpr auto margin = 8.0;
+
+    // This stays below the legend even while there is none, so that messages do not move when a preview fails.
+    auto const legend = legend_renderer_.area(QFontMetricsF{QFont{}}, boundingRect(), legend_entries());
+    return boundingRect().adjusted(tick_label_width, legend.bottom() + margin, -margin, -tick_label_height);
 }
 
 void GraphWidget::setDomain(QRectF const& domain)
@@ -105,7 +130,11 @@ auto GraphWidget::zoom(QPointF const& angle_delta, QPointF const& mouse_pos) -> 
 auto GraphWidget::geometryChange(QRectF const& new_geom, QRectF const& old_geom) -> void
 {
     QQuickPaintedItem::geometryChange(new_geom, old_geom);
-    if (new_geom.size() != old_geom.size()) on_curve_changed();
+    if (new_geom.size() != old_geom.size())
+    {
+        emit statusAreaChanged();
+        on_curve_changed();
+    }
 }
 
 auto GraphWidget::itemChange(ItemChange change, ItemChangeData const& data) -> void
@@ -121,6 +150,7 @@ auto GraphWidget::itemChange(ItemChange change, ItemChangeData const& data) -> v
             else
             {
                 sampler_.clear();
+                update_status();
                 update();
             }
             break;
@@ -136,29 +166,9 @@ auto GraphWidget::paint(QPainter* painter) -> void
     auto const rect = boundingRect();
     painter->fillRect(rect, QColor("#1e1e1e"));
 
-    if (dpi_ == 0)
-    {
-        painter->setPen(QColor(255, 255, 255, 150));
-        painter->drawText(
-            rect, Qt::AlignCenter, QString::fromStdString(CRV_TR_C("GraphWidget", "Enter mouse DPI to continue.")));
-        return;
-    }
-
-    if (auto const* failure = preview_.failure())
-    {
-        draw_error(painter, preview_failure_message(*failure));
-        return;
-    }
-
+    // without axes, a failure cannot be mistaken for a curve that is merely out of view
     auto const& result = sampler_.result();
-    if (result && !*result)
-    {
-        // the sampler has a result only while there is a target
-        auto const curve_input
-            = preview_.target()->integration() ? qt::curve_input_t::sampled_or_integrated : qt::curve_input_t::sampled;
-        draw_error(painter, qt::graph_sample_failure_message(result->error(), curve_input));
-        return;
-    }
+    if (dpi_ == 0 || preview_.failure() || (result && !*result)) return;
 
     grid_renderer_.draw(painter, rect, domain_);
     if (!result) return;
@@ -176,7 +186,7 @@ auto GraphWidget::paint(QPainter* painter) -> void
 
     painter->restore();
 
-    draw_annotations(painter);
+    legend_renderer_.draw(painter, rect, legend_entries());
 }
 
 auto GraphWidget::sample_count() const -> int_t
@@ -190,37 +200,51 @@ auto GraphWidget::sample_count() const -> int_t
     return static_cast<int_t>(count);
 }
 
-auto GraphWidget::draw_error(QPainter* painter, QString const& message) -> void
+// reports why there is nothing to draw, and what is wrong with whatever is drawn
+//
+// A failed sample does not hide the warning. The warning describes the whole target, so it holds in any viewport.
+auto GraphWidget::create_status_markup() const -> QString
 {
-    painter->setPen(QColor("#ffb4a9"));
-    auto const flags = static_cast<int>(Qt::AlignCenter) | static_cast<int>(Qt::TextWordWrap);
-    painter->drawText(boundingRect().adjusted(8, 8, -8, -8), flags, message);
+    using enum qt::status_severity_t;
+    using enum qt::status_source_t;
+
+    if (dpi_ == 0)
+    {
+        auto text = QString::fromStdString(CRV_TR_C("GraphWidget", "Enter mouse DPI to continue."));
+        return qt::status_message_markup(graph, {.text = std::move(text), .severity = info});
+    }
+
+    if (auto const* failure = preview_.failure())
+    {
+        return qt::status_message_markup(preview, {.text = preview_failure_message(*failure), .severity = error});
+    }
+
+    auto const* target = preview_.target();
+    if (!target) return {};
+
+    auto markup = QString{};
+    if (auto const& result = sampler_.result(); result && !*result)
+    {
+        auto const curve_input
+            = target->integration() ? qt::curve_input_t::sampled_or_integrated : qt::curve_input_t::sampled;
+        markup += qt::status_message_markup(
+            graph, {.text = qt::graph_sample_failure_message(result->error(), curve_input), .severity = error});
+    }
+    if (auto const integration_warning = target->integration_warning())
+    {
+        auto text = qt::integration_error_message(*integration_warning, qt::retained_target_t::gain_tolerance);
+        markup += qt::status_message_markup(preview, {.text = std::move(text), .severity = warning});
+    }
+    return markup;
 }
 
-// names the traces, and warns if the target behind them is less accurate than a published gain should be
-auto GraphWidget::draw_annotations(QPainter* painter) -> void
+// notifies only of a real change, so that panning does not reset a selection
+auto GraphWidget::update_status() -> void
 {
-    legend_entry_t const entries[] = {
-        {QString::fromStdString(CRV_TR_C("GraphWidget", "Gain")), gain_color},
-        {QString::fromStdString(CRV_TR_C("GraphWidget", "Sensitivity")), differential_sensitivity_color},
-    };
-    auto const legend = legend_renderer_.draw(painter, boundingRect(), entries);
-
-    auto const warning = preview_.target()->integration_warning();
-    if (!warning) return;
-
-    static constexpr auto tick_label_width = 58.0;
-    static constexpr auto padding = 6.0;
-    auto const available = boundingRect().adjusted(tick_label_width, legend.bottom() + padding, -14, -14);
-    auto const flags
-        = static_cast<int>(Qt::AlignTop) | static_cast<int>(Qt::AlignRight) | static_cast<int>(Qt::TextWordWrap);
-    auto const message = qt::integration_error_message(*warning, qt::retained_target_t::gain_tolerance);
-
-    // keep the warning readable where a trace passes behind it
-    auto const area = painter->boundingRect(available, flags, message);
-    painter->fillRect(area.adjusted(-padding, -padding, padding, padding), legend_renderer_t::background());
-    painter->setPen(QColor("#ffb454"));
-    painter->drawText(available, flags, message);
+    auto markup = create_status_markup();
+    if (markup == status_markup_) return;
+    status_markup_ = std::move(markup);
+    emit statusMarkupChanged();
 }
 
 auto GraphWidget::drawCurves(QPainter* painter, sampler_t::plot_t const& plot) -> void
@@ -260,6 +284,7 @@ auto GraphWidget::updateCurves() -> void
 auto GraphWidget::on_curve_changed() -> void
 {
     updateCurves();
+    update_status();
     update();
 }
 

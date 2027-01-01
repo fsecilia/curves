@@ -11,6 +11,8 @@
 #include <crv/test/test.hpp>
 #include <crv/tuple.hpp>
 #include <crv/ui/qt/curve_preview_construction.hpp>
+#include <crv/ui/qt/quality_report_message.hpp>
+#include <crv/ui/qt/status_message_markup.hpp>
 #include <crv/ui/qt/test_app.hpp>
 #include <QPaintDevice>
 #include <QPaintEngine>
@@ -40,7 +42,6 @@ struct graph_test_t : Test
     using sampler_t = ui::graph_sampler_t<scalar_t, QPolygonF>;
     using plot_t = sampler_t::plot_t;
 
-    // wide enough that no message wraps, because each line reaches the paint engine separately
     static constexpr auto graph_width = 1920;
     static constexpr auto graph_height = 1080;
     static constexpr auto dpi = 800;
@@ -194,10 +195,24 @@ struct graph_test_t : Test
         EXPECT_CALL(mock_canvas, text("Sensitivity"));
     }
 
-    // the strict mock rejects the grid labels and traces that must not accompany a message
-    auto expect_message(std::string const& message) -> void { EXPECT_CALL(mock_canvas, text(message)); }
+    static auto dpi_request() -> QString
+    {
+        return qt::status_message_markup(qt::status_source_t::graph, {.text = "Enter mouse DPI to continue."});
+    }
 
-    auto expect_failure(std::string const& detail) -> void { expect_message("Curve preview unavailable: " + detail); }
+    static auto preview_failure(QString const& detail) -> QString
+    {
+        return qt::status_message_markup(qt::status_source_t::preview,
+            {.text = "Curve preview unavailable: " + detail, .severity = qt::status_severity_t::error});
+    }
+
+    static auto sampling_failure(QString const& text) -> QString
+    {
+        return qt::status_message_markup(
+            qt::status_source_t::graph, {.text = text, .severity = qt::status_severity_t::error});
+    }
+
+    QString const unrepresentable = sampling_failure("Graph sampling range is not representable.");
 
     auto expect_target(previewed_target_t const& expected) -> void
     {
@@ -286,13 +301,35 @@ TEST_F(graph_test_t, resamples_target_when_reattached)
 // missing dpi
 //
 
-TEST_F(graph_test_t, requests_missing_dpi_instead_of_painting_traces)
+TEST_F(graph_test_t, new_graph_requests_dpi)
+{
+    EXPECT_EQ(GraphWidget{}.status_markup(), dpi_request());
+}
+
+TEST_F(graph_test_t, requests_missing_dpi)
 {
     publish({target});
     graph.setDpi(0);
 
-    expect_message("Enter mouse DPI to continue.");
+    EXPECT_EQ(graph.status_markup(), dpi_request());
+}
+
+// the strict mock rejects text and traces
+TEST_F(graph_test_t, paints_nothing_without_dpi)
+{
+    publish({target});
+    graph.setDpi(0);
+
     paint();
+}
+
+TEST_F(graph_test_t, withdraws_request_once_dpi_is_entered)
+{
+    graph.setDpi(0);
+    publish({target});
+    graph.setDpi(dpi);
+
+    EXPECT_EQ(graph.status_markup(), "");
 }
 
 TEST_F(graph_test_t, paints_traces_once_dpi_is_entered)
@@ -309,13 +346,39 @@ TEST_F(graph_test_t, paints_traces_once_dpi_is_entered)
 // sampling failure
 //
 
-TEST_F(graph_test_t, reports_sampling_failure_instead_of_painting_traces)
+TEST_F(graph_test_t, reports_sampling_failure)
 {
     publish({target});
     make_domain_unrepresentable();
 
-    expect_message("Graph sampling range is not representable.");
+    EXPECT_EQ(graph.status_markup(), unrepresentable);
+}
+
+TEST_F(graph_test_t, paints_nothing_after_sampling_failure)
+{
+    publish({target});
+    make_domain_unrepresentable();
+
     paint();
+}
+
+TEST_F(graph_test_t, withdraws_sampling_failure_once_recovered)
+{
+    auto const domain = graph.domain();
+    publish({target});
+    make_domain_unrepresentable();
+    graph.setDomain(domain);
+
+    EXPECT_EQ(graph.status_markup(), "");
+}
+
+TEST_F(graph_test_t, withdraws_sampling_failure_when_detached)
+{
+    publish({target});
+    make_domain_unrepresentable();
+    detach();
+
+    EXPECT_EQ(graph.status_markup(), "");
 }
 
 TEST_F(graph_test_t, recovers_from_sampling_failure)
@@ -378,7 +441,14 @@ TEST_F(graph_test_t, construction_failure_replaces_target)
     publish({target});
     publish({failure});
 
-    expect_failure("failure");
+    EXPECT_EQ(graph.status_markup(), preview_failure("failure"));
+}
+
+TEST_F(graph_test_t, paints_nothing_after_construction_failure)
+{
+    publish({target});
+    publish({failure});
+
     paint();
 }
 
@@ -387,8 +457,7 @@ TEST_F(graph_test_t, construction_failure_replaces_earlier_failure)
     publish({failure});
     publish({other_failure});
 
-    expect_failure("other failure");
-    paint();
+    EXPECT_EQ(graph.status_markup(), preview_failure("other failure"));
 }
 
 TEST_F(graph_test_t, target_replaces_construction_failure)
@@ -398,6 +467,22 @@ TEST_F(graph_test_t, target_replaces_construction_failure)
 
     expect_target(target);
     paint();
+}
+
+TEST_F(graph_test_t, target_withdraws_construction_failure)
+{
+    publish({failure});
+    publish({target});
+
+    EXPECT_EQ(graph.status_markup(), "");
+}
+
+TEST_F(graph_test_t, absent_preview_withdraws_construction_failure)
+{
+    publish({failure});
+    publish({});
+
+    EXPECT_EQ(graph.status_markup(), "");
 }
 
 TEST_F(graph_test_t, absent_preview_replaces_construction_failure)
@@ -415,8 +500,7 @@ TEST_F(graph_test_t, construction_failure_replaces_sampling_failure)
     make_domain_unrepresentable();
     publish({failure});
 
-    expect_failure("failure");
-    paint();
+    EXPECT_EQ(graph.status_markup(), preview_failure("failure"));
 }
 
 TEST_F(graph_test_t, sampling_failure_is_reported_after_construction_recovers)
@@ -425,8 +509,7 @@ TEST_F(graph_test_t, sampling_failure_is_reported_after_construction_recovers)
     make_domain_unrepresentable();
     publish({target});
 
-    expect_message("Graph sampling range is not representable.");
-    paint();
+    EXPECT_EQ(graph.status_markup(), unrepresentable);
 }
 
 TEST_F(graph_test_t, requests_missing_dpi_before_reporting_construction_failure)
@@ -434,8 +517,16 @@ TEST_F(graph_test_t, requests_missing_dpi_before_reporting_construction_failure)
     publish({failure});
     graph.setDpi(0);
 
-    expect_message("Enter mouse DPI to continue.");
-    paint();
+    EXPECT_EQ(graph.status_markup(), dpi_request());
+}
+
+TEST_F(graph_test_t, reports_construction_failure_once_dpi_is_entered)
+{
+    publish({failure});
+    graph.setDpi(0);
+    graph.setDpi(dpi);
+
+    EXPECT_EQ(graph.status_markup(), preview_failure("failure"));
 }
 
 TEST_F(graph_test_t, unexpected_variant_replaces_target_with_failure)
@@ -443,8 +534,7 @@ TEST_F(graph_test_t, unexpected_variant_replaces_target_with_failure)
     publish({target});
     graph.setPreview(17);
 
-    expect_failure("The preview received a value of unexpected type int.");
-    paint();
+    EXPECT_EQ(graph.status_markup(), preview_failure("The preview received a value of unexpected type int."));
 }
 
 TEST_F(graph_test_t, publication_notifies_once)
@@ -453,6 +543,49 @@ TEST_F(graph_test_t, publication_notifies_once)
     publish({failure});
 
     EXPECT_EQ(spy_preview.count(), 1);
+}
+
+//
+// status notification and placement
+//
+
+TEST_F(graph_test_t, changed_status_notifies_once)
+{
+    auto spy = QSignalSpy{&graph, &GraphWidget::statusMarkupChanged};
+    publish({failure});
+
+    EXPECT_EQ(spy.count(), 1);
+}
+
+// a notification would reset the user's selection
+TEST_F(graph_test_t, panning_does_not_notify_of_unchanged_status)
+{
+    publish({failure});
+    auto spy = QSignalSpy{&graph, &GraphWidget::statusMarkupChanged};
+    graph.pan({-50.0, 25.0});
+
+    EXPECT_EQ(spy.count(), 0);
+}
+
+TEST_F(graph_test_t, status_area_is_inside_graph)
+{
+    EXPECT_TRUE(graph.boundingRect().contains(graph.status_area()));
+}
+
+TEST_F(graph_test_t, status_area_is_below_legend)
+{
+    legend_entry_t const entries[] = {{"Gain", Qt::cyan}, {"Sensitivity", Qt::magenta}};
+    auto const legend = legend_renderer_t{}.area(QFontMetricsF{QFont{}}, graph.boundingRect(), entries);
+
+    EXPECT_GT(graph.status_area().top(), legend.bottom());
+}
+
+TEST_F(graph_test_t, resizing_notifies_of_status_area)
+{
+    auto spy = QSignalSpy{&graph, &GraphWidget::statusAreaChanged};
+    graph.setSize({graph_width / 2.0, graph_height});
+
+    EXPECT_EQ(spy.count(), 1);
 }
 
 //
@@ -659,6 +792,23 @@ struct graph_injected_target_test_t : graph_test_t
 
     auto publish_mock() -> void { publish({previewed_target_t{mock_target}}); }
 
+    // reports a gain error that integration stopped too early to reduce
+    auto limit_integration(scalar_t error) -> void
+    {
+        mock_target->report = integration_report_t{.achieved_error = 1,
+            .max_error = 1,
+            .refinement_limited = true,
+            .limited_gain_error = integration_error_t{.error = error, .coordinate = 3}};
+    }
+
+    static auto integration_warning(scalar_t error) -> QString
+    {
+        return qt::status_message_markup(qt::status_source_t::preview,
+            {.text
+                = qt::integration_error_message({.error = error, .coordinate = 3}, retained_target_t::gain_tolerance),
+                .severity = qt::status_severity_t::warning});
+    }
+
     auto expect_traces() -> void
     {
         expect_grid();
@@ -692,15 +842,22 @@ TEST_F(graph_injected_target_test_t, viewport_outside_domain_does_not_sample)
     graph.setDomain({300.0, 0.0, 15.0, 15.0});
 }
 
-TEST_F(graph_injected_target_test_t, evaluation_failure_replaces_traces)
+TEST_F(graph_injected_target_test_t, paints_nothing_after_evaluation_failure)
 {
     EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample()).WillOnce(Return(curve_failure()));
     publish_mock();
     graph.pan({-50.0, 0.0});
 
-    expect_message("The curve could not be sampled.");
-    expect_message("Curve evaluation failed at input 2.5: Not a number.");
     paint();
+}
+
+TEST_F(graph_injected_target_test_t, reports_evaluation_failure)
+{
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(Return(curve_failure()));
+    publish_mock();
+
+    EXPECT_EQ(graph.status_markup(),
+        sampling_failure("The curve could not be sampled.\nCurve evaluation failed at input 2.5: Not a number."));
 }
 
 TEST_F(graph_injected_target_test_t, evaluation_failure_of_integrated_curve_does_not_claim_its_input_was_sampled)
@@ -709,10 +866,9 @@ TEST_F(graph_injected_target_test_t, evaluation_failure_of_integrated_curve_does
     EXPECT_CALL(*mock_target, sample_traces).WillOnce(Return(curve_failure()));
     publish_mock();
 
-    expect_message("The curve could not be sampled.");
-    expect_message("Curve evaluation failed at input 2.5: Not a number.");
-    expect_message("This input may come from integrating the curve, not from the graph.");
-    paint();
+    EXPECT_EQ(graph.status_markup(),
+        sampling_failure("The curve could not be sampled.\nCurve evaluation failed at input 2.5: Not a number.\n"
+                         "This input may come from integrating the curve, not from the graph."));
 }
 
 TEST_F(graph_injected_target_test_t, same_target_recovers_from_evaluation_failure)
@@ -725,35 +881,69 @@ TEST_F(graph_injected_target_test_t, same_target_recovers_from_evaluation_failur
     paint();
 }
 
-TEST_F(graph_injected_target_test_t, shows_integration_warning_and_still_paints_traces)
+//
+// integration warning
+//
+
+TEST_F(graph_injected_target_test_t, warns_of_integration_that_misses_tolerance)
 {
-    mock_target->report = integration_report_t{.achieved_error = 1,
-        .max_error = 1,
-        .refinement_limited = true,
-        .limited_gain_error = integration_error_t{.error = 0.5, .coordinate = 3}};
+    limit_integration(0.5);
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+
+    EXPECT_EQ(graph.status_markup(), integration_warning(0.5));
+}
+
+TEST_F(graph_injected_target_test_t, does_not_warn_of_integration_limited_within_tolerance)
+{
+    limit_integration(retained_target_t::gain_tolerance);
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+
+    EXPECT_EQ(graph.status_markup(), "");
+}
+
+TEST_F(graph_injected_target_test_t, paints_traces_of_target_with_integration_warning)
+{
+    limit_integration(0.5);
     EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
     publish_mock();
 
     expect_grid();
     expect_legend();
     EXPECT_CALL(mock_canvas, polyline(_)).Times(2);
-    expect_message("Warning: the sensitivity curve could not be integrated accurately enough.");
-    expect_message("Largest estimated gain error: 0.5, near velocity 3 (tolerance 2e-06).");
+    EXPECT_CALL(mock_canvas, text(HasSubstr("integrat"))).Times(0);
     paint();
 }
 
-TEST_F(graph_injected_target_test_t, does_not_warn_of_integration_limited_within_tolerance)
+TEST_F(graph_injected_target_test_t, integration_warning_survives_panning)
 {
-    mock_target->report = integration_report_t{.achieved_error = 1,
-        .max_error = 1,
-        .refinement_limited = true,
-        .limited_gain_error = integration_error_t{.error = retained_target_t::gain_tolerance, .coordinate = 3}};
+    limit_integration(0.5);
+    EXPECT_CALL(*mock_target, sample_traces).WillRepeatedly(mock_target->sample());
+    publish_mock();
+    graph.pan({-50.0, 0.0});
+
+    EXPECT_EQ(graph.status_markup(), integration_warning(0.5));
+}
+
+TEST_F(graph_injected_target_test_t, sampling_failure_does_not_hide_integration_warning)
+{
+    limit_integration(0.5);
     EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
     publish_mock();
+    make_domain_unrepresentable();
 
-    expect_traces();
-    EXPECT_CALL(mock_canvas, text(HasSubstr("integrat"))).Times(0);
-    paint();
+    EXPECT_EQ(graph.status_markup(), unrepresentable + integration_warning(0.5));
+}
+
+TEST_F(graph_injected_target_test_t, replacement_target_withdraws_integration_warning)
+{
+    limit_integration(0.5);
+    EXPECT_CALL(*mock_target, sample_traces).WillOnce(mock_target->sample());
+    publish_mock();
+    publish({target});
+
+    EXPECT_EQ(graph.status_markup(), "");
 }
 
 //
@@ -787,8 +977,7 @@ TEST_P(graph_update_test_t, construction_failure_keeps_diagnostic)
     publish({failure});
     update();
 
-    expect_failure("failure");
-    paint();
+    EXPECT_EQ(graph.status_markup(), preview_failure("failure"));
 }
 
 TEST_P(graph_update_test_t, recovered_target_is_sampled_for_updated_graph)

@@ -31,32 +31,40 @@ struct session_status_test_t : Test
     report_t const converged = make_report(outcome_t::meets_requested_tolerance, 0.125);
     report_t const effective = make_report(outcome_t::meets_effective_tolerance, 0.3125);
     report_t const limited = make_report(outcome_t::segment_budget_exhausted, 0.5);
-    QString const warning = quality_report_message(limited).value().text;
+    std::optional<status_message_t> const warning = quality_report_message(limited);
 
-    static constexpr auto saved_text = "Configuration applied and saved.";
-    static constexpr auto unsaved_text = "Live configuration was applied, but saving the authored settings failed.";
+    status_message_t const empty{};
+    status_message_t const saved{.text = "Configuration applied and saved."};
+
+    static auto unsaved(QString const& detail) -> status_message_t
+    {
+        return {.text = "Live configuration was applied, but saving the authored settings failed." + detail,
+            .severity = status_severity_t::error};
+    }
 
     session_status_t sut;
 };
 
-TEST_F(session_status_test_t, starts_empty)
+TEST_F(session_status_test_t, starts_without_message)
 {
-    EXPECT_EQ(sut.text(), "");
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.message(), empty);
+}
+
+TEST_F(session_status_test_t, starts_without_diagnostic)
+{
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
 TEST_F(session_status_test_t, shows_info)
 {
     sut.show_info("note");
-    EXPECT_EQ(sut.text(), "note");
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.message(), status_message_t{.text = "note"});
 }
 
 TEST_F(session_status_test_t, shows_error)
 {
     sut.show_error("failure");
-    EXPECT_EQ(sut.text(), "failure");
-    EXPECT_EQ(sut.severity(), status_severity_t::error);
+    EXPECT_EQ(sut.message(), (status_message_t{.text = "failure", .severity = status_severity_t::error}));
 }
 
 //
@@ -73,52 +81,73 @@ TEST_F(session_status_test_t, application_replaces_earlier_error)
 TEST_F(session_status_test_t, limited_application_warns_before_saving)
 {
     sut.show_applied(limited);
-    EXPECT_EQ(sut.text(), warning);
-    EXPECT_EQ(sut.severity(), status_severity_t::warning);
+    EXPECT_EQ(sut.diagnostic(), warning);
+}
+
+TEST_F(session_status_test_t, limited_application_has_no_message_before_saving)
+{
+    sut.show_applied(limited);
+    EXPECT_EQ(sut.message(), empty);
 }
 
 //
 // saving
 //
 
-TEST_F(session_status_test_t, saving_converged_application_is_ordinary_success)
+TEST_F(session_status_test_t, saving_reports_success)
 {
     sut.show_applied(converged);
     sut.show_saved();
-    EXPECT_EQ(sut.text(), saved_text);
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.message(), saved);
 }
 
-TEST_F(session_status_test_t, information_survives_saving_without_becoming_a_warning)
+TEST_F(session_status_test_t, saving_converged_application_has_no_diagnostic)
+{
+    sut.show_applied(converged);
+    sut.show_saved();
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
+}
+
+TEST_F(session_status_test_t, information_survives_saving)
 {
     sut.show_applied(effective);
     sut.show_saved();
-    EXPECT_EQ(sut.text(), saved_text + ("\n\n" + quality_report_message(effective).value().text));
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.diagnostic(), quality_report_message(effective));
 }
 
 TEST_F(session_status_test_t, warning_survives_saving)
 {
     sut.show_applied(limited);
     sut.show_saved();
-    EXPECT_EQ(sut.text(), saved_text + ("\n\n" + warning));
-    EXPECT_EQ(sut.severity(), status_severity_t::warning);
+    EXPECT_EQ(sut.diagnostic(), warning);
+}
+
+TEST_F(session_status_test_t, warning_does_not_change_outcome_of_saving)
+{
+    sut.show_applied(limited);
+    sut.show_saved();
+    EXPECT_EQ(sut.message(), saved);
 }
 
 TEST_F(session_status_test_t, warning_survives_save_failure)
 {
     sut.show_applied(limited);
     sut.show_save_failure("disk full");
-    EXPECT_EQ(sut.text(), unsaved_text + ("\ndisk full\n\n" + warning));
-    EXPECT_EQ(sut.severity(), status_severity_t::error);
+    EXPECT_EQ(sut.diagnostic(), warning);
+}
+
+TEST_F(session_status_test_t, save_failure_reports_detail)
+{
+    sut.show_applied(limited);
+    sut.show_save_failure("disk full");
+    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
 }
 
 TEST_F(session_status_test_t, save_failure_without_detail_has_no_blank_line)
 {
     sut.show_applied(converged);
     sut.show_save_failure({});
-    EXPECT_EQ(sut.text(), unsaved_text);
-    EXPECT_EQ(sut.severity(), status_severity_t::error);
+    EXPECT_EQ(sut.message(), unsaved({}));
 }
 
 //
@@ -143,28 +172,27 @@ TEST_F(session_status_replacement_test_t, clear_removes_warning)
 TEST_F(session_status_replacement_test_t, info_replaces_warning)
 {
     sut.show_info("note");
-    EXPECT_EQ(sut.text(), "note");
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
 TEST_F(session_status_replacement_test_t, error_replaces_warning)
 {
     sut.show_error("failure");
-    EXPECT_EQ(sut.text(), "failure");
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
 TEST_F(session_status_replacement_test_t, converged_application_removes_warning)
 {
     sut.show_applied(converged);
     sut.show_saved();
-    EXPECT_EQ(sut.text(), saved_text);
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
 TEST_F(session_status_replacement_test_t, later_warning_replaces_earlier_one)
 {
     auto const worse = make_report(outcome_t::children_below_min_width, 0.75);
     sut.show_applied(worse);
-    EXPECT_EQ(sut.text(), quality_report_message(worse).value().text);
+    EXPECT_EQ(sut.diagnostic(), quality_report_message(worse));
 }
 
 //
@@ -177,19 +205,30 @@ TEST_F(session_status_replacement_test_t, selecting_another_attachment_clears_ap
     EXPECT_EQ(sut, session_status_t{});
 }
 
-TEST_F(session_status_replacement_test_t, losing_selection_drops_only_warning)
+TEST_F(session_status_replacement_test_t, losing_selection_drops_warning)
 {
     sut.change_attachment(false);
-    EXPECT_EQ(sut.text(), saved_text);
-    EXPECT_EQ(sut.severity(), status_severity_t::info);
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
-TEST_F(session_status_replacement_test_t, attachment_change_keeps_save_failure_without_warning)
+TEST_F(session_status_replacement_test_t, losing_selection_keeps_message)
+{
+    sut.change_attachment(false);
+    EXPECT_EQ(sut.message(), saved);
+}
+
+TEST_F(session_status_replacement_test_t, attachment_change_keeps_save_failure)
 {
     sut.show_save_failure("disk full");
     sut.change_attachment(true);
-    EXPECT_EQ(sut.text(), unsaved_text + QString{"\ndisk full"});
-    EXPECT_EQ(sut.severity(), status_severity_t::error);
+    EXPECT_EQ(sut.message(), unsaved("\ndisk full"));
+}
+
+TEST_F(session_status_replacement_test_t, attachment_change_drops_warning_after_save_failure)
+{
+    sut.show_save_failure("disk full");
+    sut.change_attachment(true);
+    EXPECT_EQ(sut.diagnostic(), std::nullopt);
 }
 
 } // namespace

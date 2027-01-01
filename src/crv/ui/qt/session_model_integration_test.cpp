@@ -181,9 +181,9 @@ struct session_model_quality_integration_test_t : session_model_integration_test
 
 TEST_P(session_model_quality_integration_test_t, converged_curve_reports_ordinary_success)
 {
-    auto const status = apply_and_save();
-    EXPECT_EQ(status.text(), "Configuration applied and saved.");
-    EXPECT_EQ(status.severity(), status_severity_t::info);
+    auto expected = session_status_t{};
+    expected.show_saved();
+    EXPECT_EQ(apply_and_save(), expected);
 }
 
 // The transition of this curve is much narrower than the minimum width, so only the segment around it is limited.
@@ -196,10 +196,12 @@ TEST_P(session_model_quality_integration_test_t, limited_curve_is_applied_with_a
 
     auto const status = apply_and_save();
 
-    EXPECT_EQ(status.severity(), status_severity_t::warning);
-    EXPECT_THAT(status.text().toStdString(),
-        AllOf(StartsWith("Configuration applied and saved.\n\nWarning: "), HasSubstr("minimum segment width reached: "),
-            HasSubstr("Affected velocities: within 0.00099"), HasSubstr(" to 0.00100")));
+    EXPECT_EQ(status.message(), status_message_t{.text = "Configuration applied and saved."});
+    ASSERT_TRUE(status.diagnostic());
+    EXPECT_EQ(status.diagnostic()->severity, status_severity_t::warning);
+    EXPECT_THAT(status.diagnostic()->text.toStdString(),
+        AllOf(HasSubstr("minimum segment width reached: "), HasSubstr("Affected velocities: within 0.00099"),
+            HasSubstr(" to 0.00100")));
 }
 
 INSTANTIATE_TEST_SUITE_P(interpretations, session_model_quality_integration_test_t,
