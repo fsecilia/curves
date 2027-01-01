@@ -60,6 +60,7 @@ set(lib_files
     model/config.hpp
     model/config_store.hpp
     model/construction/authored_curve_builder.hpp
+    model/construction/common_input_builder.hpp
     model/construction/common_output_builder.hpp
     model/construction/critical_point_builder.hpp
     model/construction/curve_admitter.hpp
@@ -352,6 +353,7 @@ set(regression_test_files
     model/config_test.cpp
     model/construction/authored_curve_builder_integration_test.cpp
     model/construction/authored_curve_builder_test.cpp
+    model/construction/common_input_builder_test.cpp
     model/construction/common_output_builder_test.cpp
     model/construction/critical_point_builder_test.cpp
     model/construction/curve_admitter_test.cpp
