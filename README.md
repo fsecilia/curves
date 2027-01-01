@@ -4,6 +4,19 @@ Control Mouse Sensitivity with Speed
 
 Curves is a kernel-mode input handler that controls mouse sensitivity with mouse movement speed. When moving the mouse slowly, it has low sensitivity. When moving it quickly, it has high sensitivity. The transition between high and low sensitivity is smooth. This gives high precision at low speed while still being able to cover 3 monitors using only a few inches of desk space. The feeling is unique, but intuitive.
 
+## Gain and sensitivity
+
+In everyday use, mouse sensitivity describes how much the cursor moves when you move the mouse. Curves uses engineering terminology when describing acceleration curves:
+
+- **Gain** is the multiplier applied to mouse movement at a given input speed. This is the slope of the line secant to the transfer function.
+- **Sensitivity** describes how much the output speed changes when the input speed changes slightly. This is the slope of the line tangent to the transfer function.
+
+For input speed `v` and output speed `T(v)`, gain is `T(v) / v` and sensitivity is the slope `T'(v)`.
+
+These terms are reversed in [Raw Accel](https://github.com/RawAccelOfficial/rawaccel/blob/master/doc/Guide.md): its sensitivity is our gain, and its gain is our sensitivity. Raw Accel's Gain interpretation therefore corresponds to Curves' Sensitivity interpretation.
+
+The interpretation setting determines which quantity the configured curve describes. Both quantities are shown in the graph.
+
 ## Requirements
 
 . CMake 3.31.6 or newer;
@@ -25,7 +38,7 @@ Linux may split a very large mouse report into pieces. Curves cannot always tell
 
 ## Building
 
-The build is standard cmake. Presets for debug and release using Clang and g++ are provided. The build directory defaults to ./builds, but shadow builds are supported, as is overriding the path in CMakeUserPresets.json.
+The build is standard cmake. Presets for debug and release using Clang and gcc are provided. The build directory defaults to ./builds, but shadow builds are supported, as is overriding the path in CMakeUserPresets.json.
 
 The install will place the config binary in `bin`, prep a dkms build of the kernel module in `usr/src`, place supporting udev rules in `lib/udev/rules.d`, systemd integration in `lib/systemd/system`, and the initial module load in `lib/modules-load.d`, all relative to `CMAKE_INSTALL_PREFIX`. Packages can be staged using DESTDIR.
 
