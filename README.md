@@ -2,7 +2,7 @@
 
 Control Mouse Sensitivity with Speed
 
-Curves is a kernel-mode input handler that controls mouse sensitivity with mouse movement speed. When moving the mouse slowly, it has low sensitivity. When moving it quickly, it has high sensitivity. The transition between high and low sensitivity is smooth. This gives high precision at low speed while still being able to cover 3 monitors using only a few inches of desk space. The feeling is unique, but intuitive.
+Curves is a kernel-mode input handler that controls mouse sensitivity with mouse movement speed. When moving the mouse slowly, it has low sensitivity. When moving it quickly, it has high sensitivity. The transition between high and low sensitivity is smooth. This gives high precision at low speed while still being able to cover 3 monitors using only a few inches of desk space, or track, flick, and 180 in a first-person shooter. The feeling is unique, but intuitive.
 
 ## Gain and sensitivity
 
