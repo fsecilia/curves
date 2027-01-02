@@ -7,9 +7,14 @@
 #include <crv/math/fixed/float_conversions.hpp>
 #include <crv/spline/default_spline_policy.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/continuity.hpp>
 #include <crv/tuple.hpp>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <span>
+#include <tuple>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -188,6 +193,46 @@ TEST_F(pipeline_compiler_test_t, runtime_spline_keeps_quantized_critical_point_a
     auto const sync_speed = to_fixed<typename decltype(result->runtime.gain)::x_t>(synchronous.sync_speed.value());
     EXPECT_EQ(result->runtime.gain.segment_locator.locate(sync_speed).origin, sync_speed);
 }
+
+// continuity only takes effect once an offset has geometry
+struct pipeline_compiler_neutral_offset_test_t
+    : pipeline_compiler_test_t,
+      WithParamInterface<std::tuple<model::curve_id_t, transitions::continuity_t>>
+{
+    // for a type without an equality operator; rejects padding, because it is uninitialized
+    template <typename value_t>
+        requires std::has_unique_object_representations_v<value_t>
+    static auto bytes(value_t const& value) -> std::vector<std::byte>
+    {
+        auto const source = std::as_bytes(std::span{&value, std::size_t{1}});
+        return {source.begin(), source.end()};
+    }
+
+    pipeline_compiler_neutral_offset_test_t() { profile.curves.active.value(std::get<0>(GetParam())); }
+
+    auto author_continuity() -> void
+    {
+        tuple::visit_at(profile.curves.configs, static_cast<std::size_t>(std::get<0>(GetParam())),
+            [](auto& config) { config.common.offset.continuity.value(std::get<1>(GetParam())); });
+    }
+};
+
+TEST_P(pipeline_compiler_neutral_offset_test_t, continuity_leaves_packed_runtime_unchanged)
+{
+    auto const expected = sut(device, profile);
+    ASSERT_TRUE(expected);
+
+    author_continuity();
+    auto const actual = sut(device, profile);
+    ASSERT_TRUE(actual);
+
+    EXPECT_EQ(bytes(actual->runtime.config), bytes(expected->runtime.config));
+    EXPECT_EQ(actual->runtime.gain, expected->runtime.gain);
+}
+
+INSTANTIATE_TEST_SUITE_P(continuities, pipeline_compiler_neutral_offset_test_t,
+    Combine(ValuesIn(supported_curve_ids),
+        Values(transitions::continuity_t::c1, transitions::continuity_t::c3, transitions::continuity_t::cinfinity)));
 
 struct pipeline_compiler_quality_test_t : pipeline_compiler_test_t, WithParamInterface<curves::curve_interpretation_t>
 {
@@ -440,6 +485,11 @@ auto inadmissible_config_cases() -> std::vector<inadmissible_config_case_t>
                 std::get<0>(curves.configs).interpretation.value(static_cast<curves::curve_interpretation_t>(99));
             },
             fixture_t::admission_error(admission_error_t::curve_interpretation)},
+        {"offset_continuity",
+            [](device_t&, curves_t& curves) {
+                std::get<0>(curves.configs).common.offset.continuity.value(static_cast<transitions::continuity_t>(99));
+            },
+            fixture_t::admission_error(admission_error_t::offset_continuity)},
         {"unsupported_shaping",
             [](device_t&, curves_t& curves) { author_unsupported_shaping(std::get<0>(curves.configs)); },
             fixture_t::admission_error(admission_error_t::unsupported_shaping)},

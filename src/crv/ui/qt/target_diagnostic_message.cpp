@@ -103,6 +103,7 @@ auto target_diagnostic_message(admission_error_t error) -> QString
         case curve_id: return QString::fromStdString(CRV_TR("The selected curve is invalid."));
         case curve_interpretation:
             return QString::fromStdString(CRV_TR("The selected curve interpretation is invalid."));
+        case offset_continuity: return QString::fromStdString(CRV_TR("The selected offset continuity is invalid."));
         case unsupported_shaping:
             return QString::fromStdString(CRV_TR("The selected shaping configuration is not supported."));
         case positioning_mode:

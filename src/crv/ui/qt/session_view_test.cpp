@@ -124,6 +124,7 @@ using admission_error_t = model::construction::curve_admission_error_t;
 admission_message_case_t const admission_message_cases[] = {
     {admission_error_t::curve_id, "The selected curve is invalid."},
     {admission_error_t::curve_interpretation, "The selected curve interpretation is invalid."},
+    {admission_error_t::offset_continuity, "The selected offset continuity is invalid."},
     {admission_error_t::unsupported_shaping, "The selected shaping configuration is not supported."},
     {admission_error_t::positioning_mode, "The selected output positioning mode is invalid."},
     {admission_error_t::fixed_anchor_negative, "A fixed output anchor cannot be negative."},

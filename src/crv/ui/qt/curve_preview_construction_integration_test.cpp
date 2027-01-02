@@ -12,6 +12,7 @@
 #include <crv/pipeline/configuration/target_composition.hpp>
 #include <crv/serialization/toml/toml.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/continuity.hpp>
 #include <crv/ui/qt/command/stack_adapter.hpp>
 #include <crv/ui/qt/curve_preview_model.hpp>
 #include <crv/ui/qt/packed_curve.hpp>
@@ -174,6 +175,31 @@ TEST_F(curve_preview_construction_test_t, previews_curve_that_cannot_be_compiled
     EXPECT_EQ(sample(preview), evaluate_production_target());
 }
 
+// continuity only takes effect once an offset has geometry
+struct curve_preview_neutral_offset_test_t : curve_preview_construction_test_t,
+                                             WithParamInterface<std::tuple<curve_id_t, transitions::continuity_t>>
+{
+    curve_preview_neutral_offset_test_t() { curves.active.value(std::get<0>(GetParam())); }
+};
+
+TEST_P(curve_preview_neutral_offset_test_t, continuity_leaves_preview_unchanged)
+{
+    auto const expected = create_curve_preview(curves);
+    ASSERT_NE(expected.target(), nullptr);
+
+    visit_active(curves, [](auto& config) { config.common.offset.continuity.value(std::get<1>(GetParam())); });
+    auto const actual = create_curve_preview(curves);
+
+    ASSERT_NE(actual.target(), nullptr);
+    EXPECT_EQ(sample(actual), sample(expected));
+}
+
+INSTANTIATE_TEST_SUITE_P(continuities, curve_preview_neutral_offset_test_t,
+    Combine(
+        Values(curve_id_t::synchronous, curve_id_t::log_normal, curve_id_t::smooth_gain, curve_id_t::saturating_ramp),
+        Values(transitions::continuity_t::c1, transitions::continuity_t::c3, transitions::continuity_t::cinfinity)));
+static_assert(model::curves_count == 4, "update curve_preview_neutral_offset_test_t");
+
 //
 // rejected configurations
 //
@@ -183,6 +209,12 @@ TEST_F(curve_preview_construction_test_t, reports_dormant_shaping)
 {
     std::get<0>(curves.configs).common.offset.begin.value(1.0);
     expect_construction_failure("The selected shaping configuration is not supported.");
+}
+
+TEST_F(curve_preview_construction_test_t, reports_invalid_offset_continuity)
+{
+    std::get<0>(curves.configs).common.offset.continuity.value(static_cast<transitions::continuity_t>(99));
+    expect_construction_failure("The selected offset continuity is invalid.");
 }
 
 TEST_F(curve_preview_construction_test_t, reports_invalid_curve_selection)
@@ -371,6 +403,25 @@ TEST_F(curve_preview_offset_edit_test_t, dormant_offset_replaces_target_with_fai
     ASSERT_NE(preview().target(), nullptr);
     edit("begin", 1.0);
     expect_failure("The selected shaping configuration is not supported.");
+}
+
+TEST_F(curve_preview_offset_edit_test_t, dormant_width_replaces_target_with_failure)
+{
+    ASSERT_NE(preview().target(), nullptr);
+    edit("width", 1.0);
+    expect_failure("The selected shaping configuration is not supported.");
+}
+
+TEST_F(curve_preview_offset_edit_test_t, zero_width_restores_target)
+{
+    edit("width", 1.0);
+    ASSERT_NE(preview().failure(), nullptr);
+
+    edit("width", 0.0);
+
+    auto const actual = preview();
+    ASSERT_NE(actual.target(), nullptr);
+    EXPECT_EQ(sample(actual), evaluate_production_target());
 }
 
 struct curve_preview_smooth_gain_edit_test_t : curve_preview_edit_test_t

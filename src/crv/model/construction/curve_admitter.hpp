@@ -9,6 +9,7 @@
 #include <crv/lib.hpp>
 #include <crv/curves/curve_interpretation.hpp>
 #include <crv/model/config.hpp>
+#include <crv/transitions/continuity.hpp>
 #include <crv/tuple.hpp>
 #include <cstddef>
 #include <expected>
@@ -20,6 +21,7 @@ enum class curve_admission_error_t : uint8_t
 {
     curve_id,
     curve_interpretation,
+    offset_continuity,
     unsupported_shaping,
     positioning_mode,
     fixed_anchor_negative,
@@ -63,8 +65,10 @@ private:
 
     static auto admit_common(common_curve_config_t const& config) -> result_t
     {
+        if (!is_valid(config.offset.continuity.value())) return std::unexpected{error_t::offset_continuity};
+
         auto const defaults = common_curve_config_t{};
-        if (config.offset != defaults.offset || config.ceiling != defaults.ceiling)
+        if (!is_neutral(config.offset) || config.ceiling != defaults.ceiling)
         {
             return std::unexpected{error_t::unsupported_shaping};
         }
@@ -80,6 +84,25 @@ private:
             return std::unexpected{error_t::fixed_anchor_negative};
         }
         return {};
+    }
+
+    static constexpr auto is_valid(transitions::continuity_t continuity) noexcept -> bool
+    {
+        using enum transitions::continuity_t;
+        switch (continuity)
+        {
+            case c1:
+            case c2:
+            case c3:
+            case cinfinity: return true;
+        }
+        return false;
+    }
+
+    // tests only geometry, because continuity has no effect without it
+    static constexpr auto is_neutral(offset_t const& offset) noexcept -> bool
+    {
+        return offset.begin.value() == 0 && offset.width.value() == 0;
     }
 };
 

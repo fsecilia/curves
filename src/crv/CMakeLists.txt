@@ -197,6 +197,7 @@ set(lib_files
     target/trace_sampler.hpp
     transitions/concepts.hpp
     transitions/continuity.hpp
+    transitions/continuity_reflection.hpp
     transitions/factory.hpp
     transitions/nast.hpp
     transitions/smootherstep.hpp
@@ -521,6 +522,7 @@ set(regression_test_files
     test/performance/stage_recorder_test.cpp
     traits_test.cpp
     transitions/concepts_test.cpp
+    transitions/continuity_reflection_test.cpp
     transitions/factory_test.cpp
     transitions/nast_test.cpp
     transitions/polynomial_test.cpp

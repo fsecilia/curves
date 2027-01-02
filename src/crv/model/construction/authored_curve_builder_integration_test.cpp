@@ -11,6 +11,7 @@
 #include <crv/model/construction/common_output_builder.hpp>
 #include <crv/model/construction/curve_admitter.hpp>
 #include <crv/test/test.hpp>
+#include <crv/transitions/continuity.hpp>
 #include <array>
 #include <expected>
 #include <functional>
@@ -247,6 +248,11 @@ auto author_missing_curve(curves_t& curves) -> void
 rejected_config_t const rejected_configs[] = {
     {"invalid_curve_id", [](curves_t& curves) { curves.active.value(static_cast<curve_id_t>(99)); },
         curve_admission_error_t::curve_id},
+    {"invalid_offset_continuity",
+        [](curves_t& curves) {
+            std::get<0>(curves.configs).common.offset.continuity.value(static_cast<transitions::continuity_t>(99));
+        },
+        curve_admission_error_t::offset_continuity},
     {"unsupported_shaping", [](curves_t& curves) { std::get<0>(curves.configs).common.offset.begin.value(1.0); },
         curve_admission_error_t::unsupported_shaping},
     {"missing_curve", author_missing_curve,

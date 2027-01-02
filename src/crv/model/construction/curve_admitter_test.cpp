@@ -6,6 +6,7 @@
 #include "curve_admitter.hpp"
 #include <crv/test/test.hpp>
 #include <gmock/gmock.h>
+#include <iterator>
 #include <limits>
 #include <tuple>
 
@@ -109,6 +110,53 @@ TEST_F(curve_admitter_test_t, rejects_invalid_interpretation)
 }
 
 //
+// offset continuity
+//
+
+struct curve_admitter_continuity_test_t : curve_admitter_test_t, WithParamInterface<transitions::continuity_t>
+{
+    curve_admitter_continuity_test_t() { active.common.offset.continuity.value(GetParam()); }
+};
+
+struct curve_admitter_valid_continuity_test_t : curve_admitter_continuity_test_t
+{};
+
+TEST_P(curve_admitter_valid_continuity_test_t, admits_neutral_offset)
+{
+    active.common.offset.begin.value(0.0);
+    active.common.offset.width.value(0.0);
+    expect_admitted();
+}
+
+TEST_P(curve_admitter_valid_continuity_test_t, rejects_offset_begin)
+{
+    active.common.offset.begin.value(std::numeric_limits<float_t>::denorm_min());
+    expect_rejected(curve_admission_error_t::unsupported_shaping);
+}
+
+TEST_P(curve_admitter_valid_continuity_test_t, rejects_offset_width)
+{
+    active.common.offset.width.value(std::numeric_limits<float_t>::denorm_min());
+    expect_rejected(curve_admission_error_t::unsupported_shaping);
+}
+
+INSTANTIATE_TEST_SUITE_P(continuities, curve_admitter_valid_continuity_test_t,
+    Values(transitions::continuity_t::c1, transitions::continuity_t::c2, transitions::continuity_t::c3,
+        transitions::continuity_t::cinfinity));
+
+struct curve_admitter_invalid_continuity_test_t : curve_admitter_continuity_test_t
+{};
+
+TEST_P(curve_admitter_invalid_continuity_test_t, rejects_neutral_offset)
+{
+    expect_rejected(curve_admission_error_t::offset_continuity);
+}
+
+INSTANTIATE_TEST_SUITE_P(continuities, curve_admitter_invalid_continuity_test_t,
+    Values(static_cast<transitions::continuity_t>(-1), static_cast<transitions::continuity_t>(4),
+        static_cast<transitions::continuity_t>(99)));
+
+//
 // common shaping
 //
 
@@ -157,7 +205,12 @@ TEST_P(curve_admitter_unsupported_shaping_test_t, rejects_shaping)
 
 shaping_case_t const unsupported_shaping_cases[] = {
     {"offset_begin", [](auto& config) { config.offset.begin.value(1.0); }},
-    {"offset_width", [](auto& config) { config.offset.width.value(2.0); }},
+    {"offset_width", [](auto& config) { config.offset.width.value(1.0); }},
+    {"offset_begin_and_width",
+        [](auto& config) {
+            config.offset.begin.value(1.0);
+            config.offset.width.value(1.0);
+        }},
     {"ceiling_height", [](auto& config) { config.ceiling.height.value(999.0); }},
     {"ceiling_width", [](auto& config) { config.ceiling.width.value(2.0); }},
 };
@@ -185,6 +238,20 @@ TEST_F(curve_admitter_test_t, reports_interpretation_before_shaping)
     active.interpretation.value(static_cast<curves::curve_interpretation_t>(99));
     active.common.offset.begin.value(1.0);
     expect_rejected(curve_admission_error_t::curve_interpretation);
+}
+
+TEST_F(curve_admitter_test_t, reports_interpretation_before_continuity)
+{
+    active.interpretation.value(static_cast<curves::curve_interpretation_t>(99));
+    active.common.offset.continuity.value(static_cast<transitions::continuity_t>(99));
+    expect_rejected(curve_admission_error_t::curve_interpretation);
+}
+
+TEST_F(curve_admitter_test_t, reports_continuity_before_unsupported_shaping)
+{
+    active.common.offset.continuity.value(static_cast<transitions::continuity_t>(99));
+    active.common.offset.begin.value(1.0);
+    expect_rejected(curve_admission_error_t::offset_continuity);
 }
 
 TEST_F(curve_admitter_test_t, reports_unsupported_shaping_before_positioning)

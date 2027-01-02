@@ -12,6 +12,7 @@
 #include <crv/reflection/constraints.hpp>
 #include <crv/reflection/enum.hpp>
 #include <crv/reflection/param.hpp>
+#include <crv/transitions/continuity_reflection.hpp>
 #include <crv/tuple.hpp>
 #include <string>
 
@@ -44,16 +45,22 @@ struct device_t
     constexpr auto operator==(device_t const&) const noexcept -> bool = default;
 };
 
+/// authored delay of a curve's onset
+///
+/// The curve is held at its origin up to begin, then eases in over width. The offset is neutral when both are zero,
+/// and continuity has no effect then.
 struct offset_t
 {
     param_t<float_t, static_lower_bound_t<float_t, 0.0>> begin{"begin", 0.0};
-    float_param_t width{"width", 1.0};
+    param_t<float_t, static_t<float_t, 0.0, soft_limit>> width{"width", 0.0};
+    param_t<transitions::continuity_t> continuity{"continuity", transitions::continuity_t::c2};
 
     template <typename self_t, typename inspector_t>
     constexpr auto reflect(this self_t&& self, inspector_t&& inspector) -> decltype(auto)
     {
         inspector.inspect(self.begin);
         inspector.inspect(self.width);
+        inspector.inspect(self.continuity);
         return std::forward<inspector_t>(inspector);
     }
 
